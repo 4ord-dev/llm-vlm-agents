@@ -1,39 +1,45 @@
 """One agent loop: goal, tool, observation, next step or a cited answer."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
+    ACTION_DELETE,
     DEFAULT_MOUNT_VIRTUAL,
     MAX_ATTACHED_IMAGES,
     MAX_MODEL_STEPS,
     MAX_REPEAT_TOOL_CALLS,
     MAX_RUN_COST_USD,
+    STATUS_CONFIRMATION_REQUIRED,
     STOP_COMPLETED,
     STOP_EMPTY_REPLY,
     STOP_MAX_COST,
     STOP_MAX_STEPS,
     STOP_MESSAGES,
     STOP_REPEATED_TOOLS,
+    TOOL_DELETE_FILE,
 )
 from agent_project.llm import ModelClient, image_part
 from agent_project.mounts import Store
 from agent_project.tools import TOOL_SPECS, execute_tool
 from agent_project.tracing import append_trace
-from agent_project.verbose import (
-    report_action,
-    report_context,
-    report_stop,
-    report_tool,
-)
+from agent_project.verbose import StderrReporter
 
 SYSTEM_PROMPT = """You are a personal desk assistant on one machine.
 Use tools to inspect mounted stores. Never guess file or image contents.
 Call independent tools together in one turn when you can.
-Arguments must be virtual paths only (/data/..., never host drives).
+Arguments must be virtual paths only (/data/..., /notes/..., never host drives).
 Search and read text files. Look at images with inspect_image, then image_facts.
-If one file is not enough, keep looking in the store before you answer.
+read_clock and read_calendar give date, time, timestamps, and a month grid.
+add_note creates /data/notes/<name>.md if missing; already_exists if it is there.
+The /notes drawer is for owner notes: list_notes, read_note, create_note
+(kind quick, labeled, datetime, checklist, or other), update_note, remove_note.
+delete_file and remove_note are only requests. Python asks the owner. If status
+is confirmation_required, do not claim the user confirmed. Choose another tool
+or wait. If one file is not enough, keep looking in the store.
 Cite every virtual path or image field you used. Stop when you can answer."""
 
 
@@ -118,6 +124,9 @@ def run_agent(
     max_cost_usd: float = MAX_RUN_COST_USD,
     verbose: bool = False,
     messages: list[dict[str, Any]] | None = None,
+    gate: ConfirmationGate | None = None,
+    ask_confirm: Callable[[str, str], bool] | None = None,
+    reporter: Any | None = None,
 ) -> AgentResult:
     """Run the tool loop until an answer or a hard stop.
 
@@ -127,6 +136,8 @@ def run_agent(
     """
     if max_steps < 1:
         max_steps = 1
+    confirm = gate or ConfirmationGate()
+    log = reporter or (StderrReporter() if verbose else None)
     images = list(attached_images or [])
     if messages is None:
         messages = []
@@ -160,7 +171,7 @@ def run_agent(
                 cited_paths,
                 image_fields,
                 trace_path,
-                verbose,
+                log,
                 messages,
             )
         if cost_usd >= max_cost_usd:
@@ -171,19 +182,19 @@ def run_agent(
                 cited_paths,
                 image_fields,
                 trace_path,
-                verbose,
+                log,
                 messages,
             )
 
-        if verbose:
-            report_context(steps + 1, cost_usd, messages)
+        if log is not None:
+            log.report_context(steps + 1, cost_usd, messages)
         result = client.complete(messages, TOOL_SPECS)
         steps += 1
         step_cost_usd = _usage_cost(result.get("usage"))
         cost_usd += step_cost_usd
         tool_calls = result.get("tool_calls") or []
-        if verbose:
-            report_action(cost_usd, step_cost_usd, result)
+        if log is not None:
+            log.report_action(cost_usd, step_cost_usd, result)
 
         if trace_path is not None:
             append_trace(
@@ -192,6 +203,10 @@ def run_agent(
                 {
                     "step": steps,
                     "cost_usd": cost_usd,
+                    "provider": result.get("provider"),
+                    "model": result.get("model"),
+                    "latency_ms": result.get("latency_ms"),
+                    "usage": result.get("usage"),
                     "finish_reason": result.get("finish_reason"),
                     "tool_names": [call.get("name") for call in tool_calls],
                 },
@@ -218,7 +233,7 @@ def run_agent(
                 cited_paths,
                 image_fields,
                 trace_path,
-                verbose,
+                log,
                 messages,
             )
 
@@ -236,15 +251,32 @@ def run_agent(
                 cited_paths,
                 image_fields,
                 trace_path,
-                verbose,
+                log,
                 messages,
             )
 
         messages.append(_assistant_message(result))
         for call in tool_calls:
             observation = execute_tool(
-                store, call["name"], call.get("arguments") or "{}"
+                store,
+                call["name"],
+                call.get("arguments") or "{}",
+                gate=confirm,
             )
+            if (
+                observation.status == STATUS_CONFIRMATION_REQUIRED
+                and call["name"] == TOOL_DELETE_FILE
+                and observation.virtual_path
+                and ask_confirm is not None
+                and ask_confirm(TOOL_DELETE_FILE, observation.virtual_path)
+            ):
+                confirm.grant(ACTION_DELETE, observation.virtual_path)
+                observation = execute_tool(
+                    store,
+                    call["name"],
+                    call.get("arguments") or "{}",
+                    gate=confirm,
+                )
             if observation.virtual_path and observation.virtual_path not in cited_paths:
                 cited_paths.append(observation.virtual_path)
             for label in observation.image_fields:
@@ -270,8 +302,8 @@ def run_agent(
                         ],
                     }
                 )
-            if verbose:
-                report_tool(
+            if log is not None:
+                log.report_tool(
                     call["name"],
                     call.get("arguments") or "",
                     observation.text,
@@ -284,6 +316,7 @@ def run_agent(
                     {
                         "name": call["name"],
                         "virtual_path": observation.virtual_path,
+                        "status": observation.status,
                         "text": observation.text,
                     },
                 )
@@ -296,7 +329,7 @@ def _stop(
     cited_paths: list[str],
     image_fields: list[str],
     trace_path: Path | None,
-    verbose: bool,
+    log: Any | None,
     messages: list[dict[str, Any]],
 ) -> AgentResult:
     return _finish(
@@ -307,7 +340,7 @@ def _stop(
         cited_paths,
         image_fields,
         trace_path,
-        verbose,
+        log,
         messages,
     )
 
@@ -320,12 +353,12 @@ def _finish(
     cited_paths: list[str],
     image_fields: list[str],
     trace_path: Path | None,
-    verbose: bool,
+    log: Any | None,
     messages: list[dict[str, Any]],
 ) -> AgentResult:
     messages.append({"role": "assistant", "content": answer})
-    if verbose:
-        report_stop(reason, steps, cost_usd)
+    if log is not None:
+        log.report_stop(reason, steps, cost_usd)
     if trace_path is not None:
         append_trace(
             trace_path,

@@ -11,4 +11,6 @@ build/
 *.egg-info/
 traces/*
 !traces/.gitkeep
+notes/*
+!notes/.gitkeep
 .cache/

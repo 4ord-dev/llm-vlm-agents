@@ -5,9 +5,11 @@ description = "Minimal starter for an individual LLM/VLM agent project"
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
 dependencies = [
+    "mcp>=2.3.0",
     "openai>=1.100,<3",
     "pydantic>=2.11,<3",
     "python-dotenv>=1.1,<2",
+    "textual>=8.2.8",
 ]
 
 [dependency-groups]
@@ -19,6 +21,9 @@ dev = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[project.scripts]
+desk-mcp = "agent_project.mcp_server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agent_project"]

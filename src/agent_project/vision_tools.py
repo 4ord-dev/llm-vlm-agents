@@ -5,7 +5,7 @@ import json
 from agent_project.consts import IMAGE_SUFFIXES
 from agent_project.models import ImageFactsArgs
 from agent_project.mounts import Store, StorePathError
-from agent_project.store_tools import ToolObservation
+from agent_project.results import ToolObservation
 
 
 def inspect_image(store: Store, path: str) -> ToolObservation:

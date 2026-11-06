@@ -20,4 +20,6 @@ def store(tmp_path: Path) -> Store:
         encoding="utf-8",
     )
     write_png(host / "screen.png")
-    return Store([Mount("/data", host)])
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    return Store([Mount("/data", host), Mount("/notes", notes)])

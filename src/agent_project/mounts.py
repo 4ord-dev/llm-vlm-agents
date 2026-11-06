@@ -3,7 +3,12 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from agent_project.consts import DEFAULT_MOUNT_HOST_NAME, DEFAULT_MOUNT_VIRTUAL
+from agent_project.consts import (
+    DEFAULT_MOUNT_HOST_NAME,
+    DEFAULT_MOUNT_VIRTUAL,
+    NOTES_DIR_NAME,
+    NOTES_MOUNT_VIRTUAL,
+)
 
 
 class StorePathError(ValueError):
@@ -93,6 +98,13 @@ class Store:
 
 
 def default_store(project_root: Path | None = None) -> Store:
-    """Map this repository's data folder to /data."""
+    """Map this repository's data folder to /data and notes/ to /notes."""
     root = project_root or Path.cwd()
-    return Store([Mount(DEFAULT_MOUNT_VIRTUAL, root / DEFAULT_MOUNT_HOST_NAME)])
+    notes_host = root / NOTES_DIR_NAME
+    notes_host.mkdir(parents=True, exist_ok=True)
+    return Store(
+        [
+            Mount(DEFAULT_MOUNT_VIRTUAL, root / DEFAULT_MOUNT_HOST_NAME),
+            Mount(NOTES_MOUNT_VIRTUAL, notes_host),
+        ]
+    )

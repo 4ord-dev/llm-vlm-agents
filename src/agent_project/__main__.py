@@ -1,4 +1,4 @@
-"""Run the desk assistant. Later goals keep the agent context. Ctrl+C exits."""
+"""Run the desk assistant. No goal opens the TUI. Ctrl+C exits."""
 
 import argparse
 import sys
@@ -12,11 +12,18 @@ from agent_project.llm import ModelClient, OpenRouterClient
 from agent_project.mounts import Store, default_store
 
 _GOAL_PROMPT = "\nGoal (Ctrl+C to exit): "
+_CONFIRM_PROMPT = "Allow {action} on {path}? [y/N] "
+_YES = frozenset({"y", "yes"})
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Personal desk assistant")
-    parser.add_argument("goal", help="What the owner wants done")
+    parser.add_argument(
+        "goal",
+        nargs="?",
+        default=None,
+        help="What the owner wants done. Omit this to open the TUI.",
+    )
     parser.add_argument(
         "-v",
         "--verbose",
@@ -35,6 +42,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path(TRACES_DIR_NAME) / DEFAULT_TRACE_NAME,
         help="JSON Lines trace file",
     )
+    parser.add_argument(
+        "--mcp",
+        action="store_true",
+        help="Run the local MCP server on stdio (JSON-RPC)",
+    )
+    parser.add_argument(
+        "--tui",
+        action="store_true",
+        help="Open the TUI even if a goal was also passed",
+    )
     return parser
 
 
@@ -50,6 +67,11 @@ def _print_result(result: AgentResult) -> None:
         print("image_fields: " + ", ".join(result.image_fields))
 
 
+def _cli_confirm(action: str, path: str) -> bool:
+    reply = input(_CONFIRM_PROMPT.format(action=action, path=path)).strip().casefold()
+    return reply in _YES
+
+
 def run_goals(
     goal: str,
     client: ModelClient,
@@ -59,6 +81,7 @@ def run_goals(
     attached_images: list[str] | None = None,
     verbose: bool = False,
     next_goal: Callable[[], str] | None = None,
+    ask_confirm: Callable[[str, str], bool] | None = None,
 ) -> None:
     """Answer goals in order. One message list is the agent context."""
     messages: list[dict[str, Any]] = []
@@ -72,6 +95,7 @@ def run_goals(
             attached_images=images,
             verbose=verbose,
             messages=messages,
+            ask_confirm=ask_confirm,
         )
         _print_result(result)
         if next_goal is None:
@@ -100,7 +124,19 @@ def execute(action: Callable[[], None]) -> None:
 
 def main() -> None:
     args = build_parser().parse_args()
+    if args.mcp:
+        from agent_project.mcp_server import main as run_mcp
+
+        run_mcp()
+        return
+    if args.tui or args.goal is None:
+        from agent_project.tui import run_tui
+
+        run_tui(trace_path=args.trace)
+        return
+
     next_goal = _prompt_goal if sys.stdin.isatty() else None
+    ask = _cli_confirm if sys.stdin.isatty() else None
 
     def action() -> None:
         run_goals(
@@ -111,6 +147,7 @@ def main() -> None:
             attached_images=args.image,
             verbose=args.verbose,
             next_goal=next_goal,
+            ask_confirm=ask,
         )
 
     execute(action)

@@ -49,36 +49,123 @@ Meeting 1.
 - `src/agent_project/agent.py` — the bounded tool loop.
 - `src/agent_project/mounts.py` — virtual path resolution onto host mounts.
 - `src/agent_project/tools.py` — tool schemas and dispatch.
+- `src/agent_project/write_tools.py` — `add_note` and `delete_file`.
+- `src/agent_project/note_drawer.py` — `/notes` drawer create/list/read/update/remove.
+- `src/agent_project/time_tools.py` — `read_clock` and `read_calendar`.
+- `src/agent_project/markdown_tui.py` — Markdown subset for TUI replies.
+- `src/agent_project/mcp_server.py` — local MCP server (JSON-RPC over stdio).
+- `src/agent_project/tui.py` — terminal UI when you start without a goal.
+- `src/agent_project/session.py` — TUI chats (`traces/sessions/<id>.json`).
 - `src/agent_project/tracing.py` — a JSON Lines trace helper.
-- `data/` — sample assistant store: `inbox.md`, `agenda.json`,
-  `preferences.txt`, `projects.md`, `screen.png`.
+- `data/` — sample assistant store (`notes/`, `rules/`, `schedule/`, `work/`,
+  plus `inbox.md`, `agenda.json`, `preferences.txt`, `projects.md`, `screen.png`).
+- `notes/` — internal notes drawer, mounted as `/notes` (gitignored contents).
 - `traces/` — generated traces, ignored by Git.
 - `evidence/` — the traces and results you submit.
 
 ## Running the agent
 
 ```bash
-uv run python -m agent_project "What is on my agenda tonight?"
-uv run python -m agent_project "What is on the captured screen?" --image /data/screen.png
-uv run python -m agent_project "Where is the printer?"
+uv run python -m agent_project
+uv run python -m agent_project "Remember to buy printer paper"
+uv run python -m agent_project --mcp
 ```
 
-The first command uses `list_store`, `search_store`, and `read_file` on `/data`.
-The second attaches `data/screen.png` so the model can call `inspect_image`
-and `image_facts`. A run stops on an answer, after 12 model steps, at USD 0.10, if the
-same tool call repeats three times, or if the model returns an empty reply.
-Traces go to `traces/agent.jsonl` and use virtual paths only.
+No goal opens the TUI. Type a prompt there when you are ready. A goal on the
+command line still runs the CLI (use `-v` for a step log).
+
+## Agent chats (TUI)
+
+The TUI always starts on **New chat**. The left sidebar lists **New chat** and
+saved conversations (same idea as ChatGPT). `ctrl+n` also starts a blank chat.
+`ctrl+r` renames the open chat. `ctrl+shift+d` deletes it after `y` / `n`.
+The command palette has the same Rename chat / Delete chat actions. Saved
+chats live in `traces/sessions/<id>.json` (gitignored). Empty chats are not
+written. An old `traces/session.json` is migrated into that folder once. The
+CLI does not use this store. Replies render a Markdown subset: headings,
+bold/italic/strike, lists, task lists, links, images (label + URL; no fetch),
+fenced code, tables, and blockquotes. `pageup` / `pagedown` and the mouse
+wheel scroll the transcript.
+
+## MCP (stdio)
+
+`--mcp` is not the TUI. It is a JSON-RPC server on stdin/stdout for an MCP
+host (Cursor, Claude Desktop, and similar). Point the host at this repo:
+
+```bash
+uv run python -m agent_project --mcp
+# or
+uv run desk-mcp
+```
+
+Example Cursor MCP config:
+
+```json
+{
+  "mcpServers": {
+    "desk": {
+      "command": "uv",
+      "args": ["run", "python", "-m", "agent_project", "--mcp"],
+      "cwd": "d:/Projects/llm-vlm-agents"
+    }
+  }
+}
+```
+
+Exposed tools: `list_store`, `search_store`, `read_file`, `add_note`,
+`delete_file`, `read_clock`, `read_calendar`, `list_notes`, `read_note`,
+`create_note`, `update_note`, `remove_note`. `delete_file` and `remove_note` return `confirmation_required`
+until Python grants them; the TUI/CLI `y/n` prompt is that grant. A raw MCP
+host has no grant UI, so deletes stay blocked there. MCP calls are not the
+TUI session cache.
+
+A run stops on an answer, after the step or USD 0.10 limit, if the same tool
+call repeats without progress, or if the model returns an empty reply. Traces
+go to `traces/agent.jsonl` and use virtual paths only.
 
 ## Tools
 
-- `list_store` — list a virtual path such as `/data`
-- `search_store` — match a query against names and text
-- `read_file` — read a text file by virtual path
+- `list_store` — list a virtual path such as `/data` (read-only)
+- `search_store` — match a query against names and text (read-only)
+- `read_file` — read a text file by virtual path (read-only)
 - `inspect_image` — load a mounted image for the next step
 - `image_facts` — record a short typed list of facts from that image
+- `add_note` — create `/data/notes/<name>.md` if missing (reversible write)
+- `delete_file` — request delete; Python asks the owner before it runs
+  (sensitive)
+- `read_clock` — local date, time, timezone, ISO stamps, unix time
+- `read_calendar` — month grid (optional year/month; local month by default)
+- `list_notes` — list the `/notes` drawer (optional kind)
+- `read_note` — read one `/notes/...` file
+- `create_note` — create a drawer note: `quick`, `labeled`, `datetime`,
+  `checklist`, or `other`
+- `update_note` — change label or body of a drawer note
+- `remove_note` — request delete of a drawer note; Python asks the owner
+
+`search_store` / `add_note` / drawer writes return JSON with a `status` field:
+`ok`, `not_found`, `already_exists`, or `confirmation_required`. The model
+cannot confirm a delete. The TUI or CLI `y/n` prompt is the grant.
+
+## Model vs Python
+
+```mermaid
+flowchart LR
+  model[Model may request a tool]
+  py[Python checks the request]
+  run[Run the function]
+  block[Return confirmation_required]
+  obs[Observation JSON]
+  model --> py
+  py -->|read-only or add_note| run
+  py -->|delete without owner grant| block
+  run --> obs
+  block --> obs
+  obs --> model
+```
 
 File and image arguments are virtual paths only. Host paths and `..` are
-rejected. The default mount is this repository's `data/` folder as `/data`.
+rejected. Default mounts: this repository's `data/` folder as `/data`, and
+`notes/` as `/notes` (the internal notes drawer).
 
 ## Course Limits
 
@@ -105,7 +192,8 @@ rejected. The default mount is this repository's `data/` folder as `/data`.
 ```bash
 uv run pytest
 uv run ruff check .
-uv run python -m agent_project "What is on my agenda tonight?"
+uv run python -m agent_project
+uv run python -m agent_project --mcp
 ```
 
 Use the assignments published on the course website as the source of truth.

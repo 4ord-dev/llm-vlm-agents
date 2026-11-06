@@ -10,6 +10,8 @@ from agent_project.consts import (
     STOP_MAX_COST,
     STOP_MAX_STEPS,
     STOP_REPEATED_TOOLS,
+    TOOL_ADD_NOTE,
+    TOOL_SEARCH_STORE,
 )
 from agent_project.llm import MockClient
 
@@ -143,6 +145,7 @@ def test_verbose_flags_are_optional() -> None:
     assert build_parser().parse_args(["-v", "goal"]).verbose is True
     assert build_parser().parse_args(["--verbose", "goal"]).verbose is True
     assert build_parser().parse_args(["goal"]).verbose is False
+    assert build_parser().parse_args([]).goal is None
 
 
 def test_later_goal_keeps_agent_context(store) -> None:
@@ -226,6 +229,41 @@ def test_session_exits_on_ctrl_c(store, capsys) -> None:
     assert "First answer." in output
     assert "Second answer." in output
     assert output.strip().endswith("exit")
+
+
+def test_agent_changes_plan_after_not_found(store) -> None:
+    client = MockClient(
+        [
+            _reply(
+                tool_calls=[
+                    {
+                        "id": "s1",
+                        "name": TOOL_SEARCH_STORE,
+                        "arguments": '{"query":"paper-order-xyz"}',
+                    }
+                ]
+            ),
+            _reply(
+                tool_calls=[
+                    {
+                        "id": "a1",
+                        "name": TOOL_ADD_NOTE,
+                        "arguments": (
+                            '{"name":"paper-order-xyz",'
+                            '"body":"Buy printer paper"}'
+                        ),
+                    }
+                ]
+            ),
+            _reply(text="Created /data/notes/paper-order-xyz.md after not_found."),
+        ]
+    )
+    result = run_agent("Remember to buy printer paper", client, store)
+
+    assert result.stop_reason == STOP_COMPLETED
+    assert result.steps == 3
+    assert "/data/notes/paper-order-xyz.md" in result.cited_paths
+    assert "not_found" in result.answer or "paper-order-xyz" in result.answer
 
 
 def test_agent_stops_on_repeated_tool_calls(store) -> None:

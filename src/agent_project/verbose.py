@@ -4,7 +4,7 @@ import json
 import sys
 from typing import Any
 
-_COST_FORMAT = ".4f"
+COST_FORMAT = ".4f"
 
 
 def report_context(step: int, cost_usd: float, messages: list[dict[str, Any]]) -> None:
@@ -15,7 +15,7 @@ def report_context(step: int, cost_usd: float, messages: list[dict[str, Any]]) -
     prefix = "" if step == 1 else "\n"
     _write(
         f"{prefix}[step {step}]\n"
-        f"cost_usd={cost_usd:{_COST_FORMAT}}\n"
+        f"cost_usd={cost_usd:{COST_FORMAT}}\n"
         "context:\n"
         f"{_indent(context_lines)}"
     )
@@ -26,8 +26,8 @@ def report_action(
 ) -> None:
     """Print the cost after this model call and what the model chose to do."""
     _write(
-        f"step_cost_usd={step_cost_usd:{_COST_FORMAT}}\n"
-        f"cost_usd={cost_usd:{_COST_FORMAT}}\n"
+        f"step_cost_usd={step_cost_usd:{COST_FORMAT}}\n"
+        f"cost_usd={cost_usd:{COST_FORMAT}}\n"
         "action:\n"
         f"{_indent(_action_lines(result))}"
     )
@@ -49,7 +49,7 @@ def report_tool(
 def report_stop(reason: str, steps: int, cost_usd: float) -> None:
     """Print why the run ended and the cost at the stop."""
     _write(
-        f"\n[stop]\nreason={reason}\nsteps={steps}\ncost_usd={cost_usd:{_COST_FORMAT}}"
+        f"\n[stop]\nreason={reason}\nsteps={steps}\ncost_usd={cost_usd:{COST_FORMAT}}"
     )
 
 
@@ -113,3 +113,29 @@ def _arguments(arguments: Any) -> str:
     if isinstance(arguments, str):
         return arguments
     return json.dumps(arguments, ensure_ascii=False)
+
+
+class StderrReporter:
+    """CLI verbose reporter. Image bytes stay out of the log."""
+
+    def report_context(
+        self, step: int, cost_usd: float, messages: list[dict[str, Any]]
+    ) -> None:
+        report_context(step, cost_usd, messages)
+
+    def report_action(
+        self, cost_usd: float, step_cost_usd: float, result: dict[str, Any]
+    ) -> None:
+        report_action(cost_usd, step_cost_usd, result)
+
+    def report_tool(
+        self,
+        name: str,
+        arguments: Any,
+        observation: str,
+        attached_image: str | None,
+    ) -> None:
+        report_tool(name, arguments, observation, attached_image)
+
+    def report_stop(self, reason: str, steps: int, cost_usd: float) -> None:
+        report_stop(reason, steps, cost_usd)

@@ -5,28 +5,52 @@ from typing import Any
 import openai
 from pydantic import ValidationError
 
+from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
+    TOOL_ADD_NOTE,
+    TOOL_CREATE_NOTE,
+    TOOL_DELETE_FILE,
     TOOL_IMAGE_FACTS,
     TOOL_INSPECT_IMAGE,
+    TOOL_LIST_NOTES,
     TOOL_LIST_STORE,
+    TOOL_READ_CALENDAR,
+    TOOL_READ_CLOCK,
     TOOL_READ_FILE,
+    TOOL_READ_NOTE,
+    TOOL_REMOVE_NOTE,
     TOOL_SEARCH_STORE,
+    TOOL_UPDATE_NOTE,
 )
 from agent_project.models import (
+    AddNoteArgs,
+    CreateNoteArgs,
+    DeleteFileArgs,
     ImageFactsArgs,
     InspectImageArgs,
+    ListNotesArgs,
     ListStoreArgs,
+    ReadCalendarArgs,
+    ReadClockArgs,
     ReadFileArgs,
+    ReadNoteArgs,
+    RemoveNoteArgs,
     SearchStoreArgs,
+    UpdateNoteArgs,
 )
 from agent_project.mounts import Store, StorePathError
-from agent_project.store_tools import (
-    ToolObservation,
-    list_store,
-    read_file,
-    search_store,
+from agent_project.note_drawer import (
+    create_note,
+    list_notes,
+    read_note,
+    remove_note,
+    update_note,
 )
+from agent_project.results import ToolObservation
+from agent_project.store_tools import list_store, read_file, search_store
+from agent_project.time_tools import read_calendar, read_clock
 from agent_project.vision_tools import inspect_image, record_image_facts
+from agent_project.write_tools import add_note, delete_file
 
 TOOL_SPECS: list[dict[str, Any]] = [
     openai.pydantic_function_tool(
@@ -56,6 +80,60 @@ TOOL_SPECS: list[dict[str, Any]] = [
         name=TOOL_IMAGE_FACTS,
         description="Record a short typed list of facts from a visible image.",
     ),
+    openai.pydantic_function_tool(
+        AddNoteArgs,
+        name=TOOL_ADD_NOTE,
+        description=(
+            "Create a new note under /data/notes if it does not already exist."
+        ),
+    ),
+    openai.pydantic_function_tool(
+        DeleteFileArgs,
+        name=TOOL_DELETE_FILE,
+        description=(
+            "Request delete of a mounted file. Python will ask the owner to confirm."
+        ),
+    ),
+    openai.pydantic_function_tool(
+        ReadClockArgs,
+        name=TOOL_READ_CLOCK,
+        description="Read local date, time, timezone, ISO stamps, and unix time.",
+    ),
+    openai.pydantic_function_tool(
+        ReadCalendarArgs,
+        name=TOOL_READ_CALENDAR,
+        description="Read a month calendar grid. Defaults to the local month.",
+    ),
+    openai.pydantic_function_tool(
+        ListNotesArgs,
+        name=TOOL_LIST_NOTES,
+        description="List notes in the /notes drawer. Optional kind filter.",
+    ),
+    openai.pydantic_function_tool(
+        ReadNoteArgs,
+        name=TOOL_READ_NOTE,
+        description="Read one note from the /notes drawer by virtual path.",
+    ),
+    openai.pydantic_function_tool(
+        CreateNoteArgs,
+        name=TOOL_CREATE_NOTE,
+        description=(
+            "Create a /notes drawer note: quick, labeled, datetime, "
+            "checklist, or other."
+        ),
+    ),
+    openai.pydantic_function_tool(
+        UpdateNoteArgs,
+        name=TOOL_UPDATE_NOTE,
+        description="Change label or body of an existing /notes drawer note.",
+    ),
+    openai.pydantic_function_tool(
+        RemoveNoteArgs,
+        name=TOOL_REMOVE_NOTE,
+        description=(
+            "Request delete of a /notes drawer note. Python asks the owner."
+        ),
+    ),
 ]
 
 
@@ -66,9 +144,13 @@ def _parse_args(model, arguments: str | dict[str, Any]):
 
 
 def execute_tool(
-    store: Store, name: str, arguments: str | dict[str, Any]
+    store: Store,
+    name: str,
+    arguments: str | dict[str, Any],
+    gate: ConfirmationGate | None = None,
 ) -> ToolObservation:
     """Run one named tool. Errors stay user-facing and use virtual paths."""
+    confirm = gate or ConfirmationGate()
     try:
         if name == TOOL_LIST_STORE:
             args = _parse_args(ListStoreArgs, arguments)
@@ -85,6 +167,46 @@ def execute_tool(
         if name == TOOL_IMAGE_FACTS:
             args = _parse_args(ImageFactsArgs, arguments)
             return record_image_facts(store, args)
+        if name == TOOL_ADD_NOTE:
+            args = _parse_args(AddNoteArgs, arguments)
+            return add_note(store, args.name, args.body)
+        if name == TOOL_DELETE_FILE:
+            args = _parse_args(DeleteFileArgs, arguments)
+            return delete_file(store, args.path, confirm)
+        if name == TOOL_READ_CLOCK:
+            _parse_args(ReadClockArgs, arguments or {})
+            return read_clock()
+        if name == TOOL_READ_CALENDAR:
+            args = _parse_args(ReadCalendarArgs, arguments or {})
+            return read_calendar(args.year, args.month)
+        if name == TOOL_LIST_NOTES:
+            args = _parse_args(ListNotesArgs, arguments or {})
+            return list_notes(store, args.kind)
+        if name == TOOL_READ_NOTE:
+            args = _parse_args(ReadNoteArgs, arguments)
+            return read_note(store, args.path)
+        if name == TOOL_CREATE_NOTE:
+            args = _parse_args(CreateNoteArgs, arguments)
+            return create_note(
+                store,
+                args.kind,
+                name=args.name,
+                label=args.label,
+                body=args.body,
+                items=args.items or None,
+            )
+        if name == TOOL_UPDATE_NOTE:
+            args = _parse_args(UpdateNoteArgs, arguments)
+            return update_note(
+                store,
+                args.path,
+                label=args.label,
+                body=args.body,
+                items=args.items or None,
+            )
+        if name == TOOL_REMOVE_NOTE:
+            args = _parse_args(RemoveNoteArgs, arguments)
+            return remove_note(store, args.path, confirm)
     except (StorePathError, ValidationError, ValueError, OSError) as error:
         return ToolObservation(text=f"Tool error: {error}")
 

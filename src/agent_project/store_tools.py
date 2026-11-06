@@ -1,26 +1,16 @@
 """List, search, and read files inside mounted stores."""
 
-from dataclasses import dataclass
-from pathlib import Path
-
 from agent_project.consts import (
     MAX_LIST_ENTRIES,
     MAX_READ_CHARS,
     MAX_SEARCH_FILE_CHARS,
     MAX_SEARCH_HITS,
+    STATUS_NOT_FOUND,
+    STATUS_OK,
     TEXT_SUFFIXES,
 )
 from agent_project.mounts import Store, StorePathError
-
-
-@dataclass(frozen=True)
-class ToolObservation:
-    """Text the model sees. Host paths stay off this text."""
-
-    text: str
-    virtual_path: str | None = None
-    image_host_path: Path | None = None
-    image_fields: tuple[str, ...] = ()
+from agent_project.results import ToolObservation, observation
 
 
 def list_store(store: Store, path: str) -> ToolObservation:
@@ -72,8 +62,8 @@ def search_store(store: Store, query: str) -> ToolObservation:
                 hits.append(virtual)
 
     if not hits:
-        return ToolObservation(text="No matches.")
-    return ToolObservation(text="\n".join(hits), virtual_path=hits[0])
+        return observation(STATUS_NOT_FOUND, "No matches.", hits=[])
+    return observation(STATUS_OK, "\n".join(hits), virtual_path=hits[0], hits=hits)
 
 
 def read_file(store: Store, path: str) -> ToolObservation:
