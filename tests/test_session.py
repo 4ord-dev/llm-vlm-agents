@@ -2,9 +2,15 @@ import asyncio
 import json
 from pathlib import Path
 
-from textual.widgets import OptionList
+from textual.containers import VerticalScroll
+from textual.widgets import Button, Input, OptionList, Select, Static
 
-from agent_project.consts import TUI_FOLD_RESULT_LINES
+from agent_project.consts import (
+    CHAT_TITLE_CHARS,
+    PROVIDER_CUSTOM,
+    TUI_FOLD_RESULT_LINES,
+)
+from agent_project.mcp_service import desk_endpoint
 from agent_project.session import (
     delete_chat,
     empty_session,
@@ -12,6 +18,7 @@ from agent_project.session import (
     load_chat,
     load_session,
     migrate_legacy_session,
+    note_prompt,
     rename_chat,
     save_chat,
     save_session,
@@ -22,6 +29,7 @@ from agent_project.tui import (
     DeskApp,
     GoalInput,
     RunTurn,
+    chat_list_prompt,
     cost_detail_line,
     should_fold_result,
 )
@@ -285,8 +293,9 @@ def test_tui_rename_and_delete_chat(tmp_path: Path) -> None:
             await pilot.press("enter")
             await pilot.pause()
             listing = app.query_one("#chat-list", OptionList)
-            titles = [listing.get_option_at_index(0).prompt]
-            assert "Paper run" in titles
+            prompt = str(listing.get_option_at_index(0).prompt)
+            assert "Paper run" in prompt
+            assert "\n" in prompt
             loaded = load_chat(str(chat["id"]), tmp_path)
             assert loaded is not None
             assert loaded["title"] == "Paper run"
@@ -297,6 +306,109 @@ def test_tui_rename_and_delete_chat(tmp_path: Path) -> None:
             await pilot.pause()
             assert load_chat(str(chat["id"]), tmp_path) is None
             assert list(app.query(RunTurn)) == []
+
+    asyncio.run(scenario())
+
+
+def test_reopened_chat_freezes_worked_timer(tmp_path: Path) -> None:
+    chat = empty_session()
+    chat["messages"] = [{"role": "user", "content": "Hello"}]
+    chat["turns"] = [
+        {
+            "goal": "Hello",
+            "events": [["stop", "stop  completed"]],
+            "tools": [],
+            "steps": 1,
+            "cost_usd": 0.0001,
+            "elapsed_s": 1.17,
+            "answer": "Hi",
+            "cited": [],
+        }
+    ]
+    save_chat(chat, tmp_path)
+    app = DeskApp(chats_root=tmp_path)
+
+    async def scenario() -> None:
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            app.action_open_chat(str(chat["id"]))
+            await pilot.pause()
+            turn = app.query_one(RunTurn)
+            title = str(turn.query_one(".work-fold").title)
+            assert turn._clock_on is False
+            assert turn._timer is None
+            assert "1.1s" in title
+            await pilot.pause(0.3)
+            assert str(turn.query_one(".work-fold").title) == title
+
+    asyncio.run(scenario())
+
+
+def test_resave_does_not_make_an_older_chat_newer(tmp_path: Path) -> None:
+    older = empty_session()
+    older["prompted_at"] = "2026-11-07T10:00:00.000000000+00:00"
+    older["turns"] = [{"goal": "Older", "answer": "a"}]
+    older["messages"] = [{"role": "user", "content": "Older"}]
+    save_chat(older, tmp_path)
+    newer = empty_session()
+    newer["prompted_at"] = "2026-11-07T12:00:00.000000000+00:00"
+    newer["turns"] = [{"goal": "Newer", "answer": "b"}]
+    newer["messages"] = [{"role": "user", "content": "Newer"}]
+    save_chat(newer, tmp_path)
+    loaded = load_chat(str(older["id"]), tmp_path)
+    assert loaded is not None
+    loaded.pop("prompted_at", None)
+    save_chat(loaded, tmp_path)
+    titles = [item["title"] for item in list_chats(tmp_path)]
+    assert titles == ["Newer", "Older"]
+    note_prompt(loaded)
+    save_chat(loaded, tmp_path)
+    titles = [item["title"] for item in list_chats(tmp_path)]
+    assert titles == ["Older", "Newer"]
+
+
+def test_chat_list_prompt_clips_to_two_lines() -> None:
+    prompt = chat_list_prompt(
+        "Use the existing notes to describe a new mario kart level",
+        "2026-11-07T13:51:00.000000000+00:00",
+        current=False,
+    )
+    lines = prompt.plain.splitlines()
+    assert len(lines) == 2
+    assert len(lines[0]) <= CHAT_TITLE_CHARS
+    assert lines[0].endswith("…")
+    assert lines[1].strip()
+
+
+def test_settings_escape_closes_and_shows_mcp(tmp_path: Path) -> None:
+    app = DeskApp(chats_root=tmp_path)
+
+    async def scenario() -> None:
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            assert list(app.query("#mcp-toggle")) == []
+            assert list(app.query("#settings")) == []
+            app.action_settings()
+            await pilot.pause()
+            screen = app.screen
+            close = screen.query_one("#settings-close", Button)
+            assert close.region.bottom <= app.size.height
+            connect = str(screen.query_one("#mcp-connect", Static).render())
+            assert desk_endpoint() in connect
+            screen.query_one("#provider", Select).value = PROVIDER_CUSTOM
+            await pilot.pause()
+            model = screen.query_one("#custom-model", Input)
+            fields = screen.query_one("#fields-custom")
+            scroll = screen.query_one("#settings-scroll", VerticalScroll)
+            assert fields.region.y <= model.region.y
+            assert model.region.bottom <= fields.region.bottom
+            assert scroll.max_scroll_y > 0
+            scroll.scroll_to_widget(model, animate=False)
+            await pilot.pause()
+            assert scroll.region.y <= model.region.y < scroll.region.bottom
+            await pilot.press("escape")
+            await pilot.pause()
+            assert len(app.screen_stack) == 1
 
     asyncio.run(scenario())
 

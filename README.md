@@ -49,7 +49,9 @@ Meeting 1.
 - `src/agent_project/agent.py` — the bounded tool loop.
 - `src/agent_project/mounts.py` — virtual path resolution onto host mounts.
 - `src/agent_project/tools.py` — tool schemas and dispatch.
-- `src/agent_project/write_tools.py` — `add_note` and `delete_file`.
+- `src/agent_project/write_tools.py` — `create_file`, `rename_file`, and `delete_file`.
+- `src/agent_project/settings.py` — provider and mounts. `.env` values stay locked.
+- `src/agent_project/mcp_client.py` — call a configured MCP server (stdio or the local desk server).
 - `src/agent_project/note_drawer.py` — `/notes` drawer create/list/read/update/remove.
 - `src/agent_project/time_tools.py` — `read_clock` and `read_calendar`.
 - `src/agent_project/markdown_tui.py` — Markdown subset for TUI replies.
@@ -57,6 +59,11 @@ Meeting 1.
 - `src/agent_project/tui.py` — terminal UI when you start without a goal.
 - `src/agent_project/session.py` — TUI chats (`traces/sessions/<id>.json`).
 - `src/agent_project/tracing.py` — a JSON Lines trace helper.
+- `src/agent_project/rag/` — local FastEmbed index and a LangGraph evidence
+  workflow (answer, search again, read the rest of a source, ask, or abstain).
+- `corpus/` — the small document set that index is built from.
+- `eval/questions.json` — retrieval and answer questions, including three the
+  corpus cannot answer.
 - `data/` — sample assistant store (`notes/`, `rules/`, `schedule/`, `work/`,
   plus `inbox.md`, `agenda.json`, `preferences.txt`, `projects.md`, `screen.png`).
 - `notes/` — internal notes drawer, mounted as `/notes` (gitignored contents).
@@ -74,18 +81,52 @@ uv run python -m agent_project --mcp
 No goal opens the TUI. Type a prompt there when you are ready. A goal on the
 command line still runs the CLI (use `-v` for a step log).
 
+Evidence questions use the corpus graph instead of the desk tool loop. The
+first run downloads the FastEmbed model into `.cache/` (about 65 MB) and does
+not spend OpenRouter credit. Citations are kept only when that source was
+retrieved.
+
+```bash
+uv run python -m agent_project --rag "What is the lowest temperature the Northglass camera may operate at?"
+uv run python -m agent_project --rag-eval
+```
+
+`--rag-eval` writes `evidence/rag-report.md` and `evidence/rag-trace.jsonl`.
+Retrieval (expected source in the first search) is scored apart from the
+decision and the wording.
+
 ## Agent chats (TUI)
 
 The TUI always starts on **New chat**. The left sidebar lists **New chat** and
-saved conversations (same idea as ChatGPT). `ctrl+n` also starts a blank chat.
-`ctrl+r` renames the open chat. `ctrl+shift+d` deletes it after `y` / `n`.
-The command palette has the same Rename chat / Delete chat actions. Saved
-chats live in `traces/sessions/<id>.json` (gitignored). Empty chats are not
-written. An old `traces/session.json` is migrated into that folder once. The
-CLI does not use this store. Replies render a Markdown subset: headings,
-bold/italic/strike, lists, task lists, links, images (label + URL; no fetch),
-fenced code, tables, and blockquotes. `pageup` / `pagedown` and the mouse
-wheel scroll the transcript.
+saved conversations. Each chat is its own row: the title, then the time.
+`ctrl+n` also starts a blank chat. `ctrl+r` renames the open chat.
+`ctrl+shift+d` deletes it after `y` / `n`. The command palette (`ctrl+p`) has
+the same actions, plus **Settings**. Saved chats live in
+`traces/sessions/<id>.json` (gitignored). Empty chats are not written. An old
+`traces/session.json` is migrated into that folder once. The CLI does not use
+this store. Replies render a Markdown subset: headings, bold/italic/strike,
+lists, task lists, links, images (label + URL; no fetch), fenced code, tables,
+and blockquotes. `pageup` / `pagedown` and the mouse wheel scroll the
+transcript.
+
+**Settings** chooses OpenRouter, Custom, or Local. OpenRouter's API link stays
+the official URL. The API key is masked. Local is an OpenAI-compatible server
+on this machine (Ollama, llama.cpp, or LM Studio); the default address is
+`http://127.0.0.1:11434/v1` and the key is optional. A value already filled in
+`.env` cannot be edited in Settings. Mounts from `MOUNTS` are fixed. Other
+mounts can be added, edited, or removed while the TUI is open. The **MCP servers**
+tab adds, edits, removes, and checks other MCP servers. A server listed in
+`MCP_SERVERS` stays fixed. New servers are saved in `mcp-servers.json`
+(gitignored). Esc closes without saving the General tab. The same screen shows
+whether the desk MCP server is running and the addresses clients use:
+`http://127.0.0.1:8765/mcp`, `http://localhost:8765/mcp`, and the IPv4 address
+from the router. It does not listen on `0.0.0.0`. The server accepts clients
+only while it is on.
+
+A reply can include a clickable widget. The agent calls `show_interactive`
+with Python that defines `class Interactive(textual.widget.Widget)`. The chat
+shows the widget and keeps the source hidden until you press **Show code**.
+Allowed imports are `textual`, `random`, and `math`.
 
 ## MCP (stdio)
 
@@ -112,9 +153,9 @@ Example Cursor MCP config:
 }
 ```
 
-Exposed tools: `list_store`, `search_store`, `read_file`, `add_note`,
-`delete_file`, `read_clock`, `read_calendar`, `list_notes`, `read_note`,
-`create_note`, `update_note`, `remove_note`. `delete_file` and `remove_note` return `confirmation_required`
+Exposed tools: `list_store`, `search_store`, `read_file`, `create_file`,
+`rename_file`, `delete_file`, `read_clock`, `read_calendar`, `list_notes`,
+`read_note`, `create_note`, `update_note`, `remove_note`. `delete_file` and `remove_note` return `confirmation_required`
 until Python grants them; the TUI/CLI `y/n` prompt is that grant. A raw MCP
 host has no grant UI, so deletes stay blocked there. MCP calls are not the
 TUI session cache.
@@ -130,7 +171,8 @@ go to `traces/agent.jsonl` and use virtual paths only.
 - `read_file` — read a text file by virtual path (read-only)
 - `inspect_image` — load a mounted image for the next step
 - `image_facts` — record a short typed list of facts from that image
-- `add_note` — create `/data/notes/<name>.md` if missing (reversible write)
+- `create_file` — create a new text file at a virtual path
+- `rename_file` — move a mounted file to another free virtual path
 - `delete_file` — request delete; Python asks the owner before it runs
   (sensitive)
 - `read_clock` — local date, time, timezone, ISO stamps, unix time
@@ -141,8 +183,19 @@ go to `traces/agent.jsonl` and use virtual paths only.
   `checklist`, or `other`
 - `update_note` — change label or body of a drawer note
 - `remove_note` — request delete of a drawer note; Python asks the owner
+- `desk_mcp_status` / `set_desk_mcp` — see or switch the local desk MCP server
+- `list_mcp_servers` / `list_mcp_tools` / `call_mcp_tool` — call a configured
+  MCP server. Stdio servers come from `MCP_SERVERS` or `mcp-servers.json`.
+  The desk server is named `desk` and speaks HTTP on `127.0.0.1`, `localhost`,
+  and the router IPv4 while it is on. It does not listen on `0.0.0.0`.
+- `add_mcp_server` / `update_mcp_server` / `remove_mcp_server` — change
+  unlocked servers. `MCP_SERVERS` entries stay locked. `desk` stays on its
+  own switch.
+- `check_mcp_server` — open one server and report whether it is up
+- `show_interactive` — put a clickable widget in the chat. The source stays
+  hidden until **Show code**
 
-`search_store` / `add_note` / drawer writes return JSON with a `status` field:
+`search_store`, file writes, and drawer writes return JSON with a `status` field:
 `ok`, `not_found`, `already_exists`, or `confirmation_required`. The model
 cannot confirm a delete. The TUI or CLI `y/n` prompt is the grant.
 
@@ -156,7 +209,7 @@ flowchart LR
   block[Return confirmation_required]
   obs[Observation JSON]
   model --> py
-  py -->|read-only or add_note| run
+  py -->|read-only or create| run
   py -->|delete without owner grant| block
   run --> obs
   block --> obs

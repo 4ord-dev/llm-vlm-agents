@@ -11,6 +11,11 @@ from typing import Any, Protocol
 from dotenv import load_dotenv
 from openai import OpenAI
 
+from agent_project.consts import (
+    OPENROUTER_BASE_URL,
+    PROVIDER_OPENROUTER,
+)
+
 # Chat-template tokens that some providers leak instead of a parsed tool call.
 _TEMPLATE_MARKERS = ("<|channel>", "<tool_call|>", "<|tool_call>", "<end_of_turn>")
 _SUMMED_USAGE = ("prompt_tokens", "completion_tokens", "total_tokens", "cost")
@@ -40,16 +45,30 @@ def is_broken_reply(text: str | None, tool_calls: list | None) -> bool:
 
 
 class OpenRouterClient:
-    def __init__(self, model: str | None = None, max_tokens: int = 1024) -> None:
+    def __init__(
+        self,
+        model: str | None = None,
+        max_tokens: int = 1024,
+        *,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        provider: str = PROVIDER_OPENROUTER,
+    ) -> None:
         load_dotenv()
-        api_key = os.getenv("OPENROUTER_API_KEY")
-        self.model = model or os.getenv("MODEL_NAME")
+        self.provider = provider
         self.max_tokens = max_tokens
-        if not api_key or not self.model:
-            raise ValueError("Set OPENROUTER_API_KEY and MODEL_NAME in .env")
+        env_key = os.getenv("OPENROUTER_API_KEY")
+        resolved_key = api_key if api_key is not None else env_key
+        resolved_model = model or os.getenv("MODEL_NAME")
+        resolved_base = base_url or OPENROUTER_BASE_URL
+        if provider == PROVIDER_OPENROUTER:
+            resolved_base = OPENROUTER_BASE_URL
+        if not resolved_key or not resolved_model:
+            raise ValueError("Set the API key and model before running the agent.")
+        self.model = resolved_model
         self.client = OpenAI(
-            api_key=api_key,
-            base_url="https://openrouter.ai/api/v1",
+            api_key=resolved_key,
+            base_url=resolved_base,
             timeout=60.0,
             max_retries=1,
         )
@@ -64,8 +83,9 @@ class OpenRouterClient:
             "messages": messages,
             "temperature": 0,
             "max_tokens": self.max_tokens,
-            "extra_body": {"usage": {"include": True}},
         }
+        if self.provider == PROVIDER_OPENROUTER:
+            request["extra_body"] = {"usage": {"include": True}}
         if tools:
             request["tools"] = tools
 
@@ -74,7 +94,9 @@ class OpenRouterClient:
         usage = response.usage.model_dump() if response.usage else {}
         retried_after = None
         message = response.choices[0].message
-        if is_broken_reply(message.content, message.tool_calls):
+        if self.provider == PROVIDER_OPENROUTER and is_broken_reply(
+            message.content, message.tool_calls
+        ):
             # Retry once on another provider; the model itself did not fail.
             retried_after = getattr(response, "provider", None)
             if retried_after:

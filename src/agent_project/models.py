@@ -8,7 +8,16 @@ from agent_project.consts import (
     MAX_CHECKLIST_ITEMS,
     MAX_FACT_LABEL_CHARS,
     MAX_FACT_VALUE_CHARS,
+    MAX_FILE_BODY_CHARS,
     MAX_IMAGE_FACTS,
+    MAX_INTERACTIVE_CODE_CHARS,
+    MAX_INTERACTIVE_TITLE_CHARS,
+    MAX_MCP_ARGS_CHARS,
+    MAX_MCP_COMMAND_CHARS,
+    MAX_MCP_CWD_CHARS,
+    MAX_MCP_NAME_CHARS,
+    MAX_MCP_TOOL_CHARS,
+    MAX_MCP_URL_CHARS,
     MAX_NOTE_BODY_CHARS,
     MAX_NOTE_LABEL_CHARS,
     MAX_NOTE_NAME_CHARS,
@@ -67,18 +76,33 @@ class ImageFact(BaseModel):
     value: str = Field(min_length=1, max_length=MAX_FACT_VALUE_CHARS)
 
 
-class AddNoteArgs(BaseModel):
-    """Create a note under /data/notes if it does not already exist."""
+class CreateFileArgs(BaseModel):
+    """Create a new text file. Notes belong in /notes via create_note."""
 
-    name: str = Field(
+    path: str = Field(
         min_length=1,
-        max_length=MAX_NOTE_NAME_CHARS,
-        description="Note file name without .md, for example paper-order.",
+        max_length=MAX_VIRTUAL_PATH_CHARS,
+        description="Virtual path of the new file, for example /data/errand.txt.",
     )
     body: str = Field(
         min_length=1,
-        max_length=MAX_NOTE_BODY_CHARS,
-        description="Text to store in the new note.",
+        max_length=MAX_FILE_BODY_CHARS,
+        description="Text to write into the new file.",
+    )
+
+
+class RenameFileArgs(BaseModel):
+    """Rename a mounted file to another virtual path."""
+
+    path: str = Field(
+        min_length=1,
+        max_length=MAX_VIRTUAL_PATH_CHARS,
+        description="Virtual path of the existing file.",
+    )
+    new_path: str = Field(
+        min_length=1,
+        max_length=MAX_VIRTUAL_PATH_CHARS,
+        description="Virtual path to move the file to.",
     )
 
 
@@ -89,8 +113,7 @@ class DeleteFileArgs(BaseModel):
         min_length=1,
         max_length=MAX_VIRTUAL_PATH_CHARS,
         description=(
-            "Virtual path of the file to delete, for example "
-            "/data/notes/draft.md."
+            "Virtual path of the file to delete, for example /data/notes/draft.md."
         ),
     )
 
@@ -200,6 +223,168 @@ class RemoveNoteArgs(BaseModel):
         description=(
             f"Virtual path under {NOTES_MOUNT_VIRTUAL}, for example "
             f"{NOTES_MOUNT_VIRTUAL}/quick/errand.md."
+        ),
+    )
+
+
+class DeskMcpStatusArgs(BaseModel):
+    """Ask whether the local desk MCP server is running."""
+
+
+class SetDeskMcpArgs(BaseModel):
+    """Turn the local desk MCP server on or off."""
+
+    enabled: bool = Field(description="True starts the server. False stops it.")
+
+
+class ListMcpServersArgs(BaseModel):
+    """List MCP servers this agent can call."""
+
+
+class ListMcpToolsArgs(BaseModel):
+    """List tools on one configured MCP server."""
+
+    server: str = Field(
+        min_length=1,
+        max_length=MAX_MCP_NAME_CHARS,
+        description="Server name from list_mcp_servers, for example ping.",
+    )
+
+
+class CallMcpToolArgs(BaseModel):
+    """Call one tool on a configured MCP server."""
+
+    server: str = Field(
+        min_length=1,
+        max_length=MAX_MCP_NAME_CHARS,
+        description="Server name from list_mcp_servers.",
+    )
+    tool: str = Field(
+        min_length=1,
+        max_length=MAX_MCP_TOOL_CHARS,
+        description="Tool name from list_mcp_tools.",
+    )
+    arguments_json: str = Field(
+        default="{}",
+        max_length=MAX_MCP_ARGS_CHARS,
+        description="JSON object of tool arguments. Use {} when there are none.",
+    )
+
+
+class AddMcpServerArgs(BaseModel):
+    """Add one stdio or http MCP server."""
+
+    name: str = Field(
+        min_length=1,
+        max_length=MAX_MCP_NAME_CHARS,
+        description="Short name. Letters, digits, _ or -. Not desk.",
+    )
+    transport: str = Field(
+        description="stdio launches a local command. http calls a URL.",
+    )
+    command: str = Field(
+        default="",
+        max_length=MAX_MCP_COMMAND_CHARS,
+        description="Executable for stdio. Leave empty for http.",
+    )
+    args_json: str = Field(
+        default="[]",
+        max_length=MAX_MCP_ARGS_CHARS,
+        description=(
+            'JSON list of arguments, for example ["-m", "agent_project.mcp_ping"].'
+        ),
+    )
+    cwd: str = Field(
+        default="",
+        max_length=MAX_MCP_CWD_CHARS,
+        description="Working directory for stdio. Leave empty to inherit.",
+    )
+    url: str = Field(
+        default="",
+        max_length=MAX_MCP_URL_CHARS,
+        description=(
+            "http:// or https:// URL for an http server. Leave empty for stdio."
+        ),
+    )
+
+
+class UpdateMcpServerArgs(BaseModel):
+    """Change one unlocked MCP server. Blank fields keep the current value."""
+
+    name: str = Field(
+        min_length=1,
+        max_length=MAX_MCP_NAME_CHARS,
+        description="Current server name from list_mcp_servers.",
+    )
+    new_name: str = Field(
+        default="",
+        max_length=MAX_MCP_NAME_CHARS,
+        description="New name. Leave empty to keep the current name.",
+    )
+    transport: str = Field(
+        default="",
+        description="stdio or http. Leave empty to keep the current transport.",
+    )
+    command: str = Field(
+        default="",
+        max_length=MAX_MCP_COMMAND_CHARS,
+        description="New stdio command. Leave empty to keep the current command.",
+    )
+    args_json: str = Field(
+        default="",
+        max_length=MAX_MCP_ARGS_CHARS,
+        description=(
+            "JSON list of arguments. Leave empty to keep the current arguments."
+        ),
+    )
+    cwd: str = Field(
+        default="",
+        max_length=MAX_MCP_CWD_CHARS,
+        description="New working directory. Leave empty to keep the current one.",
+    )
+    url: str = Field(
+        default="",
+        max_length=MAX_MCP_URL_CHARS,
+        description="New http URL. Leave empty to keep the current URL.",
+    )
+
+
+class RemoveMcpServerArgs(BaseModel):
+    """Remove one unlocked MCP server."""
+
+    name: str = Field(
+        min_length=1,
+        max_length=MAX_MCP_NAME_CHARS,
+        description="Server name from list_mcp_servers. Locked servers stay.",
+    )
+
+
+class CheckMcpServerArgs(BaseModel):
+    """See whether one MCP server accepts a connection."""
+
+    name: str = Field(
+        min_length=1,
+        max_length=MAX_MCP_NAME_CHARS,
+        description="Server name from list_mcp_servers, including desk.",
+    )
+
+
+class ShowInteractiveArgs(BaseModel):
+    """Show a clickable widget in the chat. The source stays hidden."""
+
+    title: str = Field(
+        min_length=1,
+        max_length=MAX_INTERACTIVE_TITLE_CHARS,
+        description="Short label shown above the widget.",
+    )
+    code: str = Field(
+        min_length=1,
+        max_length=MAX_INTERACTIVE_CODE_CHARS,
+        description=(
+            "Python that defines class Interactive(textual.widget.Widget). "
+            "Allowed imports: textual, random, math. "
+            "No files, processes, or network. "
+            "The chat hides this code until the owner presses Show code."
         ),
     )
 

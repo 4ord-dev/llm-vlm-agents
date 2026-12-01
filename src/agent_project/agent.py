@@ -22,6 +22,7 @@ from agent_project.consts import (
     STOP_REPEATED_TOOLS,
     TOOL_DELETE_FILE,
 )
+from agent_project.interactive import reset_interactive_count
 from agent_project.llm import ModelClient, image_part
 from agent_project.mounts import Store
 from agent_project.tools import TOOL_SPECS, execute_tool
@@ -34,13 +35,25 @@ Call independent tools together in one turn when you can.
 Arguments must be virtual paths only (/data/..., /notes/..., never host drives).
 Search and read text files. Look at images with inspect_image, then image_facts.
 read_clock and read_calendar give date, time, timestamps, and a month grid.
-add_note creates /data/notes/<name>.md if missing; already_exists if it is there.
-The /notes drawer is for owner notes: list_notes, read_note, create_note
+Owner notes live only in /notes: list_notes, read_note, create_note
 (kind quick, labeled, datetime, checklist, or other), update_note, remove_note.
+create_file writes a new text file at a virtual path. rename_file moves a file
+to a new virtual path. Do not use /data/notes for owner notes.
 delete_file and remove_note are only requests. Python asks the owner. If status
 is confirmation_required, do not claim the user confirmed. Choose another tool
-or wait. If one file is not enough, keep looking in the store.
-Cite every virtual path or image field you used. Stop when you can answer."""
+or wait. desk_mcp_status and set_desk_mcp turn the local desk MCP server on
+or off. list_mcp_servers, list_mcp_tools, and call_mcp_tool use configured MCP
+servers. add_mcp_server, update_mcp_server, and remove_mcp_server change
+unlocked servers. check_mcp_server reports whether a server is up.
+Do not invent a server command. When the owner wants a clickable widget in
+the chat, such as a calculator or a small game, call show_interactive once.
+The code defines a textual Widget subclass. Import Button, Static, and Label
+from textual.widgets. eval() can only do arithmetic. If the tool returns
+invalid, fix the code and call it again. A clickable widget is available.
+Do not paste that code into the answer. Describe how to use the widget
+in one or two sentences.
+If one file is not enough, keep looking in the store. Cite every virtual
+path or image field you used. Stop when you can answer."""
 
 
 @dataclass
@@ -134,6 +147,7 @@ def run_agent(
     Verbose runs print each step to stderr: cost so far, model context,
     and the action taken. Image bytes are omitted.
     """
+    reset_interactive_count()
     if max_steps < 1:
         max_steps = 1
     confirm = gate or ConfirmationGate()

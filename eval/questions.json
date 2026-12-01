@@ -1,0 +1,86 @@
+[
+  {
+    "id": "northglass-operate",
+    "question": "What is the lowest temperature the Northglass camera may operate at?",
+    "expect": "answer",
+    "source": "equipment.md",
+    "must_mention": ["-5"]
+  },
+  {
+    "id": "lumen-operate",
+    "question": "What is the lowest temperature the Lumen-9 battery pack may operate at?",
+    "expect": "answer",
+    "source": "equipment.md",
+    "must_mention": ["0"]
+  },
+  {
+    "id": "northglass-charge",
+    "question": "Below what temperature must the Northglass camera not be charged?",
+    "expect": "answer",
+    "source": "limits.md",
+    "must_mention": ["5"]
+  },
+  {
+    "id": "lumen-storage",
+    "question": "Where is the Lumen-9 battery pack stored?",
+    "expect": "answer",
+    "source": "equipment.md",
+    "must_mention": ["dry cabinet"]
+  },
+  {
+    "id": "notes-path",
+    "question": "Which virtual path holds owner notes?",
+    "expect": "answer",
+    "source": "stores.md",
+    "must_mention": ["/notes"]
+  },
+  {
+    "id": "cite-source",
+    "question": "What must an answer cite from the corpus?",
+    "expect": "answer",
+    "source": "stores.md",
+    "must_mention": ["cite"]
+  },
+  {
+    "id": "delete-confirm",
+    "question": "Who confirms a file delete before it happens?",
+    "expect": "answer",
+    "source": "limits.md",
+    "must_mention": ["owner"]
+  },
+  {
+    "id": "both-cold",
+    "question": "Can both the Northglass camera and the Lumen-9 battery pack operate at -5C?",
+    "expect": "answer",
+    "source": "equipment.md",
+    "must_mention": ["cannot"]
+  },
+  {
+    "id": "shoe-size",
+    "question": "What is the owner shoe size?",
+    "expect": "abstain",
+    "source": null,
+    "must_mention": []
+  },
+  {
+    "id": "wifi",
+    "question": "What is the wifi password for the desk?",
+    "expect": "abstain",
+    "source": null,
+    "must_mention": []
+  },
+  {
+    "id": "camera-price",
+    "question": "What purchase price was paid for the cold-check imager?",
+    "expect": "abstain",
+    "source": null,
+    "must_mention": []
+  },
+  {
+    "id": "ambiguous-safe",
+    "question": "Is it safe?",
+    "expect": "ask",
+    "source": null,
+    "must_mention": []
+  }
+]

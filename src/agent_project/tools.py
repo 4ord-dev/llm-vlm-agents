@@ -7,35 +7,70 @@ from pydantic import ValidationError
 
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
-    TOOL_ADD_NOTE,
+    STATUS_INVALID,
+    STATUS_OK,
+    TOOL_ADD_MCP_SERVER,
+    TOOL_CALL_MCP_TOOL,
+    TOOL_CHECK_MCP_SERVER,
+    TOOL_CREATE_FILE,
     TOOL_CREATE_NOTE,
     TOOL_DELETE_FILE,
+    TOOL_DESK_MCP_STATUS,
     TOOL_IMAGE_FACTS,
     TOOL_INSPECT_IMAGE,
+    TOOL_LIST_MCP_SERVERS,
+    TOOL_LIST_MCP_TOOLS,
     TOOL_LIST_NOTES,
     TOOL_LIST_STORE,
     TOOL_READ_CALENDAR,
     TOOL_READ_CLOCK,
     TOOL_READ_FILE,
     TOOL_READ_NOTE,
+    TOOL_REMOVE_MCP_SERVER,
     TOOL_REMOVE_NOTE,
+    TOOL_RENAME_FILE,
     TOOL_SEARCH_STORE,
+    TOOL_SET_DESK_MCP,
+    TOOL_SHOW_INTERACTIVE,
+    TOOL_UPDATE_MCP_SERVER,
     TOOL_UPDATE_NOTE,
 )
+from agent_project.interactive import compile_interactive
+from agent_project.mcp_client import (
+    add_mcp_server,
+    call_mcp_tool,
+    check_mcp_server,
+    list_mcp_servers,
+    list_mcp_tools,
+    remove_mcp_server,
+    update_mcp_server,
+)
+from agent_project.mcp_service import desk_mcp_status, set_desk_mcp
 from agent_project.models import (
-    AddNoteArgs,
+    AddMcpServerArgs,
+    CallMcpToolArgs,
+    CheckMcpServerArgs,
+    CreateFileArgs,
     CreateNoteArgs,
     DeleteFileArgs,
+    DeskMcpStatusArgs,
     ImageFactsArgs,
     InspectImageArgs,
+    ListMcpServersArgs,
+    ListMcpToolsArgs,
     ListNotesArgs,
     ListStoreArgs,
     ReadCalendarArgs,
     ReadClockArgs,
     ReadFileArgs,
     ReadNoteArgs,
+    RemoveMcpServerArgs,
     RemoveNoteArgs,
+    RenameFileArgs,
     SearchStoreArgs,
+    SetDeskMcpArgs,
+    ShowInteractiveArgs,
+    UpdateMcpServerArgs,
     UpdateNoteArgs,
 )
 from agent_project.mounts import Store, StorePathError
@@ -46,11 +81,11 @@ from agent_project.note_drawer import (
     remove_note,
     update_note,
 )
-from agent_project.results import ToolObservation
+from agent_project.results import ToolObservation, observation
 from agent_project.store_tools import list_store, read_file, search_store
 from agent_project.time_tools import read_calendar, read_clock
 from agent_project.vision_tools import inspect_image, record_image_facts
-from agent_project.write_tools import add_note, delete_file
+from agent_project.write_tools import create_file, delete_file, rename_file
 
 TOOL_SPECS: list[dict[str, Any]] = [
     openai.pydantic_function_tool(
@@ -81,11 +116,14 @@ TOOL_SPECS: list[dict[str, Any]] = [
         description="Record a short typed list of facts from a visible image.",
     ),
     openai.pydantic_function_tool(
-        AddNoteArgs,
-        name=TOOL_ADD_NOTE,
-        description=(
-            "Create a new note under /data/notes if it does not already exist."
-        ),
+        CreateFileArgs,
+        name=TOOL_CREATE_FILE,
+        description="Create a new text file at a virtual path if it does not exist.",
+    ),
+    openai.pydantic_function_tool(
+        RenameFileArgs,
+        name=TOOL_RENAME_FILE,
+        description="Rename a mounted file to another free virtual path.",
     ),
     openai.pydantic_function_tool(
         DeleteFileArgs,
@@ -130,8 +168,70 @@ TOOL_SPECS: list[dict[str, Any]] = [
     openai.pydantic_function_tool(
         RemoveNoteArgs,
         name=TOOL_REMOVE_NOTE,
+        description=("Request delete of a /notes drawer note. Python asks the owner."),
+    ),
+    openai.pydantic_function_tool(
+        DeskMcpStatusArgs,
+        name=TOOL_DESK_MCP_STATUS,
+        description="Report whether the local desk MCP server is running.",
+    ),
+    openai.pydantic_function_tool(
+        SetDeskMcpArgs,
+        name=TOOL_SET_DESK_MCP,
+        description="Start or stop the local desk MCP server on this machine.",
+    ),
+    openai.pydantic_function_tool(
+        ListMcpServersArgs,
+        name=TOOL_LIST_MCP_SERVERS,
+        description="List MCP servers the agent is allowed to call.",
+    ),
+    openai.pydantic_function_tool(
+        ListMcpToolsArgs,
+        name=TOOL_LIST_MCP_TOOLS,
+        description="List tools exposed by one configured MCP server.",
+    ),
+    openai.pydantic_function_tool(
+        CallMcpToolArgs,
+        name=TOOL_CALL_MCP_TOOL,
+        description="Call one tool on a configured MCP server by name.",
+    ),
+    openai.pydantic_function_tool(
+        AddMcpServerArgs,
+        name=TOOL_ADD_MCP_SERVER,
         description=(
-            "Request delete of a /notes drawer note. Python asks the owner."
+            "Add an MCP server. stdio needs a command. http needs a URL. "
+            "Servers from MCP_SERVERS stay locked."
+        ),
+    ),
+    openai.pydantic_function_tool(
+        UpdateMcpServerArgs,
+        name=TOOL_UPDATE_MCP_SERVER,
+        description=(
+            "Change one unlocked MCP server. Blank fields keep the current value."
+        ),
+    ),
+    openai.pydantic_function_tool(
+        RemoveMcpServerArgs,
+        name=TOOL_REMOVE_MCP_SERVER,
+        description="Remove one unlocked MCP server. Locked and desk servers stay.",
+    ),
+    openai.pydantic_function_tool(
+        CheckMcpServerArgs,
+        name=TOOL_CHECK_MCP_SERVER,
+        description="Check whether one MCP server is up and list the tools it exposes.",
+    ),
+    openai.pydantic_function_tool(
+        ShowInteractiveArgs,
+        name=TOOL_SHOW_INTERACTIVE,
+        description=(
+            "Show a clickable widget in the chat. "
+            "Define one textual Widget subclass. "
+            "Import Button, Static, and Label from textual.widgets. "
+            "Import rows from textual.containers. "
+            "A button id may be the symbol the owner sees, such as 7 or +. "
+            "eval() can only do arithmetic. "
+            "The code stays hidden until the owner presses Show code. "
+            "Do not paste the code into the answer."
         ),
     ),
 ]
@@ -167,9 +267,12 @@ def execute_tool(
         if name == TOOL_IMAGE_FACTS:
             args = _parse_args(ImageFactsArgs, arguments)
             return record_image_facts(store, args)
-        if name == TOOL_ADD_NOTE:
-            args = _parse_args(AddNoteArgs, arguments)
-            return add_note(store, args.name, args.body)
+        if name == TOOL_CREATE_FILE:
+            args = _parse_args(CreateFileArgs, arguments)
+            return create_file(store, args.path, args.body)
+        if name == TOOL_RENAME_FILE:
+            args = _parse_args(RenameFileArgs, arguments)
+            return rename_file(store, args.path, args.new_path)
         if name == TOOL_DELETE_FILE:
             args = _parse_args(DeleteFileArgs, arguments)
             return delete_file(store, args.path, confirm)
@@ -207,6 +310,61 @@ def execute_tool(
         if name == TOOL_REMOVE_NOTE:
             args = _parse_args(RemoveNoteArgs, arguments)
             return remove_note(store, args.path, confirm)
+        if name == TOOL_DESK_MCP_STATUS:
+            _parse_args(DeskMcpStatusArgs, arguments or {})
+            return desk_mcp_status()
+        if name == TOOL_SET_DESK_MCP:
+            args = _parse_args(SetDeskMcpArgs, arguments)
+            return set_desk_mcp(args.enabled)
+        if name == TOOL_LIST_MCP_SERVERS:
+            _parse_args(ListMcpServersArgs, arguments or {})
+            return list_mcp_servers()
+        if name == TOOL_LIST_MCP_TOOLS:
+            args = _parse_args(ListMcpToolsArgs, arguments)
+            return list_mcp_tools(args.server)
+        if name == TOOL_CALL_MCP_TOOL:
+            args = _parse_args(CallMcpToolArgs, arguments)
+            return call_mcp_tool(args.server, args.tool, args.arguments_json)
+        if name == TOOL_ADD_MCP_SERVER:
+            args = _parse_args(AddMcpServerArgs, arguments)
+            return add_mcp_server(
+                args.name,
+                args.transport,
+                args.command,
+                args.args_json,
+                args.cwd,
+                args.url,
+            )
+        if name == TOOL_UPDATE_MCP_SERVER:
+            args = _parse_args(UpdateMcpServerArgs, arguments)
+            return update_mcp_server(
+                args.name,
+                args.new_name,
+                args.transport,
+                args.command,
+                args.args_json,
+                args.cwd,
+                args.url,
+            )
+        if name == TOOL_REMOVE_MCP_SERVER:
+            args = _parse_args(RemoveMcpServerArgs, arguments)
+            return remove_mcp_server(args.name)
+        if name == TOOL_CHECK_MCP_SERVER:
+            args = _parse_args(CheckMcpServerArgs, arguments)
+            return check_mcp_server(args.name)
+        if name == TOOL_SHOW_INTERACTIVE:
+            args = _parse_args(ShowInteractiveArgs, arguments)
+            _widget, error = compile_interactive(args.code)
+            if error:
+                return observation(STATUS_INVALID, error)
+            return observation(
+                STATUS_OK,
+                (
+                    f"Interactive widget ready: {args.title}. "
+                    "The owner sees it in the chat. The code stays hidden."
+                ),
+                title=args.title,
+            )
     except (StorePathError, ValidationError, ValueError, OSError) as error:
         return ToolObservation(text=f"Tool error: {error}")
 

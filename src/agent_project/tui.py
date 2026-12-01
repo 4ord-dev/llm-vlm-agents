@@ -1,12 +1,15 @@
 """Terminal UI for the desk assistant. Type a prompt when you are ready."""
 
+import json
 import threading
 import time
 from collections.abc import Iterable
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from rich.text import Text
 from textual import events
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
@@ -29,16 +32,32 @@ from textual.widgets.option_list import Option
 from agent_project.agent import run_agent
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
+    CHAT_TITLE_CHARS,
+    DAYS_PER_WEEK,
     DEFAULT_TRACE_NAME,
+    HOURS_PER_DAY,
+    MAX_INTERACTIVE_PER_TURN,
+    MCP_CATALOG_FILE_NAME,
+    MINUTES_PER_HOUR,
     NEW_CHAT_TITLE,
+    SECONDS_PER_MINUTE,
+    SIDEBAR_AGE_TICK_SECONDS,
+    TENTHS_PER_SECOND,
+    TOOL_SHOW_INTERACTIVE,
     TRACES_DIR_NAME,
     TUI_FOLD_RESULT_LINES,
     TUI_INPUT_HEIGHT,
     TUI_SIDEBAR_WIDTH,
+    WORKED_MS_PER_SECOND,
+    WORKED_MS_PER_TENTH,
+    WORKED_MS_ROUND_HALF,
+    WORKED_TICK_SECONDS,
 )
+from agent_project.interactive import InteractiveView
 from agent_project.llm import OpenRouterClient
 from agent_project.markdown_tui import render_reply
-from agent_project.mounts import default_store
+from agent_project.mcp_catalog import catalog_override, use_catalog
+from agent_project.mcp_service import desk_service
 from agent_project.session import (
     apply_title,
     chat_has_content,
@@ -47,8 +66,16 @@ from agent_project.session import (
     list_chats,
     load_chat,
     migrate_legacy_session,
+    note_prompt,
     save_chat,
 )
+from agent_project.settings import (
+    AppSettings,
+    client_from_settings,
+    load_settings,
+    store_from_settings,
+)
+from agent_project.settings_tui import SettingsScreen
 from agent_project.verbose import COST_FORMAT
 
 _YES = frozenset({"y", "yes"})
@@ -113,6 +140,64 @@ def result_item_count(text: str) -> int:
 
 def should_fold_result(text: str) -> bool:
     return result_item_count(text) >= TUI_FOLD_RESULT_LINES
+
+
+def worked_seconds_label(elapsed: float) -> str:
+    """Seconds with one decimal. 1.17s is shown as 1.1s."""
+    millis = int(max(0.0, elapsed) * WORKED_MS_PER_SECOND + WORKED_MS_ROUND_HALF)
+    tenths = millis // WORKED_MS_PER_TENTH
+    whole, tenth = divmod(tenths, TENTHS_PER_SECOND)
+    return f"{whole}.{tenth}s"
+
+
+def format_worked(elapsed: float, steps: int, cost_usd: float, tool_bit: str) -> str:
+    """Title for the working fold. One decimal place, updated every tenth."""
+    return (
+        f"Worked {worked_seconds_label(elapsed)} · {steps} steps · "
+        f"{cost_usd:{COST_FORMAT}} USD{tool_bit}"
+    )
+
+
+def chat_list_prompt(title: str, prompted_at: str, *, current: bool) -> Text:
+    """Two lines: a clipped title, then how long since the last prompt."""
+    row = Text()
+    title_style = "bold #ffffff" if current else "#e6e6e6"
+    row.append(_clip_title(title), style=title_style)
+    row.append("\n")
+    row.append(_chat_when(prompted_at) or " ", style="#7a7a7a")
+    return row
+
+
+def _clip_title(title: str) -> str:
+    flat = " ".join(title.split())
+    if len(flat) <= CHAT_TITLE_CHARS:
+        return flat
+    return flat[: CHAT_TITLE_CHARS - 1] + "…"
+
+
+def _chat_when(prompted_at: str) -> str:
+    text = prompted_at.strip()
+    if not text:
+        return ""
+    try:
+        stamp = datetime.fromisoformat(text)
+    except ValueError:
+        return ""
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=UTC)
+    elapsed = (datetime.now(UTC) - stamp.astimezone(UTC)).total_seconds()
+    if elapsed < SECONDS_PER_MINUTE:
+        return "now"
+    minutes = int(elapsed) // SECONDS_PER_MINUTE
+    if minutes < MINUTES_PER_HOUR:
+        return f"{minutes}m"
+    hours = minutes // MINUTES_PER_HOUR
+    if hours < HOURS_PER_DAY:
+        return f"{hours}h"
+    days = hours // HOURS_PER_DAY
+    if days < DAYS_PER_WEEK:
+        return f"{days}d"
+    return stamp.astimezone().strftime("%d %b")
 
 
 def cost_detail_line(step_cost_usd: float, run_cost_usd: float) -> str:
@@ -210,10 +295,13 @@ class TuiReporter:
         observation: str,
         attached_image: str | None,
     ) -> None:
-        del arguments
         self._app.call_from_thread(
             self._app.show_observation, name, observation, attached_image
         )
+        if name == TOOL_SHOW_INTERACTIVE:
+            self._app.call_from_thread(
+                self._app.show_interactive, observation, arguments
+            )
 
     def report_stop(self, reason: str, steps: int, cost_usd: float) -> None:
         self._app.call_from_thread(self._app.show_stop, reason, steps, cost_usd)
@@ -230,9 +318,13 @@ class RunTurn(Vertical):
         self._started = time.perf_counter()
         self._steps = 0
         self._cost_usd = 0.0
-        self._elapsed_s = 0
+        self._elapsed_s = 0.0
+        # Not named _running: MessagePump uses that for its own loop.
+        self._clock_on = snapshot is None
+        self._timer = None
         self._answer = ""
         self._cited: list[str] = []
+        self._interactive: list[dict[str, str]] = []
         if snapshot:
             self._restore(snapshot)
 
@@ -240,7 +332,7 @@ class RunTurn(Vertical):
         yield Static(_escape(self._goal), markup=True, classes="prompt")
         yield Rule(line_style="solid", classes="turn-rule")
         with Collapsible(
-            title="Working…",
+            title=self._worked_title(),
             collapsed=True,
             collapsed_symbol=_COLLAPSED_SYMBOL,
             expanded_symbol=_EXPANDED_SYMBOL,
@@ -249,12 +341,18 @@ class RunTurn(Vertical):
             yield Vertical(classes="detail-list")
         yield Static("", classes="confirm hidden")
         yield Static("", markup=True, classes="answer hidden")
+        yield Vertical(classes="interactive-slot")
 
     def on_mount(self) -> None:
         self._rebuild_details()
         self._refresh_title()
         if self._answer:
             self.set_answer(self._answer, self._cited)
+        self._mount_saved_interactives()
+        if self._clock_on:
+            self._timer = self.set_interval(WORKED_TICK_SECONDS, self._refresh_title)
+        else:
+            self.call_after_refresh(self._refresh_title)
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -266,6 +364,7 @@ class RunTurn(Vertical):
             "elapsed_s": self._elapsed(),
             "answer": self._answer,
             "cited": self._cited,
+            "interactive": list(self._interactive),
         }
 
     def add_tool(self, name: str) -> None:
@@ -286,8 +385,13 @@ class RunTurn(Vertical):
         self._refresh_title()
 
     def mark_done(self) -> None:
-        self._elapsed_s = self._elapsed()
-        self._refresh_title()
+        self._elapsed_s = max(0.0, time.perf_counter() - self._started)
+        self._clock_on = False
+        if self._timer is not None:
+            self._timer.stop()
+            self._timer = None
+        if self.is_mounted:
+            self._refresh_title()
 
     def set_answer(self, answer: str, cited: list[str]) -> None:
         self._answer = answer
@@ -311,6 +415,22 @@ class RunTurn(Vertical):
         line.update("")
         line.add_class("hidden")
 
+    def add_interactive(self, title: str, code: str) -> None:
+        if len(self._interactive) >= MAX_INTERACTIVE_PER_TURN:
+            return
+        self._interactive.append({"title": title, "code": code})
+        if self.is_mounted:
+            self.query_one(".interactive-slot", Vertical).mount(
+                InteractiveView(title, code)
+            )
+
+    def _mount_saved_interactives(self) -> None:
+        slot = self.query_one(".interactive-slot", Vertical)
+        if slot.children:
+            return
+        for item in self._interactive:
+            slot.mount(InteractiveView(item["title"], item["code"]))
+
     def _restore(self, snapshot: dict[str, Any]) -> None:
         self._events = [
             (str(kind), str(text)) for kind, text in snapshot.get("events") or []
@@ -318,24 +438,35 @@ class RunTurn(Vertical):
         self._tools = [str(name) for name in snapshot.get("tools") or []]
         self._steps = int(snapshot.get("steps") or 0)
         self._cost_usd = float(snapshot.get("cost_usd") or 0)
-        self._elapsed_s = int(snapshot.get("elapsed_s") or 0)
+        self._elapsed_s = float(snapshot.get("elapsed_s") or 0)
         self._answer = str(snapshot.get("answer") or "")
         self._cited = [str(item) for item in snapshot.get("cited") or []]
+        self._interactive = []
+        for item in snapshot.get("interactive") or []:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "")
+            code = str(item.get("code") or "")
+            if code:
+                self._interactive.append({"title": title, "code": code})
+        self._clock_on = False
 
-    def _elapsed(self) -> int:
-        if self._elapsed_s:
+    def _elapsed(self) -> float:
+        if not self._clock_on:
             return self._elapsed_s
-        return max(0, int(time.perf_counter() - self._started))
+        return max(0.0, time.perf_counter() - self._started)
 
-    def _refresh_title(self) -> None:
+    def _worked_title(self) -> str:
         tool_bit = ""
         if self._tools:
             unique = list(dict.fromkeys(self._tools))
             tool_bit = f" · {len(self._tools)} tools ({', '.join(unique)})"
-        self.query_one(".work-fold", Collapsible).title = (
-            f"Worked {self._elapsed()}s · {self._steps} steps · "
-            f"{self._cost_usd:{COST_FORMAT}} USD{tool_bit}"
-        )
+        return format_worked(self._elapsed(), self._steps, self._cost_usd, tool_bit)
+
+    def _refresh_title(self) -> None:
+        if not self.is_mounted:
+            return
+        self.query_one(".work-fold", Collapsible).title = self._worked_title()
 
     def _rebuild_details(self) -> None:
         box = self.query_one(".detail-list", Vertical)
@@ -443,7 +574,7 @@ class DeskApp(App[None]):
         layout: vertical;
         overflow: hidden;
     }}
-    #new-chat {{
+    .side-button {{
         width: 1fr;
         height: 3;
         background: #1a1a1a;
@@ -452,21 +583,33 @@ class DeskApp(App[None]):
         text-style: none;
         margin: 1 1 0 1;
     }}
-    #new-chat:hover {{ background: #2a2a2a; color: #ffffff; }}
-    #new-chat:focus {{ border: tall #ffffff; }}
+    .side-button:hover {{ background: #2a2a2a; color: #ffffff; }}
+    .side-button:focus {{ border: tall #ffffff; }}
+    #chat-heading {{
+        height: 1;
+        margin: 1 1 0 1;
+        color: #8a8a8a;
+        text-style: bold;
+    }}
     #chat-list {{
         height: 1fr;
         background: #0a0a0a;
         color: #d0d0d0;
         border: none;
-        padding: 1 0;
+        padding: 0;
         overflow-y: auto;
     }}
-    #chat-list > .option-list--option {{ color: #d0d0d0; padding: 0 1; }}
+    #chat-list > .option-list--option {{
+        color: #d0d0d0;
+        padding: 0 1;
+        height: auto;
+        border-bottom: solid #2a2a2a;
+    }}
     #chat-list > .option-list--option-highlighted {{
-        background: #2a2a2a;
+        background: #1c1c1c;
         color: #ffffff;
         text-style: none;
+        border-left: solid #ffffff;
     }}
     #shell {{
         height: 1fr;
@@ -532,6 +675,7 @@ class DeskApp(App[None]):
     .answer {{ color: #7ee787; padding: 1 1 1 1; height: auto; }}
     .confirm {{ color: #f0c674; padding: 0 1; height: auto; }}
     .hidden {{ display: none; }}
+    .interactive-slot {{ height: auto; }}
     #empty {{ color: #c8c8c8; padding: 1; height: auto; }}
     #goal {{
         height: {TUI_INPUT_HEIGHT};
@@ -646,16 +790,19 @@ class DeskApp(App[None]):
         self._follow_chat = True
         self._messages: list[dict[str, Any]] = []
         self._gate = ConfirmationGate()
+        self._settings: AppSettings = load_settings()
         self._client: OpenRouterClient | None = None
-        self._store = default_store()
+        self._store = store_from_settings(self._settings)
         self._turn: RunTurn | None = None
         self._turns: list[RunTurn] = []
+        self._catalog_previous = None
 
     def compose(self) -> ComposeResult:
         yield Header()
         with Horizontal(id="body"):
             with Vertical(id="sidebar"):
-                yield Button("New chat", id="new-chat")
+                yield Button("New chat", id="new-chat", classes="side-button")
+                yield Static("Chats", id="chat-heading")
                 yield OptionList(id="chat-list")
             with Vertical(id="shell"):
                 with ChatScroll(id="transcript"):
@@ -664,12 +811,19 @@ class DeskApp(App[None]):
         yield Footer(compact=True)
 
     def on_mount(self) -> None:
+        self._catalog_previous = catalog_override()
+        root = self._chats_root or Path.cwd()
+        use_catalog(root / MCP_CATALOG_FILE_NAME)
         self.register_theme(_DESK_THEME)
         self.theme = "desk-mono"
         self.sub_title = NEW_CHAT_TITLE
         migrate_legacy_session(self._chats_root)
+        self.set_interval(SIDEBAR_AGE_TICK_SECONDS, self._refresh_sidebar)
         self._refresh_sidebar()
         self.query_one("#goal", GoalInput).focus()
+
+    def on_unmount(self) -> None:
+        use_catalog(self._catalog_previous)
 
     def on_command_palette_opened(self) -> None:
         for icon in self.screen.query(SearchIcon):
@@ -691,6 +845,11 @@ class DeskApp(App[None]):
             "Delete chat",
             "Remove the open chat after confirmation",
             self.action_delete_chat,
+        )
+        yield SystemCommand(
+            "Settings",
+            "API, mounts, and the desk MCP server",
+            self.action_settings,
         )
         yield SystemCommand("Quit", "Leave the desk assistant", self.action_quit)
         if screen.query("HelpPanel"):
@@ -729,7 +888,13 @@ class DeskApp(App[None]):
         if self._prompt_kind == _PROMPT_CONFIRM:
             self._finish_confirm("n")
         self._persist_if_needed()
+        desk_service().stop()
         self.exit()
+
+    def action_settings(self) -> None:
+        if self._busy or self._prompt_kind:
+            return
+        self.push_screen(SettingsScreen(self._settings), self._apply_settings)
 
     def action_new_chat(self) -> None:
         if self._busy or self._prompt_kind:
@@ -784,9 +949,7 @@ class DeskApp(App[None]):
         if event.button.id == "new-chat":
             self.action_new_chat()
 
-    def on_option_list_option_selected(
-        self, event: OptionList.OptionSelected
-    ) -> None:
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         session_id = event.option.id
         if session_id:
             self.action_open_chat(session_id)
@@ -831,6 +994,32 @@ class DeskApp(App[None]):
         turn.add_event(_KIND_RESULT, name + "\n" + "\n".join(lines))
         self._scroll_chat()
 
+    def show_interactive(self, observation: str, arguments: Any) -> None:
+        turn = self._turn
+        if turn is None:
+            return
+        payload: dict[str, Any] = {}
+        try:
+            parsed = json.loads(observation)
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, dict):
+            payload = parsed
+        raw: Any = arguments
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw or "{}")
+            except json.JSONDecodeError:
+                return
+        if not isinstance(raw, dict):
+            return
+        title = str(raw.get("title") or payload.get("title") or "Interactive")
+        code = str(raw.get("code") or "")
+        if not code:
+            return
+        turn.add_interactive(title, code)
+        self._scroll_chat()
+
     def show_stop(self, reason: str, steps: int, cost_usd: float) -> None:
         turn = self._turn
         if turn is None:
@@ -872,6 +1061,7 @@ class DeskApp(App[None]):
 
     def _start_turn(self, goal: str) -> None:
         self._set_empty_visible(False)
+        note_prompt(self._session)
         turn = RunTurn(goal)
         self._turn = turn
         self._turns.append(turn)
@@ -879,9 +1069,15 @@ class DeskApp(App[None]):
         self._scroll_chat()
 
     def _run_goal(self, goal: str) -> None:
+        try:
+            client = self._model()
+        except ValueError as error:
+            self.call_from_thread(self.show_answer, str(error), [])
+            self.call_from_thread(self._mark_idle)
+            return
         result = run_agent(
             goal,
-            self._model(),
+            client,
             self._store,
             trace_path=self._trace_path,
             messages=self._messages,
@@ -894,8 +1090,15 @@ class DeskApp(App[None]):
 
     def _model(self) -> OpenRouterClient:
         if self._client is None:
-            self._client = OpenRouterClient()
+            self._client = client_from_settings(self._settings)
         return self._client
+
+    def _apply_settings(self, saved: AppSettings | None) -> None:
+        if saved is None:
+            return
+        self._settings = saved
+        self._store = store_from_settings(saved)
+        self._client = None
 
     def _ask_confirm(self, action: str, path: str) -> bool:
         self._confirm_event.clear()
@@ -1027,13 +1230,20 @@ class DeskApp(App[None]):
         listing.clear_options()
         highlight = None
         for index, chat in enumerate(list_chats(self._chats_root)):
-            listing.add_option(Option(chat["title"], id=chat["id"]))
+            listing.add_option(
+                Option(
+                    chat_list_prompt(
+                        chat["title"],
+                        chat["prompted_at"],
+                        current=chat["id"] == current,
+                    ),
+                    id=chat["id"],
+                )
+            )
             if chat["id"] == current:
                 highlight = index
         listing.highlighted = highlight
 
 
-def run_tui(
-    trace_path: Path | None = None, chats_root: Path | None = None
-) -> None:
+def run_tui(trace_path: Path | None = None, chats_root: Path | None = None) -> None:
     DeskApp(trace_path=trace_path, chats_root=chats_root).run()

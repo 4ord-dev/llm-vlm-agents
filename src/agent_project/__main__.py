@@ -8,8 +8,13 @@ from typing import Any
 
 from agent_project.agent import AgentResult, run_agent
 from agent_project.consts import DEFAULT_TRACE_NAME, EXIT_INTERRUPTED, TRACES_DIR_NAME
-from agent_project.llm import ModelClient, OpenRouterClient
-from agent_project.mounts import Store, default_store
+from agent_project.llm import ModelClient
+from agent_project.mounts import Store
+from agent_project.settings import (
+    client_from_settings,
+    load_settings,
+    store_from_settings,
+)
 
 _GOAL_PROMPT = "\nGoal (Ctrl+C to exit): "
 _CONFIRM_PROMPT = "Allow {action} on {path}? [y/N] "
@@ -48,9 +53,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run the local MCP server on stdio (JSON-RPC)",
     )
     parser.add_argument(
+        "--mcp-http",
+        action="store_true",
+        help="Run the local MCP server on localhost for the TUI switch",
+    )
+    parser.add_argument(
         "--tui",
         action="store_true",
         help="Open the TUI even if a goal was also passed",
+    )
+    parser.add_argument(
+        "--rag",
+        action="store_true",
+        help="Answer the goal from the corpus evidence graph",
+    )
+    parser.add_argument(
+        "--rag-eval",
+        action="store_true",
+        help="Score the evidence questions and write evidence/rag-report.md",
     )
     return parser
 
@@ -129,6 +149,16 @@ def main() -> None:
 
         run_mcp()
         return
+    if args.mcp_http:
+        from agent_project.mcp_server import main_http
+
+        main_http()
+        return
+    if args.rag_eval or args.rag:
+        from agent_project.rag.run import execute_rag
+
+        execute_rag(args.goal, eval_set=args.rag_eval)
+        return
     if args.tui or args.goal is None:
         from agent_project.tui import run_tui
 
@@ -138,11 +168,13 @@ def main() -> None:
     next_goal = _prompt_goal if sys.stdin.isatty() else None
     ask = _cli_confirm if sys.stdin.isatty() else None
 
+    settings = load_settings()
+
     def action() -> None:
         run_goals(
             args.goal,
-            OpenRouterClient(),
-            default_store(),
+            client_from_settings(settings),
+            store_from_settings(settings),
             trace_path=args.trace,
             attached_images=args.image,
             verbose=args.verbose,

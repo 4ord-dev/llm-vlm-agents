@@ -125,6 +125,12 @@ def load_session(path: Path | None = None) -> dict[str, Any]:
     return _read_payload(target)
 
 
+def note_prompt(session: dict[str, Any]) -> str:
+    """Stamp the session with the time of the latest owner prompt."""
+    session["prompted_at"] = _now()
+    return str(session["prompted_at"])
+
+
 def save_chat(session: dict[str, Any], root: Path | None = None) -> Path:
     folder = sessions_dir(root)
     folder.mkdir(parents=True, exist_ok=True)
@@ -135,15 +141,18 @@ def save_chat(session: dict[str, Any], root: Path | None = None) -> Path:
     if not locked or not title:
         title = title_from_turns(turns)
         locked = False
+    target = folder / f"{session_id}.json"
+    existing = _read_payload(target) if target.is_file() else {}
+    prompted_at = _prompt_stamp(session, existing)
     payload = {
         "id": session_id,
         "title": title,
         "title_locked": locked,
         "updated_at": _now(),
+        "prompted_at": prompted_at,
         "messages": [strip_message(item) for item in session.get("messages") or []],
         "turns": turns,
     }
-    target = folder / f"{session_id}.json"
     target.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
@@ -152,6 +161,7 @@ def save_chat(session: dict[str, Any], root: Path | None = None) -> Path:
     session["title"] = payload["title"]
     session["title_locked"] = payload["title_locked"]
     session["updated_at"] = payload["updated_at"]
+    session["prompted_at"] = payload["prompted_at"]
     session["messages"] = payload["messages"]
     session["turns"] = payload["turns"]
     return target
@@ -171,7 +181,7 @@ def load_chat(session_id: str, root: Path | None = None) -> dict[str, Any] | Non
 
 
 def list_chats(root: Path | None = None) -> list[dict[str, str]]:
-    """Newest first. Does not load full message lists."""
+    """Newest prompt first. Opening a chat does not move it."""
     migrate_legacy_session(root)
     folder = sessions_dir(root)
     if not folder.is_dir():
@@ -183,14 +193,15 @@ def list_chats(root: Path | None = None) -> list[dict[str, str]]:
         turns = loaded.get("turns") or []
         if not isinstance(turns, list):
             turns = []
+        prompted_at = str(loaded.get("prompted_at") or loaded.get("updated_at") or "")
         chats.append(
             {
                 "id": session_id,
                 "title": str(loaded.get("title") or title_from_turns(turns)),
-                "updated_at": str(loaded.get("updated_at") or ""),
+                "prompted_at": prompted_at,
             }
         )
-    chats.sort(key=lambda item: item["updated_at"], reverse=True)
+    chats.sort(key=lambda item: item["prompted_at"], reverse=True)
     return chats
 
 
@@ -247,6 +258,20 @@ def delete_chat(session_id: str, root: Path | None = None) -> bool:
 
 def chat_has_content(session: dict[str, Any]) -> bool:
     return bool(session.get("turns") or session.get("messages"))
+
+
+def _prompt_stamp(session: dict[str, Any], existing: dict[str, Any]) -> str:
+    """Keep the last prompt time. A plain save must not make the chat new."""
+    current = str(session.get("prompted_at") or "")
+    if current:
+        return current
+    previous = str(existing.get("prompted_at") or "")
+    if previous:
+        return previous
+    legacy = str(existing.get("updated_at") or "")
+    if legacy:
+        return legacy
+    return _now()
 
 
 def _read_payload(target: Path) -> dict[str, Any]:

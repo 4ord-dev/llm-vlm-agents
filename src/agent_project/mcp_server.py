@@ -1,9 +1,22 @@
 """Local MCP server (JSON-RPC over stdio). Same functions as the agent."""
 
+import asyncio
+import socket
+
+import uvicorn
 from mcp.server import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 
 from agent_project.confirm import ConfirmationGate
-from agent_project.consts import DEFAULT_MOUNT_VIRTUAL
+from agent_project.consts import (
+    DEFAULT_MOUNT_VIRTUAL,
+    MCP_FORBIDDEN_BIND_HOSTS,
+    MCP_HTTP_HOST,
+    MCP_HTTP_PATH,
+    MCP_HTTP_PORT,
+    MCP_IPV6_LOOPBACK,
+    MCP_LOCALHOST_NAME,
+)
 from agent_project.mounts import Store, default_store
 from agent_project.note_drawer import (
     create_note,
@@ -14,7 +27,7 @@ from agent_project.note_drawer import (
 )
 from agent_project.store_tools import list_store, read_file, search_store
 from agent_project.time_tools import read_calendar, read_clock
-from agent_project.write_tools import add_note, delete_file
+from agent_project.write_tools import create_file, delete_file, rename_file
 
 
 def make_mcp_server(
@@ -38,9 +51,13 @@ def make_mcp_server(
         """Read-only: read a text file by virtual path."""
         return read_file(mounted, path).text
 
-    def add_note_tool(name: str, body: str) -> str:
-        """Reversible write: create /data/notes/<name>.md if missing."""
-        return add_note(mounted, name, body).text
+    def create_file_tool(path: str, body: str) -> str:
+        """Create a new text file at a virtual path if it is missing."""
+        return create_file(mounted, path, body).text
+
+    def rename_file_tool(path: str, new_path: str) -> str:
+        """Rename a mounted file to another free virtual path."""
+        return rename_file(mounted, path, new_path).text
 
     def delete_file_tool(path: str) -> str:
         """Sensitive: delete a mounted file after a real Python grant."""
@@ -86,9 +103,7 @@ def make_mcp_server(
         items: list[str] | None = None,
     ) -> str:
         """Change label or body of an existing /notes drawer note."""
-        return update_note(
-            mounted, path, label=label, body=body, items=items
-        ).text
+        return update_note(mounted, path, label=label, body=body, items=items).text
 
     def remove_note_tool(path: str) -> str:
         """Sensitive: delete a /notes drawer note after a real Python grant."""
@@ -97,7 +112,8 @@ def make_mcp_server(
     server.add_tool(list_store_tool, name="list_store")
     server.add_tool(search_store_tool, name="search_store")
     server.add_tool(read_file_tool, name="read_file")
-    server.add_tool(add_note_tool, name="add_note")
+    server.add_tool(create_file_tool, name="create_file")
+    server.add_tool(rename_file_tool, name="rename_file")
     server.add_tool(delete_file_tool, name="delete_file")
     server.add_tool(read_clock_tool, name="read_clock")
     server.add_tool(read_calendar_tool, name="read_calendar")
@@ -111,6 +127,91 @@ def make_mcp_server(
 
 def main() -> None:
     make_mcp_server().run("stdio")
+
+
+def main_http() -> None:
+    """Serve on loopback and the router IPv4. Never on every interface."""
+    asyncio.run(_serve_http())
+
+
+async def _serve_http() -> None:
+    from agent_project.mcp_service import listen_addresses
+
+    addresses = listen_addresses()
+    sockets = bind_listeners(addresses, MCP_HTTP_PORT)
+    if not sockets:
+        raise SystemExit(1)
+    app = make_mcp_server().streamable_http_app(
+        streamable_http_path=MCP_HTTP_PATH,
+        transport_security=_security(addresses),
+        host=MCP_HTTP_HOST,
+    )
+    config = uvicorn.Config(
+        app,
+        host=MCP_HTTP_HOST,
+        port=MCP_HTTP_PORT,
+        log_level="warning",
+    )
+    server = uvicorn.Server(config)
+    await server.serve(sockets=sockets)
+
+
+def bind_listeners(hosts: list[str], port: int) -> list[socket.socket]:
+    """Bind each allowed address. A forbidden host is skipped, not widened."""
+    sockets: list[socket.socket] = []
+    chosen = port
+    for host in hosts:
+        sock = _bind_one(host, chosen)
+        if sock is None:
+            if host == MCP_HTTP_HOST:
+                _close_all(sockets)
+                return []
+            continue
+        if chosen == 0:
+            chosen = int(sock.getsockname()[1])
+        sockets.append(sock)
+    return sockets
+
+
+def _bind_one(host: str, port: int) -> socket.socket | None:
+    if host in MCP_FORBIDDEN_BIND_HOSTS:
+        return None
+    ipv6 = ":" in host
+    family = socket.AF_INET6 if ipv6 else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        if ipv6:
+            sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        sock.bind((host, port))
+        sock.listen(socket.SOMAXCONN)
+        sock.setblocking(False)
+    except OSError:
+        sock.close()
+        return None
+    return sock
+
+
+def _close_all(sockets: list[socket.socket]) -> None:
+    for sock in sockets:
+        sock.close()
+
+
+def _security(addresses: list[str]) -> TransportSecuritySettings:
+    hosts = [MCP_HTTP_HOST, MCP_LOCALHOST_NAME, MCP_IPV6_LOOPBACK, *addresses]
+    allowed_hosts: list[str] = []
+    allowed_origins: list[str] = []
+    for host in hosts:
+        if host in MCP_FORBIDDEN_BIND_HOSTS or host in allowed_hosts:
+            continue
+        allowed_hosts.append(host)
+        name = f"[{host}]" if ":" in host else host
+        allowed_hosts.append(f"{name}:*")
+        allowed_origins.append(f"http://{name}:*")
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=allowed_hosts,
+        allowed_origins=allowed_origins,
+    )
 
 
 if __name__ == "__main__":

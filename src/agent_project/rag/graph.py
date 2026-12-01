@@ -1,0 +1,232 @@
+"""Evidence graph. The next step depends on what retrieval just returned."""
+
+from typing import Any, TypedDict
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+
+from agent_project.rag.citations import compose_answer, verify_citations
+from agent_project.rag.index import EvidenceIndex
+from agent_project.rag.route import (
+    ROUTE_ABSTAIN,
+    ROUTE_ASK,
+    ROUTE_RETRIEVE,
+    abstain_text,
+    ask_text,
+    choose_route,
+    is_ambiguous,
+    rewritten_query,
+)
+
+_DECISION_ANSWER = "answer"
+_DECISION_ABSTAIN = "abstain"
+_DECISION_ASK = "ask"
+_CITE_MISS = "The draft cited a source that was not retrieved."
+
+
+class EvidenceState(TypedDict):
+    """One question moving through retrieve, grade, and a terminal step."""
+
+    question: str
+    query: str
+    hits: list[dict[str, Any]]
+    first_hits: list[dict[str, Any]]
+    searches: int
+    rewritten: bool
+    tool_used: bool
+    route: str
+    decision: str
+    answer: str
+    citations: list[str]
+    missing: str
+    trace: list[str]
+
+
+def initial_state(question: str) -> EvidenceState:
+    return {
+        "question": question,
+        "query": question,
+        "hits": [],
+        "first_hits": [],
+        "searches": 0,
+        "rewritten": False,
+        "tool_used": False,
+        "route": "",
+        "decision": "",
+        "answer": "",
+        "citations": [],
+        "missing": "",
+        "trace": [],
+    }
+
+
+def build_graph(index: EvidenceIndex, compose=compose_answer):
+    """Compile the evidence graph. A checkpointer keeps the run state."""
+
+    def classify(state: EvidenceState) -> dict[str, Any]:
+        if is_ambiguous(state["question"]):
+            route = ROUTE_ASK
+        else:
+            route = ROUTE_RETRIEVE
+        return {"route": route, "trace": state["trace"] + [f"classify:{route}"]}
+
+    def retrieve(state: EvidenceState) -> dict[str, Any]:
+        hits = [hit.as_dict() for hit in index.search(state["query"])]
+        update: dict[str, Any] = {
+            "hits": hits,
+            "searches": state["searches"] + 1,
+            "trace": state["trace"] + [f"retrieve:{state['query']}"],
+        }
+        if state["searches"] == 0:
+            update["first_hits"] = hits
+        return update
+
+    def grade(state: EvidenceState) -> dict[str, Any]:
+        route = choose_route(state, index.read_source)
+        return {"route": route, "trace": state["trace"] + [f"grade:{route}"]}
+
+    def rewrite(state: EvidenceState) -> dict[str, Any]:
+        query = rewritten_query(state["question"])
+        return {
+            "query": query,
+            "rewritten": True,
+            "trace": state["trace"] + [f"rewrite:{query}"],
+        }
+
+    def read_source(state: EvidenceState) -> dict[str, Any]:
+        source = _source_to_read(state, index)
+        text = index.read_source(source)
+        hit = {
+            "source": source,
+            "heading": source,
+            "text": text,
+            "chunk_id": f"{source}#full",
+            "score": 0.0,
+        }
+        return {
+            "hits": [hit],
+            "tool_used": True,
+            "trace": state["trace"] + [f"read_source:{source}"],
+        }
+
+    def draft(state: EvidenceState) -> dict[str, Any]:
+        answer = compose(state["question"], state["hits"])
+        return {"answer": answer, "trace": state["trace"] + ["draft"]}
+
+    def verify(state: EvidenceState) -> dict[str, Any]:
+        allowed = {str(hit["source"]) for hit in state["hits"]}
+        ok, cited = verify_citations(state["answer"], allowed)
+        if ok:
+            return {
+                "decision": _DECISION_ANSWER,
+                "citations": cited,
+                "route": _DECISION_ANSWER,
+                "trace": state["trace"] + ["verify:ok"],
+            }
+        return {
+            "decision": _DECISION_ABSTAIN,
+            "citations": [],
+            "missing": _CITE_MISS,
+            "route": ROUTE_ABSTAIN,
+            "trace": state["trace"] + ["verify:reject"],
+        }
+
+    def ask(state: EvidenceState) -> dict[str, Any]:
+        return {
+            "decision": _DECISION_ASK,
+            "answer": ask_text(),
+            "citations": [],
+            "trace": state["trace"] + ["ask"],
+        }
+
+    def abstain(state: EvidenceState) -> dict[str, Any]:
+        if state["missing"] == _CITE_MISS:
+            text = _CITE_MISS
+        else:
+            text = abstain_text(state["question"], state["hits"])
+        return {
+            "decision": _DECISION_ABSTAIN,
+            "answer": text,
+            "citations": [],
+            "missing": text,
+            "trace": state["trace"] + ["abstain"],
+        }
+
+    def after_classify(state: EvidenceState) -> str:
+        return state["route"]
+
+    def after_grade(state: EvidenceState) -> str:
+        return state["route"]
+
+    def after_verify(state: EvidenceState) -> str:
+        if state["decision"] == _DECISION_ANSWER:
+            return "end"
+        return ROUTE_ABSTAIN
+
+    builder = StateGraph(EvidenceState)
+    builder.add_node("classify", classify)
+    builder.add_node("retrieve", retrieve)
+    builder.add_node("grade", grade)
+    builder.add_node("rewrite", rewrite)
+    builder.add_node("read_source", read_source)
+    builder.add_node("draft", draft)
+    builder.add_node("verify", verify)
+    builder.add_node("ask", ask)
+    builder.add_node("abstain", abstain)
+    builder.add_edge(START, "classify")
+    builder.add_conditional_edges(
+        "classify",
+        after_classify,
+        {"ask": "ask", "retrieve": "retrieve"},
+    )
+    builder.add_edge("retrieve", "grade")
+    builder.add_conditional_edges(
+        "grade",
+        after_grade,
+        {
+            "draft": "draft",
+            "rewrite": "rewrite",
+            "read_source": "read_source",
+            "abstain": "abstain",
+        },
+    )
+    builder.add_edge("rewrite", "retrieve")
+    builder.add_edge("read_source", "grade")
+    builder.add_edge("draft", "verify")
+    builder.add_conditional_edges(
+        "verify",
+        after_verify,
+        {"end": END, "abstain": "abstain"},
+    )
+    builder.add_edge("ask", END)
+    builder.add_edge("abstain", END)
+    return builder.compile(checkpointer=InMemorySaver())
+
+
+def _source_to_read(state: EvidenceState, index: EvidenceIndex) -> str:
+    from agent_project.rag.words import content_words, words_covered
+
+    words = content_words(state["question"])
+    for hit in state["hits"]:
+        source = str(hit["source"])
+        full = index.read_source(source)
+        if words_covered(words, full) and not words_covered(words, str(hit["text"])):
+            return source
+    if state["hits"]:
+        return str(state["hits"][0]["source"])
+    return ""
+
+
+def run_evidence(
+    question: str,
+    index: EvidenceIndex,
+    *,
+    thread_id: str = "desk",
+    compose=compose_answer,
+) -> EvidenceState:
+    """Run one question. The checkpointer stores the final state on thread_id."""
+    graph = build_graph(index, compose)
+    return graph.invoke(
+        initial_state(question),
+        {"configurable": {"thread_id": thread_id}},
+    )
