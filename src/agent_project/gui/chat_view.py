@@ -1,0 +1,201 @@
+"""Messenger-style chat transcript for the desktop window."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QScrollArea,
+    QSizePolicy,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
+
+from agent_project.consts import (
+    GUI_BUBBLE_MAX_WIDTH,
+    GUI_CHAT_AGENT_TITLE,
+    GUI_CHAT_YOU_TITLE,
+    GUI_MARKDOWN_HEIGHT_PAD,
+)
+from agent_project.gui.attach_bar import AttachStrip
+from agent_project.gui.interactive_view import InteractiveMessage
+
+
+class ChatBubble(QFrame):
+    def __init__(self, title: str, body: str, *, outgoing: bool) -> None:
+        super().__init__()
+        self.setObjectName("bubble-out" if outgoing else "bubble-in")
+        self.setMaximumWidth(GUI_BUBBLE_MAX_WIDTH)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(4)
+        heading = QLabel(title)
+        heading.setObjectName("bubble-title")
+        text = MarkdownBody(body)
+        layout.addWidget(heading)
+        layout.addWidget(text)
+
+
+class MarkdownBody(QTextBrowser):
+    def __init__(self, source: str) -> None:
+        super().__init__()
+        self.setObjectName("bubble-body")
+        self.setReadOnly(True)
+        self.setOpenExternalLinks(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setFrameShape(QTextBrowser.Shape.NoFrame)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.document().setDocumentMargin(0)
+        self.setMarkdown(source)
+        self.document().contentsChanged.connect(self._fit)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        width = self.viewport().width()
+        if width <= 0:
+            width = GUI_BUBBLE_MAX_WIDTH
+        self.document().setTextWidth(width)
+        height = int(self.document().size().height()) + GUI_MARKDOWN_HEIGHT_PAD
+        self.setFixedHeight(max(height, 1))
+
+
+class ChatTranscript(QScrollArea):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("transcript")
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._host = QWidget()
+        self._host.setObjectName("transcript-host")
+        self._layout = QVBoxLayout(self._host)
+        self._layout.setContentsMargins(12, 12, 12, 12)
+        self._layout.setSpacing(10)
+        self._layout.addStretch(1)
+        self.setWidget(self._host)
+
+    def add_user(
+        self,
+        text: str,
+        attachments: list[tuple[str, Path | None]] | None = None,
+    ) -> None:
+        if attachments:
+            strip = AttachStrip(removable=False)
+            strip.set_items(attachments)
+            self._add_block(strip, outgoing=True)
+        bubble = ChatBubble(GUI_CHAT_YOU_TITLE, text, outgoing=True)
+        self._add_row(bubble, outgoing=True)
+
+    def add_agent(self, text: str) -> None:
+        self._add_row(
+            ChatBubble(GUI_CHAT_AGENT_TITLE, text, outgoing=False),
+            outgoing=False,
+        )
+
+    def add_interactive(self, title: str, code: str) -> None:
+        self._add_block(InteractiveMessage(title, code), outgoing=False)
+
+    def clear_messages(self) -> None:
+        while self._layout.count() > 1:
+            item = self._layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+    def replay(self, turns: list[dict], messages: list[dict]) -> None:
+        self.clear_messages()
+        if turns:
+            for turn in turns:
+                goal = str(turn.get("goal") or "").strip()
+                answer = str(turn.get("answer") or "").strip()
+                if goal:
+                    attached = turn.get("attachments") or []
+                    self.add_user(goal, _replay_attachments(attached))
+                if answer:
+                    self.add_agent(answer)
+                for item in turn.get("interactive") or []:
+                    if isinstance(item, dict) and item.get("code"):
+                        self.add_interactive(
+                            str(item.get("title") or "Interactive"),
+                            str(item["code"]),
+                        )
+            return
+        for message in messages:
+            role = str(message.get("role") or "")
+            body = _message_text(message)
+            if not body:
+                continue
+            if role == "user":
+                self.add_user(body)
+            elif role == "assistant":
+                self.add_agent(body)
+
+    def _add_row(self, bubble: ChatBubble, *, outgoing: bool) -> None:
+        row = QWidget()
+        row.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        if outgoing:
+            layout.addStretch(1)
+            layout.addWidget(bubble, 0, Qt.AlignmentFlag.AlignRight)
+        else:
+            layout.addWidget(bubble, 0, Qt.AlignmentFlag.AlignLeft)
+            layout.addStretch(1)
+        self._insert(row)
+
+    def _add_block(self, widget: QWidget, *, outgoing: bool) -> None:
+        row = QWidget()
+        row.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        if outgoing:
+            layout.addStretch(1)
+            layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignRight)
+        else:
+            layout.addWidget(widget, 1)
+        self._insert(row)
+
+    def _insert(self, row: QWidget) -> None:
+        self._layout.insertWidget(self._layout.count() - 1, row)
+        bar = self.verticalScrollBar()
+        bar.setValue(bar.maximum())
+
+
+def _replay_attachments(raw: object) -> list[tuple[str, Path | None]]:
+    items: list[tuple[str, Path | None]] = []
+    if not isinstance(raw, list):
+        return items
+    for entry in raw:
+        if isinstance(entry, str):
+            items.append((entry, None))
+            continue
+        if not isinstance(entry, dict):
+            continue
+        virtual = str(entry.get("virtual") or "")
+        if not virtual:
+            continue
+        host_raw = entry.get("host")
+        host = Path(str(host_raw)) if host_raw else None
+        items.append((virtual, host))
+    return items
+
+
+def _message_text(message: dict) -> str:
+    content = message.get("content")
+    if isinstance(content, str):
+        return content.strip()
+    if not isinstance(content, list):
+        return ""
+    parts: list[str] = []
+    for part in content:
+        if isinstance(part, dict) and part.get("type") == "text":
+            parts.append(str(part.get("text") or ""))
+    return "\n".join(parts).strip()
