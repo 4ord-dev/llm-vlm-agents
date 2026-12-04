@@ -51,7 +51,7 @@ from agent_project.gui.confirm_dialog import ConfirmDialog
 from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.style import GLASS_QSS
 from agent_project.gui.wizard import WorkspaceWizard
-from agent_project.llm import OpenRouterClient
+from agent_project.llm import ModelClient
 from agent_project.mcp_catalog import use_catalog
 from agent_project.mcp_service import desk_service
 from agent_project.mounts import Mount, Store, StorePathError
@@ -82,7 +82,7 @@ class AgenticWindow(QMainWindow):
         super().__init__()
         self._scope = global_scope()
         self._settings = load_settings()
-        self._client: OpenRouterClient | None = None
+        self._client: ModelClient | None = None
         self._store = self._store_with_settings()
         self._session = empty_session()
         self._messages: list[dict] = []
@@ -313,7 +313,7 @@ class AgenticWindow(QMainWindow):
         self._client = None
         self._store = self._store_with_settings()
 
-    def _model(self) -> OpenRouterClient:
+    def _model(self) -> ModelClient:
         if self._client is None:
             self._client = client_from_settings(self._settings)
         return self._client

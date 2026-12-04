@@ -2,6 +2,8 @@
 
 MAX_MODEL_STEPS = 12
 MAX_RUN_COST_USD = 0.10
+MAX_RUN_TOKENS = 200_000
+MAX_RUN_SECONDS = 600
 MAX_READ_CHARS = 8000
 MAX_SEARCH_HITS = 20
 MAX_SEARCH_FILE_CHARS = 4000
@@ -160,6 +162,8 @@ STOP_MAX_STEPS = "max_steps"
 STOP_MAX_COST = "max_cost"
 STOP_REPEATED_TOOLS = "repeated_tools"
 STOP_EMPTY_REPLY = "empty_reply"
+STOP_MAX_TOKENS = "max_tokens"
+STOP_MAX_TIME = "max_time"
 EXIT_INTERRUPTED = 130
 
 WORKED_TICK_SECONDS = 0.1
@@ -170,6 +174,25 @@ TENTHS_PER_SECOND = 10
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 LOCAL_DEFAULT_BASE = "http://127.0.0.1:11434/v1"
 LOCAL_EMPTY_API_KEY = "local"
+MODEL_TIMEOUT_S = 60.0
+LOCAL_MODEL_TIMEOUT_S = 300.0
+MODEL_MAX_TOKENS = 1024
+MODEL_TEMPERATURE = 0.0
+CONNECTION_TIMEOUT_S = 5.0
+CAPABILITY_AUTO = "auto"
+CAPABILITY_YES = "yes"
+CAPABILITY_NO = "no"
+CAPABILITY_CHOICES = (CAPABILITY_AUTO, CAPABILITY_YES, CAPABILITY_NO)
+STATUS_UNSUPPORTED = "unsupported"
+NO_VISION_NOTICE = (
+    "Note: this model cannot see images, so attached images were not sent."
+)
+NO_TOOLS_MESSAGE = (
+    "This model does not support tool calling, which the agent requires. "
+    "Choose a model with tool support."
+)
+NO_VISION_TOOL_MESSAGE = "This model cannot see images. Do not call inspect_image."
+CONNECTION_MODELS_SHOWN = 8
 DEFAULT_MODEL_NAME = "google/gemma-4-26b-a4b-it"
 PROVIDER_OPENROUTER = "openrouter"
 PROVIDER_CUSTOM = "custom"
@@ -279,4 +302,6 @@ STOP_MESSAGES = {
     STOP_MAX_COST: f"Stopped: reached the USD {MAX_RUN_COST_USD:.2f} run limit.",
     STOP_REPEATED_TOOLS: "Stopped: the same tool call repeated without progress.",
     STOP_EMPTY_REPLY: "Stopped: the model returned an empty reply.",
+    STOP_MAX_TOKENS: f"Stopped: reached the {MAX_RUN_TOKENS}-token run limit.",
+    STOP_MAX_TIME: f"Stopped: reached the {MAX_RUN_SECONDS}-second run limit.",
 }

@@ -148,6 +148,21 @@ whether the desk MCP server is running and the addresses clients use:
 from the router. It does not listen on `0.0.0.0`. The server accepts clients
 only while it is on.
 
+**Test connection** (TUI and GUI Settings) sends `GET {base}/models` with a
+5 s timeout and reports whether the server answers, whether the key is
+accepted, and whether the chosen model is listed. The key is never shown.
+
+Model options (env or `.env`; defaults in brackets):
+`MODEL_TIMEOUT_S` [60, Local 300], `MODEL_MAX_TOKENS` [1024],
+`MODEL_TEMPERATURE` [0], `MODEL_SUPPORTS_VISION` and `MODEL_SUPPORTS_TOOLS`
+[`auto`; `no` or `yes` overrides]. Without vision, attached images are not
+sent and the answer starts with a notice. `inspect_image` returns
+`unsupported`. Without tool calling the run stops with a clear error. A
+run also stops at 200000 tokens or 600 s, which covers local models that
+report no USD cost. Replies from local servers are normalized: `arguments` as
+an object, a missing tool-call `id`, and `content: null` are accepted, and an
+empty reply is retried once.
+
 A reply can include a clickable widget. The agent calls `show_interactive`
 with Python that defines `class Interactive(textual.widget.Widget)`. The chat
 shows the widget and keeps the source hidden until you press **Show code**.

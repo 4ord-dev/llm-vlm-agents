@@ -1,10 +1,12 @@
-"""Minimal live and mock model clients. Build your agent around this interface."""
+"""Model clients: an OpenAI-compatible client and a mock behind ModelClient."""
 
 import base64
+import json
 import mimetypes
 import os
 import time
 from collections import deque
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -12,7 +14,12 @@ from dotenv import load_dotenv
 from openai import OpenAI
 
 from agent_project.consts import (
+    LOCAL_MODEL_TIMEOUT_S,
+    MODEL_MAX_TOKENS,
+    MODEL_TEMPERATURE,
+    MODEL_TIMEOUT_S,
     OPENROUTER_BASE_URL,
+    PROVIDER_LOCAL,
     PROVIDER_OPENROUTER,
 )
 
@@ -44,19 +51,52 @@ def is_broken_reply(text: str | None, tool_calls: list | None) -> bool:
     return not (text or "").strip() or any(m in text for m in _TEMPLATE_MARKERS)
 
 
-class OpenRouterClient:
+@dataclass(frozen=True)
+class ModelProfile:
+    """What the selected model can do. The agent loop degrades when it cannot."""
+
+    supports_tools: bool = True
+    supports_vision: bool = True
+
+
+def profile_of(client: object) -> ModelProfile:
+    """Clients without a profile (mocks, third-party) are assumed capable."""
+    profile = getattr(client, "profile", None)
+    return profile if isinstance(profile, ModelProfile) else ModelProfile()
+
+
+def _tool_call_dict(call: Any, index: int) -> dict[str, Any]:
+    """Normalize a tool call: local servers may omit the id or send a dict."""
+    arguments = call.function.arguments
+    if isinstance(arguments, dict):
+        arguments = json.dumps(arguments, ensure_ascii=False)
+    return {
+        "id": call.id or f"call_{index}",
+        "name": call.function.name,
+        "arguments": arguments or "{}",
+    }
+
+
+class OpenAICompatClient:
+    """Chat client for any OpenAI-compatible endpoint (OpenRouter, custom, local)."""
+
     def __init__(
         self,
         model: str | None = None,
-        max_tokens: int = 1024,
+        max_tokens: int = MODEL_MAX_TOKENS,
         *,
         api_key: str | None = None,
         base_url: str | None = None,
         provider: str = PROVIDER_OPENROUTER,
+        timeout: float | None = None,
+        temperature: float = MODEL_TEMPERATURE,
+        profile: ModelProfile | None = None,
     ) -> None:
         load_dotenv()
         self.provider = provider
         self.max_tokens = max_tokens
+        self.temperature = temperature
+        self.profile = profile or ModelProfile()
         env_key = os.getenv("OPENROUTER_API_KEY")
         resolved_key = api_key if api_key is not None else env_key
         resolved_model = model or os.getenv("MODEL_NAME")
@@ -65,11 +105,15 @@ class OpenRouterClient:
             resolved_base = OPENROUTER_BASE_URL
         if not resolved_key or not resolved_model:
             raise ValueError("Set the API key and model before running the agent.")
+        if timeout is None:
+            timeout = (
+                LOCAL_MODEL_TIMEOUT_S if provider == PROVIDER_LOCAL else MODEL_TIMEOUT_S
+            )
         self.model = resolved_model
         self.client = OpenAI(
             api_key=resolved_key,
             base_url=resolved_base,
-            timeout=60.0,
+            timeout=timeout,
             max_retries=1,
         )
 
@@ -81,7 +125,7 @@ class OpenRouterClient:
         request: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
-            "temperature": 0,
+            "temperature": self.temperature,
             "max_tokens": self.max_tokens,
         }
         if self.provider == PROVIDER_OPENROUTER:
@@ -94,12 +138,10 @@ class OpenRouterClient:
         usage = response.usage.model_dump() if response.usage else {}
         retried_after = None
         message = response.choices[0].message
-        if self.provider == PROVIDER_OPENROUTER and is_broken_reply(
-            message.content, message.tool_calls
-        ):
-            # Retry once on another provider; the model itself did not fail.
+        if is_broken_reply(message.content, message.tool_calls):
+            # Retry once. On OpenRouter the next try skips the failing provider.
             retried_after = getattr(response, "provider", None)
-            if retried_after:
+            if self.provider == PROVIDER_OPENROUTER and retried_after:
                 request["extra_body"] = {
                     **request["extra_body"],
                     "provider": {"ignore": [retried_after]},
@@ -113,12 +155,8 @@ class OpenRouterClient:
         return {
             "text": message.content,
             "tool_calls": [
-                {
-                    "id": call.id,
-                    "name": call.function.name,
-                    "arguments": call.function.arguments,
-                }
-                for call in message.tool_calls or []
+                _tool_call_dict(call, index)
+                for index, call in enumerate(message.tool_calls or [])
             ],
             "finish_reason": response.choices[0].finish_reason,
             "model": response.model,
@@ -127,6 +165,10 @@ class OpenRouterClient:
             "latency_ms": round((time.perf_counter() - started) * 1000),
             "usage": usage,
         }
+
+
+class OpenRouterClient(OpenAICompatClient):
+    """Backward-compatible name for the generic client."""
 
 
 class MockClient:

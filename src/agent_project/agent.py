@@ -1,5 +1,6 @@
 """One agent loop: goal, tool, observation, next step or a cited answer."""
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,19 +15,28 @@ from agent_project.consts import (
     MAX_MODEL_STEPS,
     MAX_REPEAT_TOOL_CALLS,
     MAX_RUN_COST_USD,
+    MAX_RUN_SECONDS,
+    MAX_RUN_TOKENS,
+    NO_TOOLS_MESSAGE,
+    NO_VISION_NOTICE,
+    NO_VISION_TOOL_MESSAGE,
     SENSITIVE_TOOLS,
     STATUS_CONFIRMATION_REQUIRED,
+    STATUS_UNSUPPORTED,
     STOP_COMPLETED,
     STOP_EMPTY_REPLY,
     STOP_MAX_COST,
     STOP_MAX_STEPS,
+    STOP_MAX_TIME,
+    STOP_MAX_TOKENS,
     STOP_MESSAGES,
     STOP_REPEATED_TOOLS,
 )
 from agent_project.interactive import reset_interactive_count
-from agent_project.llm import ModelClient, image_part
+from agent_project.llm import ModelClient, image_part, profile_of
 from agent_project.mounts import Store, StorePathError
 from agent_project.policy import PolicyState
+from agent_project.results import observation
 from agent_project.tools import TOOL_SPECS, execute_tool
 from agent_project.tracing import append_trace
 from agent_project.verbose import StderrReporter
@@ -78,6 +88,74 @@ class AgentResult:
     latency_ms: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    elapsed_s: float = 0.0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+
+@dataclass
+class _Run:
+    """Mutable counters and outputs of one run."""
+
+    messages: list[dict[str, Any]]
+    trace_path: Path | None
+    log: Any | None
+    started: float = field(default_factory=time.perf_counter)
+    steps: int = 0
+    cost_usd: float = 0.0
+    latency_ms: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cited_paths: list[str] = field(default_factory=list)
+    image_fields: list[str] = field(default_factory=list)
+    notice: str = ""
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+    @property
+    def elapsed_s(self) -> float:
+        return time.perf_counter() - self.started
+
+    def stop(self, reason: str) -> AgentResult:
+        return self.finish(STOP_MESSAGES[reason], reason)
+
+    def finish(self, answer: str, reason: str) -> AgentResult:
+        if self.notice:
+            answer = f"{self.notice}\n\n{answer}"
+        self.messages.append({"role": "assistant", "content": answer})
+        if self.log is not None:
+            self.log.report_stop(reason, self.steps, self.cost_usd)
+        if self.trace_path is not None:
+            append_trace(
+                self.trace_path,
+                "stop",
+                {
+                    "reason": reason,
+                    "steps": self.steps,
+                    "cost_usd": self.cost_usd,
+                    "total_tokens": self.total_tokens,
+                    "elapsed_s": round(self.elapsed_s, 2),
+                    "cited_paths": self.cited_paths,
+                    "image_fields": self.image_fields,
+                    "latency_ms": self.latency_ms,
+                },
+            )
+        return AgentResult(
+            answer=answer,
+            stop_reason=reason,
+            steps=self.steps,
+            cost_usd=self.cost_usd,
+            cited_paths=self.cited_paths,
+            image_fields=self.image_fields,
+            latency_ms=self.latency_ms,
+            prompt_tokens=self.prompt_tokens,
+            completion_tokens=self.completion_tokens,
+            elapsed_s=self.elapsed_s,
+        )
 
 
 def _usage_cost(usage: dict[str, Any] | None) -> float:
@@ -137,7 +215,7 @@ def _attach_images(store: Store, virtual_paths: list[str]) -> list[dict[str, Any
     return parts
 
 
-def _goal_text(goal: str, store: Store, attached: list[str]) -> str:
+def _goal_text(goal: str, store: Store, attached: list[str], vision: bool) -> str:
     mounts = ", ".join(store.virtual_roots) or DEFAULT_MOUNT_VIRTUAL
     lines = [
         f"Goal: {goal}",
@@ -149,18 +227,21 @@ def _goal_text(goal: str, store: Store, attached: list[str]) -> str:
     lines.append("The owner attached these files (already copied into the store):")
     for virtual in attached:
         lines.append(f"- {virtual}")
-    lines.append(
-        "Use inspect_image on image paths and read_file on the others. "
-        "Do not ask for a path."
-    )
+    if vision:
+        lines.append(
+            "Use inspect_image on image paths and read_file on the others. "
+            "Do not ask for a path."
+        )
+    else:
+        lines.append(f"{NO_VISION_TOOL_MESSAGE} Use read_file on text files.")
     return "\n".join(lines)
 
 
 def _user_goal_message(
-    goal: str, store: Store, attached_images: list[str]
+    goal: str, store: Store, attached_images: list[str], vision: bool = True
 ) -> dict[str, Any]:
-    text = _goal_text(goal, store, attached_images)
-    if not attached_images:
+    text = _goal_text(goal, store, attached_images, vision)
+    if not attached_images or not vision:
         return {"role": "user", "content": text}
     content: list[dict[str, Any]] = [{"type": "text", "text": text}]
     content.extend(_attach_images(store, attached_images))
@@ -178,6 +259,8 @@ def run_agent(
     attached_images: list[str] | None = None,
     max_steps: int = MAX_MODEL_STEPS,
     max_cost_usd: float = MAX_RUN_COST_USD,
+    max_tokens: int = MAX_RUN_TOKENS,
+    max_seconds: float = MAX_RUN_SECONDS,
     verbose: bool = False,
     messages: list[dict[str, Any]] | None = None,
     gate: ConfirmationGate | None = None,
@@ -187,29 +270,31 @@ def run_agent(
 ) -> AgentResult:
     """Run the tool loop until an answer or a hard stop.
 
-    Pass the same messages list on later goals to keep the agent context.
-    Verbose runs print each step to stderr: cost so far, model context,
-    and the action taken. Image bytes are omitted.
+    Limits: steps, USD cost (paid providers), tokens, and wall time. Pass the
+    same messages list on later goals to keep the agent context. Verbose runs
+    print each step to stderr. Image bytes are omitted.
     """
+    profile = profile_of(client)
+    if not profile.supports_tools:
+        raise ValueError(NO_TOOLS_MESSAGE)
     reset_interactive_count()
-    if max_steps < 1:
-        max_steps = 1
+    max_steps = max(max_steps, 1)
     confirm = gate or ConfirmationGate()
     checks = policy or PolicyState()
-    log = reporter or (StderrReporter() if verbose else None)
     images = list(attached_images or [])
     if messages is None:
         messages = []
     if not messages:
         messages.append({"role": "system", "content": SYSTEM_PROMPT})
-    messages.append(_user_goal_message(goal, store, images))
-    cited_paths = list(images)
-    image_fields: list[str] = []
-    steps = 0
-    cost_usd = 0.0
-    latency_ms = 0
-    prompt_tokens = 0
-    completion_tokens = 0
+    messages.append(_user_goal_message(goal, store, images, profile.supports_vision))
+    run = _Run(
+        messages=messages,
+        trace_path=trace_path,
+        log=reporter or (StderrReporter() if verbose else None),
+        cited_paths=list(images),
+    )
+    if images and not profile.supports_vision:
+        run.notice = NO_VISION_NOTICE
     last_signature: tuple[tuple[str, str], ...] | None = None
     repeat_count = 0
 
@@ -225,55 +310,35 @@ def run_agent(
         )
 
     while True:
-        if steps >= max_steps:
-            return _stop(
-                STOP_MAX_STEPS,
-                steps,
-                cost_usd,
-                cited_paths,
-                image_fields,
-                latency_ms,
-                prompt_tokens,
-                completion_tokens,
-                trace_path,
-                log,
-                messages,
-            )
-        if cost_usd >= max_cost_usd:
-            return _stop(
-                STOP_MAX_COST,
-                steps,
-                cost_usd,
-                cited_paths,
-                image_fields,
-                latency_ms,
-                prompt_tokens,
-                completion_tokens,
-                trace_path,
-                log,
-                messages,
-            )
+        if run.steps >= max_steps:
+            return run.stop(STOP_MAX_STEPS)
+        if run.cost_usd >= max_cost_usd:
+            return run.stop(STOP_MAX_COST)
+        if run.total_tokens >= max_tokens:
+            return run.stop(STOP_MAX_TOKENS)
+        if run.elapsed_s >= max_seconds:
+            return run.stop(STOP_MAX_TIME)
 
-        if log is not None:
-            log.report_context(steps + 1, cost_usd, messages)
+        if run.log is not None:
+            run.log.report_context(run.steps + 1, run.cost_usd, messages)
         result = client.complete(messages, TOOL_SPECS)
-        steps += 1
+        run.steps += 1
         step_cost_usd = _usage_cost(result.get("usage"))
-        cost_usd += step_cost_usd
-        latency_ms += int(result.get("latency_ms") or 0)
-        prompt_tokens += _usage_int(result.get("usage"), "prompt_tokens")
-        completion_tokens += _usage_int(result.get("usage"), "completion_tokens")
+        run.cost_usd += step_cost_usd
+        run.latency_ms += int(result.get("latency_ms") or 0)
+        run.prompt_tokens += _usage_int(result.get("usage"), "prompt_tokens")
+        run.completion_tokens += _usage_int(result.get("usage"), "completion_tokens")
         tool_calls = result.get("tool_calls") or []
-        if log is not None:
-            log.report_action(cost_usd, step_cost_usd, result)
+        if run.log is not None:
+            run.log.report_action(run.cost_usd, step_cost_usd, result)
 
         if trace_path is not None:
             append_trace(
                 trace_path,
                 "model",
                 {
-                    "step": steps,
-                    "cost_usd": cost_usd,
+                    "step": run.steps,
+                    "cost_usd": run.cost_usd,
                     "provider": result.get("provider"),
                     "model": result.get("model"),
                     "latency_ms": result.get("latency_ms"),
@@ -286,33 +351,8 @@ def run_agent(
         if not tool_calls:
             answer = (result.get("text") or "").strip()
             if not answer:
-                return _stop(
-                    STOP_EMPTY_REPLY,
-                    steps,
-                    cost_usd,
-                    cited_paths,
-                    image_fields,
-                    latency_ms,
-                    prompt_tokens,
-                    completion_tokens,
-                    trace_path,
-                    log,
-                    messages,
-                )
-            return _finish(
-                answer,
-                STOP_COMPLETED,
-                steps,
-                cost_usd,
-                cited_paths,
-                image_fields,
-                latency_ms,
-                prompt_tokens,
-                completion_tokens,
-                trace_path,
-                log,
-                messages,
-            )
+                return run.stop(STOP_EMPTY_REPLY)
+            return run.finish(answer, STOP_COMPLETED)
 
         signature = _tool_signature(tool_calls)
         if signature == last_signature:
@@ -321,156 +361,74 @@ def run_agent(
             repeat_count = 1
             last_signature = signature
         if repeat_count >= MAX_REPEAT_TOOL_CALLS:
-            return _stop(
-                STOP_REPEATED_TOOLS,
-                steps,
-                cost_usd,
-                cited_paths,
-                image_fields,
-                latency_ms,
-                prompt_tokens,
-                completion_tokens,
-                trace_path,
-                log,
-                messages,
-            )
+            return run.stop(STOP_REPEATED_TOOLS)
 
         messages.append(_assistant_message(result))
         for call in tool_calls:
-            observation = execute_tool(
-                store,
-                call["name"],
-                call.get("arguments") or "{}",
-                gate=confirm,
-                policy=checks,
+            _run_tool_call(
+                call, store, run, confirm, checks, ask_confirm, profile.supports_vision
             )
-            if (
-                observation.status == STATUS_CONFIRMATION_REQUIRED
-                and call["name"] in SENSITIVE_TOOLS
-                and observation.virtual_path
-                and ask_confirm is not None
-                and ask_confirm(call["name"], observation.virtual_path)
-            ):
-                confirm.grant(ACTION_DELETE, observation.virtual_path)
-                observation = execute_tool(
-                    store,
-                    call["name"],
-                    call.get("arguments") or "{}",
-                    gate=confirm,
-                    policy=checks,
-                )
-            if observation.virtual_path and observation.virtual_path not in cited_paths:
-                cited_paths.append(observation.virtual_path)
-            for label in observation.image_fields:
-                if label not in image_fields:
-                    image_fields.append(label)
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": call["id"],
-                    "content": observation.text,
-                }
-            )
-            attached_image = None
-            if observation.image_host_path is not None:
-                attached_image = observation.virtual_path or "image"
-                visible = f"Visible image: {attached_image}"
-                messages.append(
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": visible},
-                            image_part(observation.image_host_path),
-                        ],
-                    }
-                )
-            if log is not None:
-                log.report_tool(
-                    call["name"],
-                    call.get("arguments") or "",
-                    observation.text,
-                    attached_image,
-                )
-            if trace_path is not None:
-                append_trace(
-                    trace_path,
-                    "tool",
-                    {
-                        "name": call["name"],
-                        "virtual_path": observation.virtual_path,
-                        "status": observation.status,
-                        "text": observation.text,
-                    },
-                )
 
 
-def _stop(
-    reason: str,
-    steps: int,
-    cost_usd: float,
-    cited_paths: list[str],
-    image_fields: list[str],
-    latency_ms: int,
-    prompt_tokens: int,
-    completion_tokens: int,
-    trace_path: Path | None,
-    log: Any | None,
-    messages: list[dict[str, Any]],
-) -> AgentResult:
-    return _finish(
-        STOP_MESSAGES[reason],
-        reason,
-        steps,
-        cost_usd,
-        cited_paths,
-        image_fields,
-        latency_ms,
-        prompt_tokens,
-        completion_tokens,
-        trace_path,
-        log,
-        messages,
+def _run_tool_call(
+    call: dict[str, Any],
+    store: Store,
+    run: _Run,
+    confirm: ConfirmationGate,
+    checks: PolicyState,
+    ask_confirm: Callable[[str, str], bool] | None,
+    vision: bool,
+) -> None:
+    """Execute one tool call and append its observation (and image) to the run."""
+    arguments = call.get("arguments") or "{}"
+    if call["name"] == "inspect_image" and not vision:
+        run.notice = NO_VISION_NOTICE
+        result = observation(STATUS_UNSUPPORTED, NO_VISION_TOOL_MESSAGE)
+    else:
+        result = execute_tool(
+            store, call["name"], arguments, gate=confirm, policy=checks
+        )
+    if (
+        result.status == STATUS_CONFIRMATION_REQUIRED
+        and call["name"] in SENSITIVE_TOOLS
+        and result.virtual_path
+        and ask_confirm is not None
+        and ask_confirm(call["name"], result.virtual_path)
+    ):
+        confirm.grant(ACTION_DELETE, result.virtual_path)
+        result = execute_tool(
+            store, call["name"], arguments, gate=confirm, policy=checks
+        )
+    if result.virtual_path and result.virtual_path not in run.cited_paths:
+        run.cited_paths.append(result.virtual_path)
+    for label in result.image_fields:
+        if label not in run.image_fields:
+            run.image_fields.append(label)
+    run.messages.append(
+        {"role": "tool", "tool_call_id": call["id"], "content": result.text}
     )
-
-
-def _finish(
-    answer: str,
-    reason: str,
-    steps: int,
-    cost_usd: float,
-    cited_paths: list[str],
-    image_fields: list[str],
-    latency_ms: int,
-    prompt_tokens: int,
-    completion_tokens: int,
-    trace_path: Path | None,
-    log: Any | None,
-    messages: list[dict[str, Any]],
-) -> AgentResult:
-    messages.append({"role": "assistant", "content": answer})
-    if log is not None:
-        log.report_stop(reason, steps, cost_usd)
-    if trace_path is not None:
-        append_trace(
-            trace_path,
-            "stop",
+    attached_image = None
+    if result.image_host_path is not None:
+        attached_image = result.virtual_path or "image"
+        run.messages.append(
             {
-                "reason": reason,
-                "steps": steps,
-                "cost_usd": cost_usd,
-                "cited_paths": cited_paths,
-                "image_fields": image_fields,
-                "latency_ms": latency_ms,
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": f"Visible image: {attached_image}"},
+                    image_part(result.image_host_path),
+                ],
+            }
+        )
+    if run.log is not None:
+        run.log.report_tool(call["name"], arguments, result.text, attached_image)
+    if run.trace_path is not None:
+        append_trace(
+            run.trace_path,
+            "tool",
+            {
+                "name": call["name"],
+                "virtual_path": result.virtual_path,
+                "status": result.status,
+                "text": result.text,
             },
         )
-    return AgentResult(
-        answer=answer,
-        stop_reason=reason,
-        steps=steps,
-        cost_usd=cost_usd,
-        cited_paths=cited_paths,
-        image_fields=image_fields,
-        latency_ms=latency_ms,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-    )

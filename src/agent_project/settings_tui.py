@@ -16,6 +16,7 @@ from textual.widgets import (
 )
 from textual.widgets.option_list import Option
 
+from agent_project.connection import check_connection
 from agent_project.consts import (
     LOCAL_DEFAULT_BASE,
     OPENROUTER_BASE_URL,
@@ -201,6 +202,7 @@ class SettingsScreen(ModalScreen[AppSettings | None]):
                             yield Button("Update", id="mount-update")
                             yield Button("Remove", id="mount-remove")
                         with Horizontal(classes="settings-row"):
+                            yield Button("Test connection", id="settings-test")
                             yield Button("Save", id="settings-save")
                             yield Button("Close", id="settings-close")
                 with TabPane("MCP servers", id="settings-mcp"):
@@ -263,6 +265,9 @@ class SettingsScreen(ModalScreen[AppSettings | None]):
             return
         if button == "settings-save":
             self._save()
+            return
+        if button == "settings-test":
+            self._test_connection()
             return
         if button == "mount-add":
             self._apply(add_mount)
@@ -393,6 +398,28 @@ class SettingsScreen(ModalScreen[AppSettings | None]):
 
     def _show_error(self, message: str) -> None:
         self.query_one("#settings-error", Static).update(message)
+
+    def _test_connection(self) -> None:
+        self._read_fields()
+        self.query_one("#settings-test", Button).disabled = True
+        self._show_error("Testing connection...")
+        settings = copy_settings(self._settings)
+        self.app.run_worker(
+            lambda: self._test_connection_worker(settings),
+            thread=True,
+            exclusive=True,
+            group="connection",
+        )
+
+    def _test_connection_worker(self, settings: AppSettings) -> None:
+        _ok, message, _models = check_connection(settings)
+        self.app.call_from_thread(self._finish_test_connection, message)
+
+    def _finish_test_connection(self, message: str) -> None:
+        if not self.is_mounted:
+            return
+        self.query_one("#settings-test", Button).disabled = False
+        self._show_error(message)
 
     def _toggle_mcp(self) -> None:
         self.query_one("#mcp-toggle", Button).disabled = True

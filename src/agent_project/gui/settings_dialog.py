@@ -6,6 +6,7 @@ import json
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from agent_project.connection import check_connection
 from agent_project.consts import (
     GUI_COMBO_POPUP_MIN_WIDTH,
     GUI_INPUT_MIN_WIDTH,
@@ -75,9 +77,12 @@ class SettingsDialog(QDialog):
         tabs.addTab(_scrolled(self._mcp_page()), "MCP servers")
         save = QPushButton("Save")
         close = QPushButton("Close")
+        self._test = QPushButton("Test connection")
+        self._test.clicked.connect(self._test_connection)
         save.clicked.connect(self._save)
         close.clicked.connect(self.reject)
         buttons = QHBoxLayout()
+        buttons.addWidget(self._test)
         buttons.addStretch(1)
         buttons.addWidget(close)
         buttons.addWidget(save)
@@ -460,7 +465,24 @@ class SettingsDialog(QDialog):
         if message is None:
             self._fill_mcp()
 
+    def _test_connection(self) -> None:
+        self._read_fields()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            _ok, message, _models = check_connection(self._settings)
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._error.setText(message)
+
     def _save(self) -> None:
+        self._read_fields()
+        error = validate_settings(self._settings)
+        if error:
+            self._error.setText(error)
+            return
+        self.accept()
+
+    def _read_fields(self) -> None:
         if not self._settings.provider_locked:
             self._settings.provider = str(self._provider.currentData())
         self._settings.openrouter_key = _read_secret(
@@ -503,11 +525,6 @@ class SettingsDialog(QDialog):
             self._settings.local_model,
             self._settings.local_model_locked,
         )
-        error = validate_settings(self._settings)
-        if error:
-            self._error.setText(error)
-            return
-        self.accept()
 
 
 def _scrolled(page: QWidget) -> QScrollArea:

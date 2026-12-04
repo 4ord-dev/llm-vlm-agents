@@ -59,7 +59,7 @@ from agent_project.consts import (
     WORKED_TICK_SECONDS,
 )
 from agent_project.interactive import InteractiveView
-from agent_project.llm import OpenRouterClient
+from agent_project.llm import ModelClient
 from agent_project.markdown_tui import render_reply
 from agent_project.mcp_catalog import catalog_override, use_catalog
 from agent_project.mcp_service import desk_service
@@ -884,7 +884,7 @@ class DeskApp(App[None]):
         self._messages: list[dict[str, Any]] = []
         self._gate = ConfirmationGate()
         self._settings: AppSettings = load_settings()
-        self._client: OpenRouterClient | None = None
+        self._client: ModelClient | None = None
         self._store = self._scope.store()
         self._turn: RunTurn | None = None
         self._turns: list[RunTurn] = []
@@ -1223,7 +1223,7 @@ class DeskApp(App[None]):
         self.call_from_thread(self.show_answer, result.answer, result.cited_paths)
         self.call_from_thread(self._mark_idle)
 
-    def _model(self) -> OpenRouterClient:
+    def _model(self) -> ModelClient:
         if self._client is None:
             self._client = client_from_settings(self._settings)
         return self._client

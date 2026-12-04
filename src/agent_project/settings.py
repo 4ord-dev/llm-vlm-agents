@@ -1,17 +1,26 @@
 """Runtime settings. Values present in .env stay locked in the TUI."""
 
+import os
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from dotenv import dotenv_values
 
 from agent_project.consts import (
+    CAPABILITY_AUTO,
+    CAPABILITY_CHOICES,
+    CAPABILITY_NO,
+    CAPABILITY_YES,
     DEFAULT_MODEL_NAME,
     DEFAULT_MOUNT_HOST_NAME,
     DEFAULT_MOUNT_VIRTUAL,
     ENV_FILE_NAME,
     LOCAL_DEFAULT_BASE,
     LOCAL_EMPTY_API_KEY,
+    LOCAL_MODEL_TIMEOUT_S,
+    MODEL_MAX_TOKENS,
+    MODEL_TEMPERATURE,
+    MODEL_TIMEOUT_S,
     NOTES_DIR_NAME,
     NOTES_MOUNT_VIRTUAL,
     OPENROUTER_BASE_URL,
@@ -21,7 +30,7 @@ from agent_project.consts import (
     PROVIDERS,
     RESERVED_VIRTUAL_ROOTS,
 )
-from agent_project.llm import OpenRouterClient
+from agent_project.llm import ModelProfile, OpenAICompatClient
 from agent_project.mounts import Mount, Store, StorePathError, normalize_virtual_path
 from agent_project.paths import global_home
 
@@ -35,6 +44,11 @@ _KEY_LOCAL_BASE = "LOCAL_API_BASE"
 _KEY_LOCAL_KEY = "LOCAL_API_KEY"
 _KEY_LOCAL_MODEL = "LOCAL_MODEL"
 _KEY_MOUNTS = "MOUNTS"
+_KEY_TIMEOUT = "MODEL_TIMEOUT_S"
+_KEY_MAX_TOKENS = "MODEL_MAX_TOKENS"
+_KEY_TEMPERATURE = "MODEL_TEMPERATURE"
+_KEY_VISION = "MODEL_SUPPORTS_VISION"
+_KEY_TOOLS = "MODEL_SUPPORTS_TOOLS"
 _LOCKED_MOUNT = "That mount is set in .env and cannot be changed."
 
 
@@ -70,6 +84,11 @@ class AppSettings:
     local_model: str
     local_model_locked: bool
     mounts: list[MountEntry]
+    timeout_s: float | None = None
+    max_tokens: int = MODEL_MAX_TOKENS
+    temperature: float = MODEL_TEMPERATURE
+    supports_vision: str = CAPABILITY_AUTO
+    supports_tools: str = CAPABILITY_AUTO
 
 
 def load_settings(
@@ -107,6 +126,15 @@ def load_settings(
         local_model=file_values.get(_KEY_LOCAL_MODEL, ""),
         local_model_locked=_KEY_LOCAL_MODEL in file_values,
         mounts=mounts,
+        timeout_s=_number(_option(file_values, _KEY_TIMEOUT), float, None),
+        max_tokens=_number(
+            _option(file_values, _KEY_MAX_TOKENS), int, MODEL_MAX_TOKENS
+        ),
+        temperature=_number(
+            _option(file_values, _KEY_TEMPERATURE), float, MODEL_TEMPERATURE
+        ),
+        supports_vision=_capability(_option(file_values, _KEY_VISION)),
+        supports_tools=_capability(_option(file_values, _KEY_TOOLS)),
     )
 
 
@@ -144,31 +172,57 @@ def validate_settings(settings: AppSettings) -> str | None:
     return None
 
 
-def client_from_settings(settings: AppSettings) -> OpenRouterClient:
+def endpoint_of(settings: AppSettings) -> tuple[str, str, str]:
+    """Return (base URL, API key, model) for the selected provider."""
+    if settings.provider == PROVIDER_OPENROUTER:
+        return (
+            OPENROUTER_BASE_URL,
+            settings.openrouter_key.strip(),
+            settings.openrouter_model.strip(),
+        )
+    if settings.provider == PROVIDER_CUSTOM:
+        return (
+            settings.custom_base.strip(),
+            settings.custom_key.strip(),
+            settings.custom_model.strip(),
+        )
+    return (
+        settings.local_base.strip(),
+        settings.local_key.strip() or LOCAL_EMPTY_API_KEY,
+        settings.local_model.strip(),
+    )
+
+
+def profile_from_settings(settings: AppSettings) -> ModelProfile:
+    """Capability flags: openrouter assumes yes; custom/local honour overrides."""
+    return ModelProfile(
+        supports_tools=settings.supports_tools != CAPABILITY_NO,
+        supports_vision=settings.supports_vision != CAPABILITY_NO,
+    )
+
+
+def client_from_settings(settings: AppSettings) -> OpenAICompatClient:
     """Build the chat client for the selected provider."""
     error = validate_settings(settings)
     if error:
         raise ValueError(error)
-    if settings.provider == PROVIDER_OPENROUTER:
-        return OpenRouterClient(
-            model=settings.openrouter_model.strip(),
-            api_key=settings.openrouter_key.strip(),
-            base_url=OPENROUTER_BASE_URL,
-            provider=PROVIDER_OPENROUTER,
+    base, key, model = endpoint_of(settings)
+    timeout = settings.timeout_s
+    if timeout is None:
+        timeout = (
+            LOCAL_MODEL_TIMEOUT_S
+            if settings.provider == PROVIDER_LOCAL
+            else MODEL_TIMEOUT_S
         )
-    if settings.provider == PROVIDER_CUSTOM:
-        return OpenRouterClient(
-            model=settings.custom_model.strip(),
-            api_key=settings.custom_key.strip(),
-            base_url=settings.custom_base.strip(),
-            provider=PROVIDER_CUSTOM,
-        )
-    key = settings.local_key.strip() or LOCAL_EMPTY_API_KEY
-    return OpenRouterClient(
-        model=settings.local_model.strip(),
+    return OpenAICompatClient(
+        model=model,
         api_key=key,
-        base_url=settings.local_base.strip(),
-        provider=PROVIDER_LOCAL,
+        base_url=base,
+        provider=settings.provider,
+        timeout=timeout,
+        max_tokens=settings.max_tokens,
+        temperature=settings.temperature,
+        profile=profile_from_settings(settings),
     )
 
 
@@ -282,3 +336,24 @@ def _host_dir(host: str) -> Path | None:
     if not folder.is_dir():
         return None
     return folder.resolve()
+
+
+def _option(file_values: dict[str, str | None], key: str) -> str:
+    return str(file_values.get(key) or os.getenv(key) or "").strip()
+
+
+def _number(raw: str, kind: type, default):
+    try:
+        value = kind(raw)
+    except ValueError:
+        return default
+    return value if value >= 0 else default
+
+
+def _capability(raw: str) -> str:
+    cleaned = raw.casefold()
+    if cleaned in ("1", "true", "on"):
+        return CAPABILITY_YES
+    if cleaned in ("0", "false", "off"):
+        return CAPABILITY_NO
+    return cleaned if cleaned in CAPABILITY_CHOICES else CAPABILITY_AUTO
