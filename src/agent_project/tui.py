@@ -15,6 +15,7 @@ from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
 from textual.command import SearchIcon
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.css.query import NoMatches
 from textual.screen import Screen
 from textual.theme import Theme
 from textual.widgets import (
@@ -35,6 +36,7 @@ from agent_project.consts import (
     APP_NAME,
     CHAT_TITLE_CHARS,
     DAYS_PER_WEEK,
+    ERROR_SETTINGS_HINT,
     GUI_LOOK_AT_ATTACHED,
     HOURS_PER_DAY,
     MAX_INTERACTIVE_PER_TURN,
@@ -55,6 +57,7 @@ from agent_project.consts import (
     WORKED_MS_ROUND_HALF,
     WORKED_TICK_SECONDS,
 )
+from agent_project.errors import is_settings_problem
 from agent_project.interactive import InteractiveView
 from agent_project.markdown_tui import render_reply
 from agent_project.mcp_catalog import catalog_override, use_catalog
@@ -77,6 +80,7 @@ from agent_project.settings import (
     load_settings,
 )
 from agent_project.settings_tui import SettingsScreen
+from agent_project.status_line import format_status
 from agent_project.tui_menu import PopupMenu
 from agent_project.tui_workspace import (
     WorkspaceDraft,
@@ -103,6 +107,8 @@ _DELETE_CHAT_PLACEHOLDER = "Delete this chat? type y or n"
 _PROMPT_CONFIRM = "confirm"
 _PROMPT_RENAME = "rename"
 _PROMPT_DELETE_CHAT = "delete_chat"
+_STOP_HINT = " · Esc stops"
+_STOPPING_HINT = " · stopping… Esc again quits"
 _EMPTY_TEXT = "Ready. Type a prompt below. Click ▸ to open working details."
 
 _DESK_THEME = Theme(
@@ -267,6 +273,18 @@ class GoalInput(Input):
 class ChatScroll(VerticalScroll, can_focus=True):
     """Transcript scroller. Follow the bottom until the owner leaves it."""
 
+    def on_key(self, event: events.Key) -> None:
+        """Typing while the transcript has focus goes to the prompt (r retries)."""
+        app = self.app
+        if not isinstance(app, DeskApp) or not event.is_printable:
+            return
+        if event.key == "r" and app._failed:
+            return
+        field = app.query_one("#goal", GoalInput)
+        field.focus()
+        field.insert_text_at_cursor(event.character or "")
+        event.stop()
+
     def watch_scroll_y(self, old: float, new: float) -> None:
         super().watch_scroll_y(old, new)
         app = self.app
@@ -292,7 +310,7 @@ class TuiListener(ChatListener):
         text: str,
         total_tokens: int,
     ) -> None:
-        del total_tokens
+        self._app.call_from_thread(self._app.note_tokens, total_tokens)
         self._app.call_from_thread(
             self._app.show_action, cost_usd, step_cost_usd, tool_names, text
         )
@@ -349,6 +367,7 @@ class RunTurn(Vertical):
         self._timer = None
         self._answer = ""
         self._cited: list[str] = []
+        self._image_fields: list[str] = []
         self._interactive: list[dict[str, str]] = []
         if snapshot:
             self._restore(snapshot)
@@ -378,7 +397,7 @@ class RunTurn(Vertical):
         self._rebuild_details()
         self._refresh_title()
         if self._answer:
-            self.set_answer(self._answer, self._cited)
+            self.set_answer(self._answer, self._cited, self._image_fields)
         self._mount_saved_interactives()
         if self._clock_on:
             self._timer = self.set_interval(WORKED_TICK_SECONDS, self._refresh_title)
@@ -395,6 +414,7 @@ class RunTurn(Vertical):
             "elapsed_s": self._elapsed(),
             "answer": self._answer,
             "cited": self._cited,
+            "image_fields": self._image_fields,
             "interactive": list(self._interactive),
             "attachments": list(self._attachments),
         }
@@ -425,16 +445,31 @@ class RunTurn(Vertical):
         if self.is_mounted:
             self._refresh_title()
 
-    def set_answer(self, answer: str, cited: list[str]) -> None:
+    def set_answer(
+        self, answer: str, cited: list[str], image_fields: list[str] | None = None
+    ) -> None:
         self._answer = answer
         self._cited = list(cited)
-        cited_line = (
-            f"\n[#8a8a8a]cited[/]  [#7a7a7a]{_escape(' · '.join(cited))}[/]"
-            if cited
-            else ""
-        )
+        self._image_fields = list(image_fields or [])
+        lines = ""
+        if cited:
+            lines += f"\n[#8a8a8a]cited[/]  [#7a7a7a]{_escape(' · '.join(cited))}[/]"
+        if self._image_fields:
+            fields = _escape(" · ".join(self._image_fields))
+            lines += f"\n[#8a8a8a]fields[/]  [#7a7a7a]{fields}[/]"
         box = self.query_one(".answer", Static)
-        box.update(render_reply(answer) + cited_line)
+        box.update(render_reply(answer) + lines)
+        box.remove_class("hidden")
+
+    def set_error(self, message: str, settings_hint: bool) -> None:
+        """Friendly failure panel; kept as the turn's answer text."""
+        self._answer = message
+        lines = [f"[#ff7b72]error[/]  {_escape(message)}"]
+        if settings_hint:
+            lines.append(f"[#9a9a9a]{_escape(ERROR_SETTINGS_HINT)}[/]")
+        lines.append("[#9a9a9a]Press r to retry.[/]")
+        box = self.query_one(".answer", Static)
+        box.update("\n".join(lines))
         box.remove_class("hidden")
 
     def set_confirm(self, message: str) -> None:
@@ -473,6 +508,7 @@ class RunTurn(Vertical):
         self._elapsed_s = float(snapshot.get("elapsed_s") or 0)
         self._answer = str(snapshot.get("answer") or "")
         self._cited = [str(item) for item in snapshot.get("cited") or []]
+        self._image_fields = [str(item) for item in snapshot.get("image_fields") or []]
         saved_attach = [str(item) for item in snapshot.get("attachments") or []]
         if saved_attach:
             self._attachments = saved_attach
@@ -615,6 +651,11 @@ class DeskApp(App[None]):
         display: none;
         height: auto;
         min-height: 1;
+        color: #8a8a8a;
+        padding: 0 1;
+    }}
+    #status {{
+        height: 1;
         color: #8a8a8a;
         padding: 0 1;
     }}
@@ -858,8 +899,10 @@ class DeskApp(App[None]):
     }}
     """
     BINDINGS = [
-        Binding("escape", "quit", "Quit", show=True),
-        Binding("ctrl+c", "quit", "Quit", show=False),
+        Binding("escape", "interrupt", "Stop run / quit", show=True),
+        Binding("ctrl+c", "interrupt", "Stop run / quit", show=False),
+        Binding("ctrl+q", "quit", "Quit", show=False),
+        Binding("r", "retry", "Retry", show=True),
         Binding("ctrl+n", "new_chat", "New chat", show=True),
         Binding("ctrl+r", "rename_chat", "Rename", show=True),
         Binding("ctrl+shift+d", "delete_chat", "Delete chat", show=True),
@@ -882,6 +925,13 @@ class DeskApp(App[None]):
         )
         self._prompt_kind = None
         self._follow_chat = True
+        self._cancelling = False
+        self._failed = False
+        self._last_goal: tuple[str, list[str]] | None = None
+        self._run_started = 0.0
+        self._run_step = 0
+        self._run_tokens = 0
+        self._run_cost = 0.0
         self._turn: RunTurn | None = None
         self._turns: list[RunTurn] = []
         self._catalog_previous = None
@@ -902,6 +952,7 @@ class DeskApp(App[None]):
                 with ChatScroll(id="transcript"):
                     yield Static(_EMPTY_TEXT, id="empty")
                 yield Static("", id="attach-row")
+                yield Static("", id="status")
                 with Horizontal(id="composer"):
                     yield GoalInput(placeholder=_PLACEHOLDER, id="goal")
                     yield Button("Attachment", id="attach")
@@ -917,6 +968,8 @@ class DeskApp(App[None]):
         self._refresh_chrome()
         migrate_legacy_session(self._chat.chats_root)
         self.set_interval(SIDEBAR_AGE_TICK_SECONDS, self._refresh_sidebar)
+        self.set_interval(WORKED_TICK_SECONDS, self._update_status)
+        self._update_status()
         self._refresh_sidebar()
         self._refresh_attachments()
         self.query_one("#goal", GoalInput).focus()
@@ -997,10 +1050,47 @@ class DeskApp(App[None]):
             return
         if not text:
             text = GUI_LOOK_AT_ATTACHED
-        images = self._images_for_goal(text)
+        self._begin_run(text, self._images_for_goal(text))
+
+    def _begin_run(self, text: str, images: list[str]) -> None:
         self._follow_chat = True
+        self._last_goal = (text, images)
+        self._failed = False
+        self._cancelling = False
+        self._run_started = time.monotonic()
+        self._run_step = 0
+        self._run_tokens = 0
+        self._run_cost = 0.0
         self._start_turn(text, images)
         self._chat.start(text, images)
+        self._update_status()
+
+    def action_interrupt(self) -> None:
+        """Stop an active run. A second press, or ctrl+q, quits."""
+        if not self._chat.busy or self._cancelling:
+            self.action_quit()
+            return
+        self._cancelling = True
+        if self._prompt_kind == _PROMPT_CONFIRM:
+            self._finish_confirm("n")
+        self._chat.cancel()
+        if self._turn is not None:
+            self._turn.add_event(_KIND_OWNER, "stopping after this step")
+        self._update_status()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "retry":
+            return self._failed and not self._chat.busy
+        return True
+
+    def action_retry(self) -> None:
+        if not self._failed or self._chat.busy or self._last_goal is None:
+            return
+        if self._turn is not None and self._turns:
+            self._turns.pop().remove()
+            self._turn = None
+        goal, images = self._last_goal
+        self._begin_run(goal, images)
 
     def action_quit(self) -> None:
         if self._prompt_kind == _PROMPT_CONFIRM:
@@ -1085,9 +1175,35 @@ class DeskApp(App[None]):
         turn = self._turn
         if turn is None:
             return
+        self._run_step = step
+        self._run_cost = cost_usd
         turn.set_progress(step, cost_usd)
         turn.add_event(_KIND_STEP, f"step {step}")
+        self._update_status()
         self._scroll_chat()
+
+    def note_tokens(self, total_tokens: int) -> None:
+        self._run_tokens = total_tokens
+        self._update_status()
+
+    def _update_status(self) -> None:
+        provider, model = self._chat.model_label
+        busy = self._chat.busy
+        text = format_status(
+            provider,
+            model,
+            self._run_step if busy else 0,
+            self._run_tokens if busy else 0,
+            self._run_cost if busy else 0.0,
+            time.monotonic() - self._run_started if busy else None,
+        )
+        if busy:
+            text += _STOPPING_HINT if self._cancelling else _STOP_HINT
+        try:
+            status = self.screen_stack[0].query_one("#status", Static)
+        except NoMatches:  # not composed yet, or the app is closing
+            return
+        status.update(text)
 
     def show_action(
         self,
@@ -1159,11 +1275,13 @@ class DeskApp(App[None]):
         )
         self._scroll_chat()
 
-    def show_answer(self, answer: str, cited: list[str]) -> None:
+    def show_answer(
+        self, answer: str, cited: list[str], image_fields: list[str] | None = None
+    ) -> None:
         turn = self._turn
         if turn is None:
             return
-        turn.set_answer(answer, cited)
+        turn.set_answer(answer, cited, image_fields or [])
         self._persist_if_needed()
         self._scroll_chat()
 
@@ -1198,12 +1316,20 @@ class DeskApp(App[None]):
     def finish_turn(self, result: AgentResult) -> None:
         """Show the stop line and the answer, then accept input again."""
         self.show_stop(result.stop_reason, result.steps, result.cost_usd)
-        self.show_answer(result.answer, result.cited_paths)
+        self.show_answer(result.answer, result.cited_paths, result.image_fields)
         self._mark_idle()
 
     def fail_turn(self, error: Exception) -> None:
-        self.show_answer(str(error), [])
+        """Show a friendly error panel. Press r to retry the same goal."""
+        turn = self._turn
+        if turn is not None:
+            turn.set_error(str(error), is_settings_problem(error))
+            turn.mark_done()
+            self._persist_if_needed()
+        self._failed = True
         self._mark_idle()
+        self.query_one("#transcript", ChatScroll).focus()
+        self.refresh_bindings()
 
     def _apply_settings(self, saved: AppSettings | None) -> None:
         if saved is not None:
@@ -1258,6 +1384,8 @@ class DeskApp(App[None]):
         field.focus()
 
     def _mark_idle(self) -> None:
+        self._cancelling = False
+        self._update_status()
         self.query_one("#goal", GoalInput).focus()
         self._scroll_chat()
 

@@ -127,7 +127,9 @@ store so it does not spend OpenRouter credit or write into `data/`.
 The TUI always starts on **New chat**. The left sidebar lists **New chat** and
 saved conversations. Each chat is its own row: the title, then the time.
 `ctrl+n` also starts a blank chat. `ctrl+r` renames the open chat.
-`ctrl+shift+d` deletes it after `y` / `n`. The command palette (`ctrl+p`) has
+`ctrl+shift+d` deletes it after `y` / `n`. `Esc` (or `ctrl+c`) stops a running
+goal; pressing it again, or `ctrl+q`, quits. After an error press `r` to retry.
+The status line shows provider, model, step, tokens, cost and elapsed time. The command palette (`ctrl+p`) has
 the same actions, plus **Settings**. Saved chats live in
 `traces/sessions/<id>.json` (gitignored). Empty chats are not written. An old
 `traces/session.json` is migrated into that folder once. The CLI does not use
