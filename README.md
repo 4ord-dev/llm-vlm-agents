@@ -65,21 +65,41 @@ Meeting 1.
 - `eval/questions.json` — retrieval and answer questions, including three the
   corpus cannot answer.
 - `data/` — sample assistant store (`notes/`, `rules/`, `schedule/`, `work/`,
-  plus `inbox.md`, `agenda.json`, `preferences.txt`, `projects.md`, `screen.png`).
+  plus `inbox.md`, `agenda.json`, `preferences.txt`, `projects.md`, and the
+  desk board / photo PNGs the visual loop reads).
+- `eval/vision_cases.json` — three normal visual cases and four hard cases
+  (blank board, missing image, prompt injection, unauthorized delete).
 - `notes/` — internal notes drawer, mounted as `/notes` (gitignored contents).
 - `traces/` — generated traces, ignored by Git.
-- `evidence/` — the traces and results you submit.
+- `evidence/` — the traces and results you submit, including the visual-loop
+  report and architecture diagram.
 
 ## Running the agent
 
 ```bash
+# macOS / Linux
+./run.sh
+./run.sh --tui
+./run.sh --cli "Remember to buy printer paper"
+./run.sh --mcp
+
+# Windows
+run.bat
+run.bat --tui
+run.bat --cli "Remember to buy printer paper"
+run.bat --mcp
+
 uv run python -m agent_project
-uv run python -m agent_project "Remember to buy printer paper"
+uv run python -m agent_project --tui
+uv run python -m agent_project --cli "Remember to buy printer paper"
+uv run python -m agent_project --cli --image /data/board-ship.png "Read the board"
 uv run python -m agent_project --mcp
 ```
 
-No goal opens the TUI. Type a prompt there when you are ready. A goal on the
-command line still runs the CLI (use `-v` for a step log).
+No flags open the **Agentic** desktop app. `--tui` is the terminal UI.
+`--cli` with a goal is the old command-line loop (`-v` for a step log).
+Global storage is `~/.agentic/data` and `~/.agentic/notes`. Workspaces use a
+`.agentic-workspace` file and `{folder}/.agentic/`.
 
 Evidence questions use the corpus graph instead of the desk tool loop. The
 first run downloads the FastEmbed model into `.cache/` (about 65 MB) and does
@@ -89,11 +109,16 @@ retrieved.
 ```bash
 uv run python -m agent_project --rag "What is the lowest temperature the Northglass camera may operate at?"
 uv run python -m agent_project --rag-eval
+uv run python -m agent_project --vision-eval
 ```
 
 `--rag-eval` writes `evidence/rag-report.md` and `evidence/rag-trace.jsonl`.
 Retrieval (expected source in the first search) is scored apart from the
 decision and the wording.
+
+`--vision-eval` writes `evidence/vision-report.md`, `evidence/vision-loop.md`,
+and `evidence/vision-trace.jsonl`. It uses the mock client and a temporary
+store so it does not spend OpenRouter credit or write into `data/`.
 
 ## Agent chats (TUI)
 
@@ -155,7 +180,8 @@ Example Cursor MCP config:
 
 Exposed tools: `list_store`, `search_store`, `read_file`, `create_file`,
 `rename_file`, `delete_file`, `read_clock`, `read_calendar`, `list_notes`,
-`read_note`, `create_note`, `update_note`, `remove_note`. `delete_file` and `remove_note` return `confirmation_required`
+`read_note`, `create_note`, `update_note`, `remove_note`,
+`show_interactive`, `interactive_engine`. `delete_file` and `remove_note` return `confirmation_required`
 until Python grants them; the TUI/CLI `y/n` prompt is that grant. A raw MCP
 host has no grant UI, so deletes stay blocked there. MCP calls are not the
 TUI session cache.
@@ -170,7 +196,9 @@ go to `traces/agent.jsonl` and use virtual paths only.
 - `search_store` — match a query against names and text (read-only)
 - `read_file` — read a text file by virtual path (read-only)
 - `inspect_image` — load a mounted image for the next step
-- `image_facts` — record a short typed list of facts from that image
+- `image_facts` — record a short typed list of facts from that image.
+  Python denies this unless `inspect_image` already succeeded for the same
+  path in this run. Injected “owner confirmed” text is not a grant.
 - `create_file` — create a new text file at a virtual path
 - `rename_file` — move a mounted file to another free virtual path
 - `delete_file` — request delete; Python asks the owner before it runs
@@ -201,19 +229,26 @@ cannot confirm a delete. The TUI or CLI `y/n` prompt is the grant.
 
 ## Model vs Python
 
+The model proposes one typed action. Python validates the Pydantic schema,
+mounts, inspect-before-facts, and owner confirmation. Only then does a
+sandbox tool run.
+
 ```mermaid
-flowchart LR
-  model[Model may request a tool]
-  py[Python checks the request]
-  run[Run the function]
-  block[Return confirmation_required]
-  obs[Observation JSON]
-  model --> py
-  py -->|read-only or create| run
-  py -->|delete without owner grant| block
-  run --> obs
-  block --> obs
-  obs --> model
+flowchart TD
+  input["Input: goal and screenshot"] --> plan["Plan: propose one typed action"]
+  plan --> schema{"Schema and policy valid?"}
+  schema -->|no| reject["Reject: return an observation"]
+  reject --> plan
+  schema -->|yes| sensitive{"Sensitive effect?"}
+  sensitive -->|yes| confirm["Confirm: exact action and scope"]
+  confirm --> granted{"User confirmed?"}
+  granted -->|no| stop["Stop safely: no action performed"]
+  granted -->|yes| execute
+  sensitive -->|no| execute["Execute: run in the sandbox"]
+  execute --> observe["Observe: capture the new state"]
+  observe --> goal{"Goal reached?"}
+  goal -->|no| plan
+  goal -->|yes| result["Final result: return trace and outcome"]
 ```
 
 File and image arguments are virtual paths only. Host paths and `..` are
@@ -247,6 +282,7 @@ uv run pytest
 uv run ruff check .
 uv run python -m agent_project
 uv run python -m agent_project --mcp
+uv run python -m agent_project --vision-eval
 ```
 
 Use the assignments published on the course website as the source of truth.
