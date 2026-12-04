@@ -29,6 +29,7 @@ from agent_project.consts import (
     TOOL_REMOVE_MCP_SERVER,
     TOOL_REMOVE_NOTE,
     TOOL_RENAME_FILE,
+    TOOL_RUN_SHELL,
     TOOL_SEARCH_STORE,
     TOOL_SET_DESK_MCP,
     TOOL_SHOW_INTERACTIVE,
@@ -67,6 +68,7 @@ from agent_project.models import (
     RemoveMcpServerArgs,
     RemoveNoteArgs,
     RenameFileArgs,
+    RunShellArgs,
     SearchStoreArgs,
     SetDeskMcpArgs,
     ShowInteractiveArgs,
@@ -83,6 +85,7 @@ from agent_project.note_drawer import (
 )
 from agent_project.policy import PolicyState
 from agent_project.results import ToolObservation, observation
+from agent_project.shell_tool import run_shell
 from agent_project.store_tools import list_store, read_file, search_store
 from agent_project.time_tools import read_calendar, read_clock
 from agent_project.vision_tools import inspect_image, record_image_facts
@@ -131,6 +134,16 @@ TOOL_SPECS: list[dict[str, Any]] = [
         name=TOOL_DELETE_FILE,
         description=(
             "Request delete of a mounted file. Python will ask the owner to confirm."
+        ),
+    ),
+    openai.pydantic_function_tool(
+        RunShellArgs,
+        name=TOOL_RUN_SHELL,
+        description=(
+            "Run one program (ls, cat, head, tail, wc, grep, rg, find, sort, "
+            "uniq, diff, stat, file, date) in a mounted folder. No pipes or "
+            "redirection. Other programs need the owner's confirmation; "
+            "rm, network tools, and interpreters are denied."
         ),
     ),
     openai.pydantic_function_tool(
@@ -285,6 +298,9 @@ def execute_tool(
         if name == TOOL_DELETE_FILE:
             args = _parse_args(DeleteFileArgs, arguments)
             return delete_file(store, args.path, confirm)
+        if name == TOOL_RUN_SHELL:
+            args = _parse_args(RunShellArgs, arguments)
+            return run_shell(store, args.command, args.cwd, confirm)
         if name == TOOL_READ_CLOCK:
             _parse_args(ReadClockArgs, arguments or {})
             return read_clock()

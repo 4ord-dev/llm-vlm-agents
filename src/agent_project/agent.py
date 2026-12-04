@@ -9,7 +9,6 @@ from typing import Any
 from agent_project.attachments import is_image_path
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
-    ACTION_DELETE,
     DEFAULT_MOUNT_VIRTUAL,
     MAX_ATTACHED_IMAGES,
     MAX_MODEL_STEPS,
@@ -32,6 +31,7 @@ from agent_project.consts import (
     STOP_MAX_TOKENS,
     STOP_MESSAGES,
     STOP_REPEATED_TOOLS,
+    TOOL_ACTIONS,
 )
 from agent_project.interactive import reset_interactive_count
 from agent_project.llm import ModelClient, image_part, profile_of
@@ -72,6 +72,10 @@ PREFERRED_POINTER. Bind keys on the widget so they work while it is focused.
 If the owner attached files, their virtual paths are listed on the goal and
 the files are already in the store. Call inspect_image on attached images.
 Do not ask for a path that was already attached.
+run_shell runs one allowed read-only program (ls, cat, grep, rg, find, ...) in a
+mounted folder; no pipes or redirection, paths are virtual. If its status is
+confirmation_required, Python asks the owner; do not claim it ran. Prefer
+list_store, read_file and search_store when they are enough.
 If one file is not enough, keep looking in the store. Cite every virtual
 path or image field you used. Stop when you can answer."""
 
@@ -393,14 +397,15 @@ def _run_tool_call(
         result = execute_tool(
             store, call["name"], arguments, gate=confirm, policy=checks
         )
+    subject = result.confirm_subject or result.virtual_path
     if (
         result.status == STATUS_CONFIRMATION_REQUIRED
         and call["name"] in SENSITIVE_TOOLS
-        and result.virtual_path
+        and subject
         and ask_confirm is not None
-        and ask_confirm(call["name"], result.virtual_path)
+        and ask_confirm(call["name"], subject)
     ):
-        confirm.grant(ACTION_DELETE, result.virtual_path)
+        confirm.grant(TOOL_ACTIONS[call["name"]], subject)
         result = execute_tool(
             store, call["name"], arguments, gate=confirm, policy=checks
         )

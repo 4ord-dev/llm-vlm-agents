@@ -55,6 +55,7 @@ Meeting 1.
 - `src/agent_project/settings.py` — provider and mounts. `.env` values stay locked.
 - `src/agent_project/mcp_client.py` — call a configured MCP server (stdio or the local desk server).
 - `src/agent_project/note_drawer.py` — `/notes` drawer create/list/read/update/remove.
+- `src/agent_project/shell_policy.py`, `shell_tool.py` — scoped `run_shell` (allowlist, deny list, path rewrite, confirm).
 - `src/agent_project/time_tools.py` — `read_clock` and `read_calendar`.
 - `src/agent_project/markdown_tui.py` — Markdown subset for TUI replies.
 - `src/agent_project/mcp_server.py` — local MCP server (JSON-RPC over stdio).
@@ -222,6 +223,7 @@ go to `traces/agent.jsonl` and use virtual paths only.
 - `rename_file` — move a mounted file to another free virtual path
 - `delete_file` — request delete; Python asks the owner before it runs
   (sensitive)
+- `run_shell` — one program in a mounted folder, no shell: no pipes, redirection, `;`, `&&`, `$()`. Read-only programs (`ls cat head tail wc grep rg find sort uniq diff stat file date`) run directly; write flags (`find -delete`, `sort -o`) and unknown programs return `confirmation_required` and Python asks the owner for that exact folder and command. `rm`, network tools, shells and interpreters are denied. Paths are virtual, `..`/`~`/symlink-following flags are rejected, env is scrubbed, 10 s timeout, 8 KB output cap.
 - `read_clock` — local date, time, timezone, ISO stamps, unix time
 - `read_calendar` — month grid (optional year/month; local month by default)
 - `list_notes` — list the `/notes` drawer (optional kind)

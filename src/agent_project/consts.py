@@ -130,6 +130,7 @@ TOOL_IMAGE_FACTS = "image_facts"
 TOOL_CREATE_FILE = "create_file"
 TOOL_RENAME_FILE = "rename_file"
 TOOL_DELETE_FILE = "delete_file"
+TOOL_RUN_SHELL = "run_shell"
 TOOL_DESK_MCP_STATUS = "desk_mcp_status"
 TOOL_SET_DESK_MCP = "set_desk_mcp"
 TOOL_LIST_MCP_SERVERS = "list_mcp_servers"
@@ -148,7 +149,14 @@ TOOL_CREATE_NOTE = "create_note"
 TOOL_UPDATE_NOTE = "update_note"
 TOOL_REMOVE_NOTE = "remove_note"
 ACTION_DELETE = "delete"
-SENSITIVE_TOOLS = frozenset({TOOL_DELETE_FILE, TOOL_REMOVE_NOTE})
+ACTION_SHELL = "shell"
+# Sensitive tool -> the grant the owner gives for one call.
+TOOL_ACTIONS = {
+    TOOL_DELETE_FILE: ACTION_DELETE,
+    TOOL_REMOVE_NOTE: ACTION_DELETE,
+    TOOL_RUN_SHELL: ACTION_SHELL,
+}
+SENSITIVE_TOOLS = frozenset(TOOL_ACTIONS)
 
 STATUS_OK = "ok"
 STATUS_NOT_FOUND = "not_found"
@@ -185,6 +193,13 @@ CAPABILITY_YES = "yes"
 CAPABILITY_NO = "no"
 CAPABILITY_CHOICES = (CAPABILITY_AUTO, CAPABILITY_YES, CAPABILITY_NO)
 STATUS_UNSUPPORTED = "unsupported"
+STATUS_TIMEOUT = "timeout"
+SHELL_TIMEOUT_S = 10
+SHELL_MAX_OUTPUT_CHARS = 8192
+SHELL_MAX_COMMAND_CHARS = 1000
+SHELL_PATH = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
+SHELL_LOCALE = "C"
+SHELL_TRUNCATED_MARK = "\n[truncated]"
 NO_VISION_NOTICE = (
     "Note: this model cannot see images, so attached images were not sent."
 )

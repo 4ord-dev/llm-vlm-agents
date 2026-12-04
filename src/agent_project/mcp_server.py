@@ -30,6 +30,7 @@ from agent_project.note_drawer import (
     remove_note,
     update_note,
 )
+from agent_project.shell_tool import run_shell
 from agent_project.store_tools import list_store, read_file, search_store
 from agent_project.time_tools import read_calendar, read_clock
 from agent_project.write_tools import create_file, delete_file, rename_file
@@ -67,6 +68,10 @@ def make_mcp_server(
     def delete_file_tool(path: str) -> str:
         """Sensitive: delete a mounted file after a real Python grant."""
         return delete_file(mounted, path, confirm).text
+
+    def run_shell_tool(command: str, cwd: str = DEFAULT_MOUNT_VIRTUAL) -> str:
+        """Run one allowed program in a mounted folder; others need a grant."""
+        return run_shell(mounted, command, cwd, confirm).text
 
     def read_clock_tool() -> str:
         """Read-only: local date, time, timezone, ISO stamps, unix time."""
@@ -143,6 +148,7 @@ def make_mcp_server(
     server.add_tool(create_file_tool, name="create_file")
     server.add_tool(rename_file_tool, name="rename_file")
     server.add_tool(delete_file_tool, name="delete_file")
+    server.add_tool(run_shell_tool, name="run_shell")
     server.add_tool(read_clock_tool, name="read_clock")
     server.add_tool(read_calendar_tool, name="read_calendar")
     server.add_tool(list_notes_tool, name="list_notes")

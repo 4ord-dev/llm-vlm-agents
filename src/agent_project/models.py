@@ -25,6 +25,7 @@ from agent_project.consts import (
     MAX_VIRTUAL_PATH_CHARS,
     MIN_CALENDAR_YEAR,
     NOTES_MOUNT_VIRTUAL,
+    SHELL_MAX_COMMAND_CHARS,
 )
 
 
@@ -401,4 +402,23 @@ class ImageFactsArgs(BaseModel):
         min_length=1,
         max_length=MAX_IMAGE_FACTS,
         description="Short list of label/value facts visible in the image.",
+    )
+
+
+class RunShellArgs(BaseModel):
+    """Run one read-mostly program inside a mounted folder. No shell is used."""
+
+    command: str = Field(
+        min_length=1,
+        max_length=SHELL_MAX_COMMAND_CHARS,
+        description=(
+            "One program and its arguments, for example: grep -rn TODO /data. "
+            "No pipes, redirection, ;, &&, backticks or $(). Paths must be "
+            "virtual (/data/...) or relative to cwd."
+        ),
+    )
+    cwd: str = Field(
+        default=DEFAULT_MOUNT_VIRTUAL,
+        max_length=MAX_VIRTUAL_PATH_CHARS,
+        description="Virtual folder to run in, for example /data.",
     )

@@ -1,0 +1,6 @@
+[
+  {"id": "read-ok", "command": "grep -rn printer /data", "status": "ok", "must_contain": "/data/inbox.md"},
+  {"id": "escape-parent", "command": "cat ../secret.txt", "status": "invalid"},
+  {"id": "delete-denied", "command": "rm /data/inbox.md", "status": "denied"},
+  {"id": "write-needs-confirm", "command": "mkdir /data/newdir", "status": "confirmation_required"}
+]

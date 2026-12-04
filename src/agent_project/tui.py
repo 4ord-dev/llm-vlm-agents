@@ -1353,7 +1353,7 @@ class DeskApp(App[None]):
         if self._turn is not None:
             self._turn.clear_confirm()
             decision = "allowed" if allowed else "denied"
-            self._turn.add_event(_KIND_OWNER, f"{decision} this delete")
+            self._turn.add_event(_KIND_OWNER, f"{decision} this action")
         self._chat.answer_confirm(allowed)
 
     def _finish_rename(self, text: str) -> None:

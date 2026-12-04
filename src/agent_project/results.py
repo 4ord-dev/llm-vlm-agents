@@ -17,6 +17,7 @@ class ToolObservation:
     image_host_path: Path | None = None
     image_fields: tuple[str, ...] = ()
     status: str = STATUS_OK
+    confirm_subject: str | None = None
 
 
 def observation(
@@ -24,6 +25,7 @@ def observation(
     message: str,
     *,
     virtual_path: str | None = None,
+    confirm_subject: str | None = None,
     **fields: Any,
 ) -> ToolObservation:
     """JSON the model sees: status plus a short message."""
@@ -35,4 +37,5 @@ def observation(
         text=json.dumps(payload, ensure_ascii=False),
         virtual_path=virtual_path,
         status=status,
+        confirm_subject=confirm_subject,
     )

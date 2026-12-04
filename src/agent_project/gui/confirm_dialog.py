@@ -16,12 +16,16 @@ from agent_project.consts import (
     GUI_CONFIRM_WIDTH,
     TOOL_DELETE_FILE,
     TOOL_REMOVE_NOTE,
+    TOOL_RUN_SHELL,
 )
 
 _ACTION_TEXT = {
     TOOL_DELETE_FILE: "Permanently delete a file from the mounted store.",
     TOOL_REMOVE_NOTE: "Permanently delete a note from the /notes drawer.",
+    TOOL_RUN_SHELL: "Run a command inside a mounted folder.",
 }
+_SUBJECT_LABEL = {TOOL_RUN_SHELL: "Folder and exact command"}
+_DEFAULT_SUBJECT_LABEL = "Files that will be affected"
 
 
 class ConfirmDialog(QDialog):
@@ -53,8 +57,8 @@ def _message(action: str, path: str, goal: str) -> str:
         "The agent is asking for a one-time grant.\n\n"
         f"What it is trying to do:\n{what}\n\n"
         f"Tool: {action}\n\n"
-        f"Files that will be affected:\n{path}\n\n"
+        f"{_SUBJECT_LABEL.get(action, _DEFAULT_SUBJECT_LABEL)}:\n{path}\n\n"
         f"Current goal:\n{goal_line}\n\n"
-        "Block leaves the file unchanged. "
+        "Block leaves everything unchanged. "
         f"{GUI_CONFIRM_ALLOW} applies only to this one call."
     )
