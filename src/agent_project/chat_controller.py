@@ -22,7 +22,7 @@ from agent_project.session import (
     note_prompt,
     save_chat,
 )
-from agent_project.settings import AppSettings, client_from_settings
+from agent_project.settings import AppSettings, client_from_settings, endpoint_of
 
 
 class ChatListener:
@@ -32,9 +32,14 @@ class ChatListener:
         """A model call is about to start."""
 
     def on_action(
-        self, cost_usd: float, step_cost_usd: float, tool_names: list[str], text: str
+        self,
+        cost_usd: float,
+        step_cost_usd: float,
+        tool_names: list[str],
+        text: str,
+        total_tokens: int,
     ) -> None:
-        """The model answered with text and/or tool calls."""
+        """The model answered with text and/or tool calls (tokens so far)."""
 
     def on_tool(
         self,
@@ -63,6 +68,7 @@ class _Reporter:
 
     def __init__(self, listener: ChatListener) -> None:
         self._listener = listener
+        self._tokens = 0
 
     def report_context(
         self, step: int, cost_usd: float, messages: list[dict[str, Any]]
@@ -75,7 +81,10 @@ class _Reporter:
     ) -> None:
         names = [call.get("name") or "tool" for call in result.get("tool_calls") or []]
         text = result.get("text") or ""
-        self._listener.on_action(cost_usd, step_cost_usd, names, text)
+        usage = result.get("usage") or {}
+        self._tokens += int(usage.get("prompt_tokens") or 0)
+        self._tokens += int(usage.get("completion_tokens") or 0)
+        self._listener.on_action(cost_usd, step_cost_usd, names, text, self._tokens)
 
     def report_tool(
         self,
@@ -127,6 +136,11 @@ class ChatController:
     @property
     def store(self) -> Store:
         return self._store
+
+    @property
+    def model_label(self) -> tuple[str, str]:
+        """(provider, model) of the current settings."""
+        return self._settings.provider, endpoint_of(self._settings)[2]
 
     @property
     def busy(self) -> bool:
@@ -192,6 +206,7 @@ class ChatController:
         self._cancel.clear()
         self._goal = goal
         note_prompt(self.session)
+        mark = len(self.messages)
         try:
             result = run_agent(
                 goal,
@@ -206,6 +221,7 @@ class ChatController:
                 should_stop=self._cancel.is_set,
             )
         except Exception as error:  # noqa: BLE001 - every failure goes to the UI
+            del self.messages[mark:]  # a retry must not stack a second goal
             self._busy = False
             self._listener.on_error(error)
             return

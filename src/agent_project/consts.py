@@ -307,3 +307,15 @@ STOP_MESSAGES = {
     STOP_MAX_TIME: f"Stopped: reached the {MAX_RUN_SECONDS}-second run limit.",
     STOP_CANCELLED: "Stopped: cancelled by the owner.",
 }
+
+ERROR_SETTINGS_HINT = "Check Settings: endpoint, API key and model."
+GUI_STEPS_ACTIVE_TITLE = "Working"
+GUI_STEPS_DONE_TITLE = "Worked"
+GUI_STEPS_TICK_MS = 500
+GUI_COMPOSER_MAX_LINES = 6
+GUI_PREVIEW_MAX_CHARS = 20_000
+GUI_PREVIEW_WIDTH = 560
+GUI_PREVIEW_HEIGHT = 420
+GUI_STOP_LABEL = "Stop"
+GUI_SEND_LABEL = "Send"
+GUI_PASTED_IMAGE_NAME = "pasted-image.png"

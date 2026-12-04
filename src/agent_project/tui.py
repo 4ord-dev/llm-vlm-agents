@@ -285,8 +285,14 @@ class TuiListener(ChatListener):
         self._app.call_from_thread(self._app.show_step, step, cost_usd)
 
     def on_action(
-        self, cost_usd: float, step_cost_usd: float, tool_names: list[str], text: str
+        self,
+        cost_usd: float,
+        step_cost_usd: float,
+        tool_names: list[str],
+        text: str,
+        total_tokens: int,
     ) -> None:
+        del total_tokens
         self._app.call_from_thread(
             self._app.show_action, cost_usd, step_cost_usd, tool_names, text
         )

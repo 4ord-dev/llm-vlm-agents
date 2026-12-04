@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -22,12 +22,25 @@ from agent_project.consts import (
     GUI_CHAT_YOU_TITLE,
     GUI_MARKDOWN_HEIGHT_PAD,
 )
+from agent_project.gui.activity import ActivityPanel
 from agent_project.gui.attach_bar import AttachStrip
+from agent_project.gui.citations import CitationBar
+from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.interactive_view import InteractiveMessage
 
 
 class ChatBubble(QFrame):
-    def __init__(self, title: str, body: str, *, outgoing: bool) -> None:
+    citation_opened = Signal(str)
+
+    def __init__(
+        self,
+        title: str,
+        body: str,
+        *,
+        outgoing: bool,
+        cited: list[str] | None = None,
+        fields: list[str] | None = None,
+    ) -> None:
         super().__init__()
         self.setObjectName("bubble-out" if outgoing else "bubble-in")
         self.setMaximumWidth(GUI_BUBBLE_MAX_WIDTH)
@@ -39,6 +52,10 @@ class ChatBubble(QFrame):
         text = MarkdownBody(body)
         layout.addWidget(heading)
         layout.addWidget(text)
+        if cited or fields:
+            bar = CitationBar(cited or [], fields or [])
+            bar.opened.connect(self.citation_opened)
+            layout.addWidget(bar)
 
 
 class MarkdownBody(QTextBrowser):
@@ -69,6 +86,10 @@ class MarkdownBody(QTextBrowser):
 
 
 class ChatTranscript(QScrollArea):
+    citation_opened = Signal(str)
+    retry_requested = Signal()
+    settings_requested = Signal()
+
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("transcript")
@@ -94,11 +115,29 @@ class ChatTranscript(QScrollArea):
         bubble = ChatBubble(GUI_CHAT_YOU_TITLE, text, outgoing=True)
         self._add_row(bubble, outgoing=True)
 
-    def add_agent(self, text: str) -> None:
-        self._add_row(
-            ChatBubble(GUI_CHAT_AGENT_TITLE, text, outgoing=False),
-            outgoing=False,
+    def add_agent(
+        self,
+        text: str,
+        cited: list[str] | None = None,
+        fields: list[str] | None = None,
+    ) -> None:
+        bubble = ChatBubble(
+            GUI_CHAT_AGENT_TITLE, text, outgoing=False, cited=cited, fields=fields
         )
+        bubble.citation_opened.connect(self.citation_opened)
+        self._add_row(bubble, outgoing=False)
+
+    def add_activity(self) -> ActivityPanel:
+        panel = ActivityPanel()
+        self._add_block(panel, outgoing=False)
+        return panel
+
+    def add_error(self, message: str, settings_hint: bool) -> ErrorBubble:
+        bubble = ErrorBubble(message, settings_hint)
+        bubble.retry.connect(self.retry_requested)
+        bubble.open_settings.connect(self.settings_requested)
+        self._add_block(bubble, outgoing=False)
+        return bubble
 
     def add_interactive(self, title: str, code: str) -> None:
         self._add_block(InteractiveMessage(title, code), outgoing=False)
@@ -120,7 +159,11 @@ class ChatTranscript(QScrollArea):
                     attached = turn.get("attachments") or []
                     self.add_user(goal, _replay_attachments(attached))
                 if answer:
-                    self.add_agent(answer)
+                    self.add_agent(
+                        answer,
+                        _string_list(turn.get("cited")),
+                        _string_list(turn.get("image_fields")),
+                    )
                 for item in turn.get("interactive") or []:
                     if isinstance(item, dict) and item.get("code"):
                         self.add_interactive(
@@ -167,6 +210,12 @@ class ChatTranscript(QScrollArea):
         self._layout.insertWidget(self._layout.count() - 1, row)
         bar = self.verticalScrollBar()
         bar.setValue(bar.maximum())
+
+
+def _string_list(raw: object) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    return [str(item) for item in raw]
 
 
 def _replay_attachments(raw: object) -> list[tuple[str, Path | None]]:

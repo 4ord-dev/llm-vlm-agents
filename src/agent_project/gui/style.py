@@ -146,4 +146,31 @@ QLabel#attach-ext {
     color: #f4f7fb;
     font-weight: 700;
 }
+QFrame#bubble-error {
+    background: rgba(220, 70, 70, 0.22);
+    border: 1px solid rgba(255, 120, 120, 0.4);
+    border-radius: 16px;
+}
+QFrame#activity {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 12px;
+}
+QToolButton#activity-header {
+    background: transparent;
+    border: none;
+    color: #c5ccd8;
+}
+QLabel#activity-row { color: #9aa3b2; font-size: 12px; }
+QPushButton#cite {
+    background: transparent;
+    border: none;
+    padding: 2px 4px;
+    color: #8fb8ff;
+    text-decoration: underline;
+}
+QPushButton#stop {
+    background: rgba(220, 70, 70, 0.35);
+    border: 1px solid rgba(255, 120, 120, 0.5);
+}
 """

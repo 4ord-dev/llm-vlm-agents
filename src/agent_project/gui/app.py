@@ -3,21 +3,24 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
-    QLineEdit,
+    QInputDialog,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
     QSplitter,
@@ -37,14 +40,23 @@ from agent_project.consts import (
     GUI_LOOK_AT_ATTACHED,
     GUI_MCP_START,
     GUI_MCP_STOP,
+    GUI_PASTED_IMAGE_NAME,
+    GUI_SEND_LABEL,
     GUI_SETTINGS_ACTION,
     GUI_SETTINGS_MENU,
+    GUI_STEPS_TICK_MS,
+    GUI_STOP_LABEL,
     NEW_CHAT_TITLE,
     TOOL_SHOW_INTERACTIVE,
 )
+from agent_project.errors import is_settings_problem
+from agent_project.gui.activity import ActivityPanel
 from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.chat_view import ChatTranscript
+from agent_project.gui.citations import PreviewDialog
+from agent_project.gui.composer import Composer
 from agent_project.gui.confirm_dialog import ConfirmDialog
+from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.style import GLASS_QSS
 from agent_project.gui.wizard import WorkspaceWizard
@@ -53,10 +65,14 @@ from agent_project.mcp_service import desk_service
 from agent_project.mounts import StorePathError
 from agent_project.scope import RuntimeScope, global_scope
 from agent_project.session import (
+    apply_title,
+    delete_chat,
     list_chats,
     load_chat,
+    rename_chat,
 )
 from agent_project.settings import load_settings
+from agent_project.status_line import format_status
 from agent_project.workspace import load_workspace, window_title
 
 _ATTACH_FILTER = "All files (*.*);;Images (*.png *.jpg *.jpeg *.webp *.gif)"
@@ -66,7 +82,10 @@ class AgenticWindow(QMainWindow):
     """Glass chat window. One process, one workspace at a time."""
 
     _answer = Signal(object)
-    _error = Signal(str)
+    _error = Signal(object)
+    _step = Signal(int, float)
+    _action = Signal(list, int, float)
+    _tool = Signal(str, object, str)
     _confirm_request = Signal(str, str, str)
     _interactive = Signal(str, str)
 
@@ -76,6 +95,19 @@ class AgenticWindow(QMainWindow):
         self._pending: list[str] = []
         self._active_goal = ""
         self._active_attachments: list[dict[str, str]] = []
+        self._active_images: list[str] = []
+        self._activity: ActivityPanel | None = None
+        self._run_started = 0.0
+        self._run_step = 0
+        self._run_tokens = 0
+        self._run_cost = 0.0
+        self._error_bubble: ErrorBubble | None = None
+        self._timer = QTimer(self)
+        self._timer.setInterval(GUI_STEPS_TICK_MS)
+        self._timer.timeout.connect(self._tick)
+        self._step.connect(self._show_step)
+        self._action.connect(self._show_action)
+        self._tool.connect(self._show_tool)
         self._answer.connect(self._show_answer)
         self._error.connect(self._show_error)
         self._confirm_request.connect(self._show_confirm)
@@ -94,6 +126,8 @@ class AgenticWindow(QMainWindow):
         side_layout = QVBoxLayout(side)
         self._chats = QListWidget()
         self._chats.itemClicked.connect(self._open_listed)
+        self._chats.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._chats.customContextMenuRequested.connect(self._chat_menu)
         new_chat = QPushButton("New chat")
         new_chat.clicked.connect(self._new_chat)
         side_layout.addWidget(self._chats, 1)
@@ -104,13 +138,19 @@ class AgenticWindow(QMainWindow):
         self._chips = AttachStrip()
         self._chips.removed.connect(self._remove_attachment)
         composer = QHBoxLayout()
-        self._prompt = QLineEdit()
-        self._prompt.setPlaceholderText("Ask Agentic… /data/photo.png attaches")
-        self._prompt.returnPressed.connect(self._send)
+        self._prompt = Composer()
+        self._prompt.setPlaceholderText(
+            "Ask Agentic… Enter sends, Shift+Enter adds a line"
+        )
+        self._prompt.submitted.connect(self._send)
+        self._prompt.image_pasted.connect(self._paste_image)
         attach = QPushButton("Attachment")
         attach.clicked.connect(self._attach)
+        self._send_button = QPushButton(GUI_SEND_LABEL)
+        self._send_button.clicked.connect(self._send_or_stop)
         composer.addWidget(self._prompt, 1)
         composer.addWidget(attach)
+        composer.addWidget(self._send_button)
         chat_layout.addWidget(self._log, 1)
         chat_layout.addWidget(self._chips)
         chat_layout.addLayout(composer)
@@ -120,7 +160,13 @@ class AgenticWindow(QMainWindow):
         root.setStretchFactor(1, 1)
         self.setCentralWidget(root)
         self.setStatusBar(QStatusBar())
+        self.setAcceptDrops(True)
+        QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._stop)
+        self._log.citation_opened.connect(self._open_citation)
+        self._log.retry_requested.connect(self._retry)
+        self._log.settings_requested.connect(self._open_settings)
         self._menus()
+        self._update_status()
 
     def _menus(self) -> None:
         agentic = self.menuBar().addMenu("Agentic")
@@ -173,10 +219,12 @@ class AgenticWindow(QMainWindow):
         path, _picked = QFileDialog.getOpenFileName(
             self, "Attach file", "", _ATTACH_FILTER
         )
-        if not path:
-            return
+        if path:
+            self._attach_path(Path(path))
+
+    def _attach_path(self, path: Path) -> None:
         try:
-            virtual = import_host_file(self._chat.scope, Path(path))
+            virtual = import_host_file(self._chat.scope, path)
         except StorePathError as error:
             QMessageBox.warning(self, APP_NAME, str(error))
             return
@@ -184,8 +232,34 @@ class AgenticWindow(QMainWindow):
             self._pending.append(virtual)
         self._refresh_chips()
 
+    def _paste_image(self, image: QImage) -> None:
+        with TemporaryDirectory() as folder:
+            target = Path(folder) / GUI_PASTED_IMAGE_NAME
+            if image.save(str(target)):
+                self._attach_path(target)
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        for url in event.mimeData().urls():
+            if url.isLocalFile():
+                self._attach_path(Path(url.toLocalFile()))
+        event.acceptProposedAction()
+
+    def _send_or_stop(self) -> None:
+        if self._chat.busy:
+            self._stop()
+            return
+        self._send()
+
+    def _stop(self) -> None:
+        if self._chat.busy:
+            self._chat.cancel()
+
     def _send(self) -> None:
-        typed = self._prompt.text().strip()
+        typed = self._prompt.text()
         pending = list(self._pending)
         if self._chat.busy or (not typed and not pending):
             return
@@ -208,26 +282,152 @@ class AgenticWindow(QMainWindow):
         self._log.add_user(typed, previews)
         self._active_goal = typed
         self._active_attachments = _attachment_records(pending, self._host_for)
+        self._active_images = attached
+        self._start_run()
+
+    def _retry(self) -> None:
+        if self._chat.busy or not self._active_goal:
+            return
+        if self._error_bubble is not None:
+            self._error_bubble.deleteLater()
+            self._error_bubble = None
+        self._start_run()
+
+    def _start_run(self) -> None:
         self._turn_interactive = []
-        self._chat.start(typed, attached)
+        self._activity = self._log.add_activity()
+        self._run_started = time.monotonic()
+        self._run_step = 0
+        self._run_tokens = 0
+        self._run_cost = 0.0
+        self._set_busy(True)
+        self._chat.start(self._active_goal, self._active_images)
+
+    def _set_busy(self, busy: bool) -> None:
+        self._prompt.setEnabled(not busy)
+        self._send_button.setText(GUI_STOP_LABEL if busy else GUI_SEND_LABEL)
+        self._send_button.setObjectName("stop" if busy else "")
+        self._send_button.style().unpolish(self._send_button)
+        self._send_button.style().polish(self._send_button)
+        if busy:
+            self._timer.start()
+            return
+        self._timer.stop()
+        self._prompt.setFocus()
+        self._update_status()
+
+    def _elapsed(self) -> float:
+        return time.monotonic() - self._run_started
+
+    def _tick(self) -> None:
+        if self._activity is not None:
+            self._activity.refresh(self._elapsed())
+        self._update_status()
+
+    def _update_status(self) -> None:
+        provider, model = self._chat.model_label
+        busy = self._chat.busy
+        self.statusBar().showMessage(
+            format_status(
+                provider,
+                model,
+                self._run_step if busy else 0,
+                self._run_tokens if busy else 0,
+                self._run_cost if busy else 0.0,
+                self._elapsed() if busy else None,
+            )
+        )
+
+    def _show_step(self, step: int, cost_usd: float) -> None:
+        self._run_step = step
+        self._run_cost = cost_usd
+        if self._activity is not None:
+            self._activity.refresh(self._elapsed(), step)
+        self._update_status()
+
+    def _show_action(self, names: list, tokens: int, cost_usd: float) -> None:
+        self._run_tokens = tokens
+        self._run_cost = cost_usd
+        if self._activity is not None:
+            self._activity.add_calls([str(name) for name in names])
+        self._update_status()
+
+    def _show_tool(self, name: str, arguments: Any, observation: str) -> None:
+        if self._activity is not None:
+            self._activity.finish_call(name, arguments, observation)
+
+    def _finish_run(self, steps: int) -> None:
+        if self._activity is not None:
+            self._activity.finish(steps, self._elapsed())
+            self._activity = None
+        self._set_busy(False)
 
     def _show_answer(self, result: AgentResult) -> None:
+        self._finish_run(result.steps)
         turns = list(self._chat.session.get("turns") or [])
         turns.append(
             {
                 "goal": self._active_goal,
                 "answer": result.answer,
+                "cited": list(result.cited_paths),
+                "image_fields": list(result.image_fields),
                 "attachments": self._active_attachments,
                 "interactive": list(self._turn_interactive),
             }
         )
         self._chat.session["turns"] = turns
         self._chat.save()
-        self._log.add_agent(result.answer)
+        self._log.add_agent(result.answer, result.cited_paths, result.image_fields)
         self._reload_chats()
 
-    def _show_error(self, text: str) -> None:
-        QMessageBox.warning(self, APP_NAME, text)
+    def _show_error(self, error: Exception) -> None:
+        self._finish_run(self._run_step)
+        self._error_bubble = self._log.add_error(
+            str(error), is_settings_problem(error)
+        )
+
+    def _open_citation(self, virtual: str) -> None:
+        host = self._host_for(virtual)
+        if host is None:
+            QMessageBox.information(self, APP_NAME, f"{virtual} is not in the store.")
+            return
+        PreviewDialog(virtual, host, self).exec()
+
+    def _chat_menu(self, position) -> None:
+        item = self._chats.itemAt(position)
+        if item is None:
+            return
+        menu = QMenu(self)
+        menu.addAction("Rename…", lambda: self._rename_chat(item))
+        menu.addAction("Delete", lambda: self._delete_chat(item))
+        menu.exec(self._chats.viewport().mapToGlobal(position))
+
+    def _rename_chat(self, item: QListWidgetItem) -> None:
+        session_id = str(item.data(Qt.ItemDataRole.UserRole))
+        title, accepted = QInputDialog.getText(
+            self, "Rename chat", "Title", text=item.text()
+        )
+        if not accepted:
+            return
+        if session_id == self._chat.session.get("id"):
+            apply_title(self._chat.session, title)
+            self._chat.save()
+        else:
+            rename_chat(session_id, title, self._chat.chats_root)
+        self._reload_chats()
+
+    def _delete_chat(self, item: QListWidgetItem) -> None:
+        answer = QMessageBox.question(
+            self, APP_NAME, f"Delete chat “{item.text()}”?"
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        session_id = str(item.data(Qt.ItemDataRole.UserRole))
+        delete_chat(session_id, self._chat.chats_root)
+        if session_id == self._chat.session.get("id") and not self._chat.busy:
+            self._chat.reset_chat()
+            self._log.clear_messages()
+        self._reload_chats()
 
     def _show_interactive(self, title: str, code: str) -> None:
         if not code:
@@ -256,14 +456,19 @@ class AgenticWindow(QMainWindow):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._chat.set_settings(dialog.saved_settings())
+        self._update_status()
 
     def _new_chat(self) -> None:
+        if self._chat.busy:
+            return
         self._chat.save()
         self._chat.reset_chat()
         self._log.clear_messages()
         self._reload_chats()
 
     def _open_listed(self, item: QListWidgetItem) -> None:
+        if self._chat.busy:
+            return
         session_id = item.data(Qt.ItemDataRole.UserRole)
         loaded = load_chat(str(session_id), self._chat.scope.chats_root())
         if loaded is None:
@@ -324,6 +529,8 @@ class AgenticWindow(QMainWindow):
             item = QListWidgetItem(str(chat.get("title") or NEW_CHAT_TITLE))
             item.setData(Qt.ItemDataRole.UserRole, chat["id"])
             self._chats.addItem(item)
+            if chat["id"] == self._chat.session.get("id"):
+                self._chats.setCurrentItem(item)
 
     def _remove_attachment(self, virtual: str) -> None:
         self._pending = [item for item in self._pending if item != virtual]
@@ -358,7 +565,8 @@ class _GuiListener(ChatListener):
         observation: str,
         attached_image: str | None,
     ) -> None:
-        del observation, attached_image
+        del attached_image
+        self._window._tool.emit(name, arguments, observation)
         if name != TOOL_SHOW_INTERACTIVE:
             return
         raw: Any = arguments
@@ -373,6 +581,20 @@ class _GuiListener(ChatListener):
         code = str(raw.get("code") or "")
         self._window._interactive.emit(title, code)
 
+    def on_step(self, step: int, cost_usd: float) -> None:
+        self._window._step.emit(step, cost_usd)
+
+    def on_action(
+        self,
+        cost_usd: float,
+        step_cost_usd: float,
+        tool_names: list[str],
+        text: str,
+        total_tokens: int,
+    ) -> None:
+        del step_cost_usd, text
+        self._window._action.emit(tool_names, total_tokens, cost_usd)
+
     def on_confirm(self, action: str, path: str, goal: str) -> None:
         self._window._confirm_request.emit(action, path, goal)
 
@@ -383,7 +605,7 @@ class _GuiListener(ChatListener):
         self._window._answer.emit(result)
 
     def on_error(self, error: Exception) -> None:
-        self._window._error.emit(str(error))
+        self._window._error.emit(error)
 
 
 def _attachment_records(
