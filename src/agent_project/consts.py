@@ -164,6 +164,7 @@ STOP_REPEATED_TOOLS = "repeated_tools"
 STOP_EMPTY_REPLY = "empty_reply"
 STOP_MAX_TOKENS = "max_tokens"
 STOP_MAX_TIME = "max_time"
+STOP_CANCELLED = "cancelled"
 EXIT_INTERRUPTED = 130
 
 WORKED_TICK_SECONDS = 0.1
@@ -304,4 +305,5 @@ STOP_MESSAGES = {
     STOP_EMPTY_REPLY: "Stopped: the model returned an empty reply.",
     STOP_MAX_TOKENS: f"Stopped: reached the {MAX_RUN_TOKENS}-token run limit.",
     STOP_MAX_TIME: f"Stopped: reached the {MAX_RUN_SECONDS}-second run limit.",
+    STOP_CANCELLED: "Stopped: cancelled by the owner.",
 }

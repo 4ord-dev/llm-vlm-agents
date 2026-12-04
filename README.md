@@ -46,7 +46,9 @@ Meeting 1.
   limited to 1,024 tokens. If a provider returns an empty reply instead of the
   model's answer, the client retries once on another provider.
   `image_part(path)` adds an image to a message.
-- `src/agent_project/agent.py` — the bounded tool loop.
+- `src/agent_project/agent.py` — the bounded tool loop (steps, USD, tokens, time, cancel).
+- `src/agent_project/chat_controller.py` — UI-agnostic chat engine used by the TUI and GUI: session, messages, confirmation, worker thread, cancel.
+- `src/agent_project/connection.py` — "Test connection" for the configured endpoint.
 - `src/agent_project/mounts.py` — virtual path resolution onto host mounts.
 - `src/agent_project/tools.py` — tool schemas and dispatch.
 - `src/agent_project/write_tools.py` — `create_file`, `rename_file`, and `delete_file`.

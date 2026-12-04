@@ -65,6 +65,10 @@ class Store:
         )
 
     @property
+    def hidden_roots(self) -> tuple[Path, ...]:
+        return self._hidden_roots
+
+    @property
     def virtual_roots(self) -> tuple[str, ...]:
         return tuple(item.virtual_root for item in self._mounts)
 

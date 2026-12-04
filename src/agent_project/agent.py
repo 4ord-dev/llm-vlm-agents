@@ -23,6 +23,7 @@ from agent_project.consts import (
     SENSITIVE_TOOLS,
     STATUS_CONFIRMATION_REQUIRED,
     STATUS_UNSUPPORTED,
+    STOP_CANCELLED,
     STOP_COMPLETED,
     STOP_EMPTY_REPLY,
     STOP_MAX_COST,
@@ -267,12 +268,14 @@ def run_agent(
     policy: PolicyState | None = None,
     ask_confirm: Callable[[str, str], bool] | None = None,
     reporter: Any | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> AgentResult:
     """Run the tool loop until an answer or a hard stop.
 
     Limits: steps, USD cost (paid providers), tokens, and wall time. Pass the
-    same messages list on later goals to keep the agent context. Verbose runs
-    print each step to stderr. Image bytes are omitted.
+    same messages list on later goals to keep the agent context. `should_stop`
+    is polled between model steps to cancel the run. Verbose runs print each
+    step to stderr. Image bytes are omitted.
     """
     profile = profile_of(client)
     if not profile.supports_tools:
@@ -310,6 +313,8 @@ def run_agent(
         )
 
     while True:
+        if should_stop is not None and should_stop():
+            return run.stop(STOP_CANCELLED)
         if run.steps >= max_steps:
             return run.stop(STOP_MAX_STEPS)
         if run.cost_usd >= max_cost_usd:

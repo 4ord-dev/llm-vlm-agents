@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -27,15 +26,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from agent_project.agent import run_agent
+from agent_project.agent import AgentResult
 from agent_project.attachments import (
     import_host_file,
     resolve_typed_image,
 )
-from agent_project.confirm import ConfirmationGate
+from agent_project.chat_controller import ChatController, ChatListener
 from agent_project.consts import (
     APP_NAME,
-    DEFAULT_TRACE_NAME,
     GUI_LOOK_AT_ATTACHED,
     GUI_MCP_START,
     GUI_MCP_STOP,
@@ -43,7 +41,6 @@ from agent_project.consts import (
     GUI_SETTINGS_MENU,
     NEW_CHAT_TITLE,
     TOOL_SHOW_INTERACTIVE,
-    TRACES_DIR_NAME,
 )
 from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.chat_view import ChatTranscript
@@ -51,20 +48,15 @@ from agent_project.gui.confirm_dialog import ConfirmDialog
 from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.style import GLASS_QSS
 from agent_project.gui.wizard import WorkspaceWizard
-from agent_project.llm import ModelClient
 from agent_project.mcp_catalog import use_catalog
 from agent_project.mcp_service import desk_service
-from agent_project.mounts import Mount, Store, StorePathError
+from agent_project.mounts import StorePathError
 from agent_project.scope import RuntimeScope, global_scope
 from agent_project.session import (
-    chat_has_content,
-    empty_session,
     list_chats,
     load_chat,
-    note_prompt,
-    save_chat,
 )
-from agent_project.settings import client_from_settings, load_settings
+from agent_project.settings import load_settings
 from agent_project.workspace import load_workspace, window_title
 
 _ATTACH_FILTER = "All files (*.*);;Images (*.png *.jpg *.jpeg *.webp *.gif)"
@@ -73,33 +65,25 @@ _ATTACH_FILTER = "All files (*.*);;Images (*.png *.jpg *.jpeg *.webp *.gif)"
 class AgenticWindow(QMainWindow):
     """Glass chat window. One process, one workspace at a time."""
 
-    _answer = Signal(str)
+    _answer = Signal(object)
     _error = Signal(str)
     _confirm_request = Signal(str, str, str)
     _interactive = Signal(str, str)
 
     def __init__(self) -> None:
         super().__init__()
-        self._scope = global_scope()
-        self._settings = load_settings()
-        self._client: ModelClient | None = None
-        self._store = self._store_with_settings()
-        self._session = empty_session()
-        self._messages: list[dict] = []
-        self._gate = ConfirmationGate()
+        self._chat = ChatController(_GuiListener(self), global_scope(), load_settings())
         self._pending: list[str] = []
-        self._busy = False
         self._active_goal = ""
-        self._confirm_yes = False
-        self._confirm_event = threading.Event()
+        self._active_attachments: list[dict[str, str]] = []
         self._answer.connect(self._show_answer)
         self._error.connect(self._show_error)
         self._confirm_request.connect(self._show_confirm)
         self._interactive.connect(self._show_interactive)
         self._turn_interactive: list[dict[str, str]] = []
-        use_catalog(self._scope.mcp_catalog())
+        use_catalog(self._chat.scope.mcp_catalog())
         self._build()
-        self._apply_scope(self._scope, reset_chat=False)
+        self._apply_scope(self._chat.scope, reset_chat=False)
 
     def _build(self) -> None:
         self.setWindowTitle(APP_NAME)
@@ -192,7 +176,7 @@ class AgenticWindow(QMainWindow):
         if not path:
             return
         try:
-            virtual = import_host_file(self._scope, Path(path))
+            virtual = import_host_file(self._chat.scope, Path(path))
         except StorePathError as error:
             QMessageBox.warning(self, APP_NAME, str(error))
             return
@@ -203,7 +187,7 @@ class AgenticWindow(QMainWindow):
     def _send(self) -> None:
         typed = self._prompt.text().strip()
         pending = list(self._pending)
-        if self._busy or (not typed and not pending):
+        if self._chat.busy or (not typed and not pending):
             return
         if not typed:
             typed = GUI_LOOK_AT_ATTACHED
@@ -212,7 +196,7 @@ class AgenticWindow(QMainWindow):
             if not token.startswith("/"):
                 continue
             try:
-                virtual = resolve_typed_image(self._store, token)
+                virtual = resolve_typed_image(self._chat.store, token)
             except StorePathError:
                 continue
             if virtual not in attached:
@@ -222,65 +206,28 @@ class AgenticWindow(QMainWindow):
         self._refresh_chips()
         self._prompt.clear()
         self._log.add_user(typed, previews)
-        self._busy = True
         self._active_goal = typed
+        self._active_attachments = _attachment_records(pending, self._host_for)
         self._turn_interactive = []
-        note_prompt(self._session)
-        thread = threading.Thread(
-            target=self._run, args=(typed, attached, pending), daemon=True
+        self._chat.start(typed, attached)
+
+    def _show_answer(self, result: AgentResult) -> None:
+        turns = list(self._chat.session.get("turns") or [])
+        turns.append(
+            {
+                "goal": self._active_goal,
+                "answer": result.answer,
+                "attachments": self._active_attachments,
+                "interactive": list(self._turn_interactive),
+            }
         )
-        thread.start()
-
-    def _run(
-        self, goal: str, attached: list[str], pending: list[str]
-    ) -> None:
-        try:
-            client = self._model()
-            result = run_agent(
-                goal,
-                client,
-                self._store,
-                attached_images=attached,
-                messages=self._messages,
-                gate=self._gate,
-                ask_confirm=self._ask_confirm,
-                reporter=_GuiReporter(self),
-                trace_path=self._scope.config_root
-                / TRACES_DIR_NAME
-                / DEFAULT_TRACE_NAME,
-            )
-            self._session["messages"] = self._messages
-            turns = list(self._session.get("turns") or [])
-            turns.append(
-                {
-                    "goal": goal,
-                    "answer": result.answer,
-                    "attachments": _attachment_records(pending, self._host_for),
-                    "interactive": list(self._turn_interactive),
-                }
-            )
-            self._session["turns"] = turns
-            if chat_has_content(self._session):
-                save_chat(self._session, self._scope.chats_root())
-            self._answer.emit(result.answer)
-        except Exception as error:
-            self._error.emit(str(error))
-
-    def _show_answer(self, text: str) -> None:
-        self._log.add_agent(text)
-        self._busy = False
+        self._chat.session["turns"] = turns
+        self._chat.save()
+        self._log.add_agent(result.answer)
         self._reload_chats()
 
     def _show_error(self, text: str) -> None:
         QMessageBox.warning(self, APP_NAME, text)
-        self._busy = False
-
-    def _ask_confirm(self, action: str, path: str) -> bool:
-        self._confirm_event.clear()
-        self._confirm_yes = False
-        self._confirm_request.emit(action, path, self._active_goal)
-        self._confirm_event.wait()
-        return self._confirm_yes
 
     def _show_interactive(self, title: str, code: str) -> None:
         if not code:
@@ -290,8 +237,7 @@ class AgenticWindow(QMainWindow):
 
     def _show_confirm(self, action: str, path: str, goal: str) -> None:
         dialog = ConfirmDialog(action, path, goal, self)
-        self._confirm_yes = dialog.exec() == QDialog.DialogCode.Accepted
-        self._confirm_event.set()
+        self._chat.answer_confirm(dialog.exec() == QDialog.DialogCode.Accepted)
 
     def _refresh_mcp_action(self) -> None:
         running = desk_service().running()
@@ -306,36 +252,24 @@ class AgenticWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, message)
 
     def _open_settings(self) -> None:
-        dialog = SettingsDialog(self._settings, self)
+        dialog = SettingsDialog(self._chat.settings, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        self._settings = dialog.saved_settings()
-        self._client = None
-        self._store = self._store_with_settings()
-
-    def _model(self) -> ModelClient:
-        if self._client is None:
-            self._client = client_from_settings(self._settings)
-        return self._client
+        self._chat.set_settings(dialog.saved_settings())
 
     def _new_chat(self) -> None:
-        if chat_has_content(self._session):
-            save_chat(self._session, self._scope.chats_root())
-        self._session = empty_session()
-        self._messages = []
-        self._gate = ConfirmationGate()
+        self._chat.save()
+        self._chat.reset_chat()
         self._log.clear_messages()
         self._reload_chats()
 
     def _open_listed(self, item: QListWidgetItem) -> None:
         session_id = item.data(Qt.ItemDataRole.UserRole)
-        loaded = load_chat(str(session_id), self._scope.chats_root())
+        loaded = load_chat(str(session_id), self._chat.scope.chats_root())
         if loaded is None:
             return
-        if chat_has_content(self._session):
-            save_chat(self._session, self._scope.chats_root())
-        self._session = loaded
-        self._messages = list(loaded.get("messages") or [])
+        self._chat.save()
+        self._chat.open_chat(loaded)
         self._log.replay(
             list(loaded.get("turns") or []),
             list(loaded.get("messages") or []),
@@ -371,26 +305,22 @@ class AgenticWindow(QMainWindow):
         self._apply_scope(scope)
 
     def _apply_scope(self, scope: RuntimeScope, reset_chat: bool = True) -> None:
-        if reset_chat and chat_has_content(self._session):
-            save_chat(self._session, self._scope.chats_root())
-        self._scope = scope
-        self._store = self._store_with_settings()
-        self._client = None
+        if reset_chat:
+            self._chat.save()
+        self._chat.set_scope(scope)
         use_catalog(scope.mcp_catalog())
         self.setWindowTitle(window_title(scope))
         self._leave_action.setVisible(scope.is_workspace)
         self._pending = []
         self._refresh_chips()
         if reset_chat:
-            self._session = empty_session()
-            self._messages = []
-            self._gate = ConfirmationGate()
+            self._chat.reset_chat()
             self._log.clear_messages()
         self._reload_chats()
 
     def _reload_chats(self) -> None:
         self._chats.clear()
-        for chat in list_chats(self._scope.chats_root()):
+        for chat in list_chats(self._chat.scope.chats_root()):
             item = QListWidgetItem(str(chat.get("title") or NEW_CHAT_TITLE))
             item.setData(Qt.ItemDataRole.UserRole, chat["id"])
             self._chats.addItem(item)
@@ -405,22 +335,9 @@ class AgenticWindow(QMainWindow):
             items.append((virtual, self._host_for(virtual)))
         self._chips.set_items(items)
 
-    def _store_with_settings(self) -> Store:
-        base = self._scope.store()
-        extra: list[Mount] = []
-        known = set(base.virtual_roots)
-        for item in self._settings.mounts:
-            if item.virtual in known:
-                continue
-            extra.append(Mount(item.virtual, Path(item.host)))
-        if not extra:
-            return base
-        mounts = list(base._mounts) + extra
-        return Store(mounts, hidden_roots=base._hidden_roots)
-
     def _host_for(self, virtual: str) -> Path | None:
         try:
-            _path, host = self._store.resolve(virtual)
+            _path, host = self._chat.store.resolve(virtual)
         except StorePathError:
             return None
         if not host.is_file():
@@ -428,19 +345,13 @@ class AgenticWindow(QMainWindow):
         return host
 
 
-class _GuiReporter:
+class _GuiListener(ChatListener):
+    """Forward chat events from the worker thread to the window's signals."""
+
     def __init__(self, window: AgenticWindow) -> None:
         self._window = window
 
-    def report_context(self, step: int, cost_usd: float, messages: list) -> None:
-        del step, cost_usd, messages
-
-    def report_action(
-        self, cost_usd: float, step_cost_usd: float, result: dict
-    ) -> None:
-        del cost_usd, step_cost_usd, result
-
-    def report_tool(
+    def on_tool(
         self,
         name: str,
         arguments: Any,
@@ -462,8 +373,17 @@ class _GuiReporter:
         code = str(raw.get("code") or "")
         self._window._interactive.emit(title, code)
 
-    def report_stop(self, reason: str, steps: int, cost_usd: float) -> None:
-        del reason, steps, cost_usd
+    def on_confirm(self, action: str, path: str, goal: str) -> None:
+        self._window._confirm_request.emit(action, path, goal)
+
+    def on_answer(self, result: AgentResult) -> None:
+        self._window._answer.emit(result)
+
+    def on_cancelled(self, result: AgentResult) -> None:
+        self._window._answer.emit(result)
+
+    def on_error(self, error: Exception) -> None:
+        self._window._error.emit(str(error))
 
 
 def _attachment_records(

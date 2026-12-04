@@ -177,12 +177,12 @@ def test_new_chat_while_already_new_chat_is_noop(tmp_path: Path) -> None:
     async def scenario() -> None:
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
-            session_id = app._session["id"]
+            session_id = app._chat.session["id"]
             app.action_new_chat()
             await pilot.pause()
             await pilot.click("#new-chat")
             await pilot.pause()
-            assert app._session["id"] == session_id
+            assert app._chat.session["id"] == session_id
             assert len(list(app.query("#empty"))) == 1
             assert list(app.query(RunTurn)) == []
 

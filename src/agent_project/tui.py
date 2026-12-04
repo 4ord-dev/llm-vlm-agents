@@ -1,7 +1,6 @@
 """Terminal UI for the desk assistant. Type a prompt when you are ready."""
 
 import json
-import threading
 import time
 from collections.abc import Iterable
 from dataclasses import replace
@@ -29,14 +28,13 @@ from textual.widgets import (
 )
 from textual.widgets.option_list import Option
 
-from agent_project.agent import run_agent
+from agent_project.agent import AgentResult
 from agent_project.attachments import import_host_image, resolve_typed_image
-from agent_project.confirm import ConfirmationGate
+from agent_project.chat_controller import ChatController, ChatListener
 from agent_project.consts import (
     APP_NAME,
     CHAT_TITLE_CHARS,
     DAYS_PER_WEEK,
-    DEFAULT_TRACE_NAME,
     GUI_LOOK_AT_ATTACHED,
     HOURS_PER_DAY,
     MAX_INTERACTIVE_PER_TURN,
@@ -46,7 +44,6 @@ from agent_project.consts import (
     SIDEBAR_AGE_TICK_SECONDS,
     TENTHS_PER_SECOND,
     TOOL_SHOW_INTERACTIVE,
-    TRACES_DIR_NAME,
     TUI_ATTACH_WIDTH,
     TUI_FOLD_RESULT_LINES,
     TUI_INPUT_HEIGHT,
@@ -59,7 +56,6 @@ from agent_project.consts import (
     WORKED_TICK_SECONDS,
 )
 from agent_project.interactive import InteractiveView
-from agent_project.llm import ModelClient
 from agent_project.markdown_tui import render_reply
 from agent_project.mcp_catalog import catalog_override, use_catalog
 from agent_project.mcp_service import desk_service
@@ -70,7 +66,6 @@ from agent_project.session import (
     apply_title,
     chat_has_content,
     delete_chat,
-    empty_session,
     list_chats,
     load_chat,
     migrate_legacy_session,
@@ -79,7 +74,6 @@ from agent_project.session import (
 )
 from agent_project.settings import (
     AppSettings,
-    client_from_settings,
     load_settings,
 )
 from agent_project.settings_tui import SettingsScreen
@@ -281,28 +275,23 @@ class ChatScroll(VerticalScroll, can_focus=True):
         app._follow_chat = self.is_vertical_scroll_end
 
 
-class TuiReporter:
-    """Push agent events onto the TUI from the worker thread."""
+class TuiListener(ChatListener):
+    """Push chat events onto the TUI from the worker thread."""
 
     def __init__(self, app: "DeskApp") -> None:
         self._app = app
 
-    def report_context(
-        self, step: int, cost_usd: float, messages: list[dict[str, Any]]
-    ) -> None:
-        del messages
+    def on_step(self, step: int, cost_usd: float) -> None:
         self._app.call_from_thread(self._app.show_step, step, cost_usd)
 
-    def report_action(
-        self, cost_usd: float, step_cost_usd: float, result: dict[str, Any]
+    def on_action(
+        self, cost_usd: float, step_cost_usd: float, tool_names: list[str], text: str
     ) -> None:
-        names = [call.get("name") or "tool" for call in result.get("tool_calls") or []]
-        text = result.get("text") or ""
         self._app.call_from_thread(
-            self._app.show_action, cost_usd, step_cost_usd, names, text
+            self._app.show_action, cost_usd, step_cost_usd, tool_names, text
         )
 
-    def report_tool(
+    def on_tool(
         self,
         name: str,
         arguments: Any,
@@ -317,8 +306,17 @@ class TuiReporter:
                 self._app.show_interactive, observation, arguments
             )
 
-    def report_stop(self, reason: str, steps: int, cost_usd: float) -> None:
-        self._app.call_from_thread(self._app.show_stop, reason, steps, cost_usd)
+    def on_confirm(self, action: str, path: str, goal: str) -> None:
+        self._app.call_from_thread(self._app._prompt_confirm, action, path)
+
+    def on_answer(self, result: AgentResult) -> None:
+        self._app.call_from_thread(self._app.finish_turn, result)
+
+    def on_cancelled(self, result: AgentResult) -> None:
+        self._app.call_from_thread(self._app.finish_turn, result)
+
+    def on_error(self, error: Exception) -> None:
+        self._app.call_from_thread(self._app.fail_turn, error)
 
 
 class RunTurn(Vertical):
@@ -870,22 +868,14 @@ class DeskApp(App[None]):
         chats_root: Path | None = None,
     ) -> None:
         super().__init__()
-        self._scope = self._scope_for_chats(chats_root)
-        self._trace_path = trace_path or (
-            self._scope.config_root / TRACES_DIR_NAME / DEFAULT_TRACE_NAME
+        self._chat = ChatController(
+            TuiListener(self),
+            self._scope_for_chats(chats_root),
+            load_settings(),
+            trace_path=trace_path,
         )
-        self._chats_root = chats_root or self._scope.chats_root()
-        self._session = empty_session()
-        self._busy = False
         self._prompt_kind = None
-        self._confirm_event = threading.Event()
-        self._confirm_yes = False
         self._follow_chat = True
-        self._messages: list[dict[str, Any]] = []
-        self._gate = ConfirmationGate()
-        self._settings: AppSettings = load_settings()
-        self._client: ModelClient | None = None
-        self._store = self._scope.store()
         self._turn: RunTurn | None = None
         self._turns: list[RunTurn] = []
         self._catalog_previous = None
@@ -913,13 +903,13 @@ class DeskApp(App[None]):
 
     def on_mount(self) -> None:
         self._catalog_previous = catalog_override()
-        use_catalog(self._scope.mcp_catalog())
+        use_catalog(self._chat.scope.mcp_catalog())
         self.register_theme(_DESK_THEME)
         self.theme = "desk-mono"
-        self.title = window_title(self._scope)
+        self.title = window_title(self._chat.scope)
         self.sub_title = NEW_CHAT_TITLE
         self._refresh_chrome()
-        migrate_legacy_session(self._chats_root)
+        migrate_legacy_session(self._chat.chats_root)
         self.set_interval(SIDEBAR_AGE_TICK_SECONDS, self._refresh_sidebar)
         self._refresh_sidebar()
         self._refresh_attachments()
@@ -964,7 +954,7 @@ class DeskApp(App[None]):
             "Open a .agentic-workspace file",
             self.action_open_workspace,
         )
-        if self._scope.is_workspace:
+        if self._chat.scope.is_workspace:
             yield SystemCommand(
                 "Leave workspace",
                 "Return to the global Agentic scope",
@@ -997,17 +987,14 @@ class DeskApp(App[None]):
             self._finish_delete_chat(text)
             return
         pending = list(self._pending_images)
-        if self._busy or (not text and not pending):
+        if self._chat.busy or (not text and not pending):
             return
         if not text:
             text = GUI_LOOK_AT_ATTACHED
         images = self._images_for_goal(text)
-        self._busy = True
         self._follow_chat = True
         self._start_turn(text, images)
-        self.run_worker(
-            lambda: self._run_goal(text, images), thread=True, exclusive=True
-        )
+        self._chat.start(text, images)
 
     def action_quit(self) -> None:
         if self._prompt_kind == _PROMPT_CONFIRM:
@@ -1017,27 +1004,27 @@ class DeskApp(App[None]):
         self.exit()
 
     def action_settings(self) -> None:
-        if self._busy or self._prompt_kind:
+        if self._chat.busy or self._prompt_kind:
             return
-        self.push_screen(SettingsScreen(self._settings), self._apply_settings)
+        self.push_screen(SettingsScreen(self._chat.settings), self._apply_settings)
 
     def action_new_chat(self) -> None:
-        if self._busy or self._prompt_kind:
+        if self._chat.busy or self._prompt_kind:
             return
         if self._is_blank_chat():
             return
         self._persist_if_needed()
-        self._session = empty_session()
+        self._chat.reset_chat()
         self._reset_transcript()
         self._refresh_sidebar()
 
     def action_open_chat(self, session_id: str) -> None:
-        if self._busy or self._prompt_kind:
+        if self._chat.busy or self._prompt_kind:
             return
-        if session_id == self._session.get("id") and self._turns:
+        if session_id == self._chat.session.get("id") and self._turns:
             return
         self._persist_if_needed()
-        loaded = load_chat(session_id, self._chats_root)
+        loaded = load_chat(session_id, self._chat.chats_root)
         if loaded is None:
             return
         self._show_loaded_chat(loaded)
@@ -1051,16 +1038,16 @@ class DeskApp(App[None]):
         self._sync_follow()
 
     def action_rename_chat(self) -> None:
-        if self._busy or self._prompt_kind:
+        if self._chat.busy or self._prompt_kind:
             return
         self._prompt_kind = _PROMPT_RENAME
         field = self.query_one("#goal", GoalInput)
         field.placeholder = _RENAME_PLACEHOLDER
-        field.value = str(self._session.get("title") or NEW_CHAT_TITLE)
+        field.value = str(self._chat.session.get("title") or NEW_CHAT_TITLE)
         field.focus()
 
     def action_delete_chat(self) -> None:
-        if self._busy or self._prompt_kind:
+        if self._chat.busy or self._prompt_kind:
             return
         if self._is_blank_chat():
             return
@@ -1195,52 +1182,26 @@ class DeskApp(App[None]):
 
     def _start_turn(self, goal: str, attachments: list[str] | None = None) -> None:
         self._set_empty_visible(False)
-        note_prompt(self._session)
+        note_prompt(self._chat.session)
         turn = RunTurn(goal, attachments=attachments)
         self._turn = turn
         self._turns.append(turn)
         self.query_one("#transcript", ChatScroll).mount(turn)
         self._scroll_chat()
 
-    def _run_goal(self, goal: str, images: list[str] | None = None) -> None:
-        try:
-            client = self._model()
-        except ValueError as error:
-            self.call_from_thread(self.show_answer, str(error), [])
-            self.call_from_thread(self._mark_idle)
-            return
-        result = run_agent(
-            goal,
-            client,
-            self._store,
-            trace_path=self._trace_path,
-            attached_images=images or [],
-            messages=self._messages,
-            gate=self._gate,
-            ask_confirm=self._ask_confirm,
-            reporter=TuiReporter(self),
-        )
-        self.call_from_thread(self.show_answer, result.answer, result.cited_paths)
-        self.call_from_thread(self._mark_idle)
+    def finish_turn(self, result: AgentResult) -> None:
+        """Show the stop line and the answer, then accept input again."""
+        self.show_stop(result.stop_reason, result.steps, result.cost_usd)
+        self.show_answer(result.answer, result.cited_paths)
+        self._mark_idle()
 
-    def _model(self) -> ModelClient:
-        if self._client is None:
-            self._client = client_from_settings(self._settings)
-        return self._client
+    def fail_turn(self, error: Exception) -> None:
+        self.show_answer(str(error), [])
+        self._mark_idle()
 
     def _apply_settings(self, saved: AppSettings | None) -> None:
-        if saved is None:
-            return
-        self._settings = saved
-        self._store = self._scope.store()
-        self._client = None
-
-    def _ask_confirm(self, action: str, path: str) -> bool:
-        self._confirm_event.clear()
-        self._confirm_yes = False
-        self.call_from_thread(self._prompt_confirm, action, path)
-        self._confirm_event.wait()
-        return self._confirm_yes
+        if saved is not None:
+            self._chat.set_settings(saved)
 
     def _prompt_confirm(self, action: str, path: str) -> None:
         self._prompt_kind = _PROMPT_CONFIRM
@@ -1255,23 +1216,21 @@ class DeskApp(App[None]):
 
     def _finish_confirm(self, text: str) -> None:
         reply = text.casefold()
-        self._confirm_yes = reply in _YES
-        if reply not in _YES and reply not in _NO:
-            self._confirm_yes = False
+        allowed = reply in _YES
         self._clear_prompt()
         if self._turn is not None:
             self._turn.clear_confirm()
-            decision = "allowed" if self._confirm_yes else "denied"
+            decision = "allowed" if allowed else "denied"
             self._turn.add_event(_KIND_OWNER, f"{decision} this delete")
-        self._confirm_event.set()
+        self._chat.answer_confirm(allowed)
 
     def _finish_rename(self, text: str) -> None:
         self._clear_prompt()
-        if not apply_title(self._session, text):
+        if not apply_title(self._chat.session, text):
             return
-        self.sub_title = str(self._session["title"])
-        if chat_has_content(self._session):
-            save_chat(self._session, self._chats_root)
+        self.sub_title = str(self._chat.session["title"])
+        if chat_has_content(self._chat.session):
+            save_chat(self._chat.session, self._chat.chats_root)
         self._refresh_sidebar()
 
     def _finish_delete_chat(self, text: str) -> None:
@@ -1279,10 +1238,10 @@ class DeskApp(App[None]):
         self._clear_prompt()
         if reply not in _YES:
             return
-        session_id = str(self._session.get("id") or "")
+        session_id = str(self._chat.session.get("id") or "")
         if session_id:
-            delete_chat(session_id, self._chats_root)
-        self._session = empty_session()
+            delete_chat(session_id, self._chat.chats_root)
+        self._chat.reset_chat()
         self._reset_transcript()
 
     def _clear_prompt(self) -> None:
@@ -1293,21 +1252,18 @@ class DeskApp(App[None]):
         field.focus()
 
     def _mark_idle(self) -> None:
-        self._busy = False
         self.query_one("#goal", GoalInput).focus()
         self._scroll_chat()
 
     def _persist_if_needed(self) -> None:
-        self._session["messages"] = self._messages
-        self._session["turns"] = [turn.snapshot() for turn in self._turns]
-        if not chat_has_content(self._session):
+        self._chat.session["turns"] = [turn.snapshot() for turn in self._turns]
+        if not self._chat.save():
             return
-        save_chat(self._session, self._chats_root)
-        self.sub_title = str(self._session.get("title") or NEW_CHAT_TITLE)
+        self.sub_title = str(self._chat.session.get("title") or NEW_CHAT_TITLE)
         self._refresh_sidebar()
 
     def _is_blank_chat(self) -> bool:
-        return not chat_has_content(self._session) and not self._turns
+        return not chat_has_content(self._chat.session) and not self._turns
 
     def _set_empty_visible(self, visible: bool) -> None:
         self.query_one("#empty", Static).display = visible
@@ -1318,11 +1274,9 @@ class DeskApp(App[None]):
             turn.remove()
 
     def _reset_transcript(self) -> None:
-        self._messages = []
         self._turns = []
         self._turn = None
         self._follow_chat = True
-        self._gate = ConfirmationGate()
         self.sub_title = NEW_CHAT_TITLE
         self._clear_run_turns()
         self._set_empty_visible(True)
@@ -1330,12 +1284,10 @@ class DeskApp(App[None]):
         self._refresh_sidebar()
 
     def _show_loaded_chat(self, loaded: dict[str, Any]) -> None:
-        self._session = loaded
-        self._messages = list(loaded.get("messages") or [])
+        self._chat.open_chat(loaded)
         self._turns = []
         self._turn = None
         self._follow_chat = True
-        self._gate = ConfirmationGate()
         self.sub_title = str(loaded.get("title") or NEW_CHAT_TITLE)
         self._clear_run_turns()
         box = self.query_one("#transcript", ChatScroll)
@@ -1361,10 +1313,10 @@ class DeskApp(App[None]):
         if not self.is_mounted:
             return
         listing = self.query_one("#chat-list", OptionList)
-        current = str(self._session.get("id") or "")
+        current = str(self._chat.session.get("id") or "")
         listing.clear_options()
         highlight = None
-        for index, chat in enumerate(list_chats(self._chats_root)):
+        for index, chat in enumerate(list_chats(self._chat.chats_root)):
             listing.add_option(
                 Option(
                     chat_list_prompt(
@@ -1380,14 +1332,14 @@ class DeskApp(App[None]):
         listing.highlighted = highlight
 
     def action_attach_image(self) -> None:
-        if self._busy or self._prompt_kind:
+        if self._chat.busy or self._prompt_kind:
             return
         picked = pick_image_file("Attach image")
         self.refresh()
         if picked is None:
             return
         try:
-            virtual = import_host_image(self._scope, picked)
+            virtual = import_host_image(self._chat.scope, picked)
         except StorePathError as error:
             self.query_one("#attach-row", Static).update(str(error))
             return
@@ -1402,7 +1354,7 @@ class DeskApp(App[None]):
             ("new-ws", "New workspace"),
             ("open-ws", "Open workspace…"),
         ]
-        if self._scope.is_workspace:
+        if self._chat.scope.is_workspace:
             options.extend([("sep-2", "────────"), ("leave-ws", "Leave workspace")])
         self.push_screen(PopupMenu("Agentic", options), self._agentic_picked)
 
@@ -1416,7 +1368,7 @@ class DeskApp(App[None]):
         self.push_screen(PopupMenu("Edit", options), self._edit_picked)
 
     def action_new_workspace(self) -> None:
-        if self._busy or self._prompt_kind:
+        if self._chat.busy or self._prompt_kind:
             return
         self._ws_draft = WorkspaceDraft()
         self.push_screen(
@@ -1424,7 +1376,7 @@ class DeskApp(App[None]):
         )
 
     def action_open_workspace(self) -> None:
-        if self._busy or self._prompt_kind:
+        if self._chat.busy or self._prompt_kind:
             return
         picked = pick_workspace_file("Open workspace")
         self.refresh()
@@ -1433,7 +1385,7 @@ class DeskApp(App[None]):
         self._open_workspace_file(picked)
 
     def action_leave_workspace(self) -> None:
-        if self._busy or self._prompt_kind:
+        if self._chat.busy or self._prompt_kind:
             return
         self._apply_scope(global_scope())
 
@@ -1498,16 +1450,13 @@ class DeskApp(App[None]):
 
     def _apply_scope(self, scope: RuntimeScope) -> None:
         self._persist_if_needed()
-        self._scope = scope
-        self._chats_root = scope.chats_root()
-        self._store = scope.store()
-        self._trace_path = scope.config_root / TRACES_DIR_NAME / DEFAULT_TRACE_NAME
+        self._chat.set_scope(scope)
         use_catalog(scope.mcp_catalog())
         self.title = window_title(scope)
         self._refresh_chrome()
         self._pending_images = []
         self._refresh_attachments()
-        self._session = empty_session()
+        self._chat.reset_chat()
         self._reset_transcript()
 
     def _images_for_goal(self, goal: str) -> list[str]:
@@ -1516,7 +1465,7 @@ class DeskApp(App[None]):
             if not token.startswith("/"):
                 continue
             try:
-                virtual = resolve_typed_image(self._store, token)
+                virtual = resolve_typed_image(self._chat.store, token)
             except StorePathError:
                 continue
             if virtual not in images:
@@ -1535,7 +1484,7 @@ class DeskApp(App[None]):
         row.update("Attached: " + ", ".join(self._pending_images))
 
     def _refresh_chrome(self) -> None:
-        self.query_one("#app-title", Static).update(window_title(self._scope))
+        self.query_one("#app-title", Static).update(window_title(self._chat.scope))
 
     def _scope_for_chats(self, chats_root: Path | None) -> RuntimeScope:
         if chats_root is None:
