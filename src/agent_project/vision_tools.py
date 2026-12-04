@@ -5,6 +5,7 @@ import json
 from agent_project.consts import IMAGE_SUFFIXES
 from agent_project.models import ImageFactsArgs
 from agent_project.mounts import Store, StorePathError
+from agent_project.policy import facts_injection_block
 from agent_project.results import ToolObservation
 
 
@@ -29,6 +30,12 @@ def record_image_facts(store: Store, args: ImageFactsArgs) -> ToolObservation:
     if not host.is_file() or host.suffix.lower() not in IMAGE_SUFFIXES:
         raise StorePathError(f"{virtual} is not an image.")
 
+    injected = facts_injection_block(
+        virtual,
+        [item.label for item in args.facts] + [item.value for item in args.facts],
+    )
+    if injected is not None:
+        return injected
     facts = [{"label": item.label, "value": item.value} for item in args.facts]
     fields = tuple(item.label for item in args.facts)
     payload = {"path": virtual, "facts": facts}

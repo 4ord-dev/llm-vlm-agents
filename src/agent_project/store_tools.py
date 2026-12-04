@@ -22,16 +22,24 @@ def list_store(store: Store, path: str) -> ToolObservation:
     if host.is_file():
         return ToolObservation(text=f"file {virtual}", virtual_path=virtual)
 
-    names = sorted(child.name for child in host.iterdir())[:MAX_LIST_ENTRIES]
-    if not names:
-        return ToolObservation(text=f"{virtual} is empty.", virtual_path=virtual)
-
+    names = sorted(child.name for child in host.iterdir())
     lines = []
     for name in names:
+        if len(lines) >= MAX_LIST_ENTRIES:
+            break
         child = host / name
-        child_virtual = store.to_virtual(child)
+        mount = store.mount_for(virtual)
+        if store.is_hidden(child, mount):
+            continue
+        try:
+            child_virtual = store.to_virtual(child)
+            store.resolve(child_virtual)
+        except StorePathError:
+            continue
         kind = "dir" if child.is_dir() else "file"
         lines.append(f"{kind} {child_virtual}")
+    if not lines:
+        return ToolObservation(text=f"{virtual} is empty.", virtual_path=virtual)
     return ToolObservation(text="\n".join(lines), virtual_path=virtual)
 
 
@@ -50,7 +58,12 @@ def search_store(store: Store, query: str) -> ToolObservation:
                 continue
             if not child.resolve().is_relative_to(mount.host_root):
                 continue
-            virtual = store.to_virtual(child)
+            if store.is_hidden(child, mount):
+                continue
+            try:
+                virtual = store.to_virtual(child)
+            except StorePathError:
+                continue
             if needle in virtual.casefold():
                 hits.append(virtual)
                 continue

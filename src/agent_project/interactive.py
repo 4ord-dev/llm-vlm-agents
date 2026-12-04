@@ -16,7 +16,7 @@ from agent_project.consts import (
     INTERACTIVE_BUTTON_MIN_WIDTH,
     INTERACTIVE_ID_CHARS,
     INTERACTIVE_READOUT_ATTR,
-    INTERACTIVE_STAGE_MAX_HEIGHT,
+    INTERACTIVE_REFRESH_LABEL,
     MAX_CALC_EXPR_CHARS,
     MAX_CALC_POW,
     MAX_INTERACTIVE_CODE_CHARS,
@@ -25,6 +25,7 @@ from agent_project.consts import (
     RELOAD_HINT,
     SHOW_CODE_LABEL,
 )
+from agent_project.interactive_input import detect_input_methods
 
 _ALLOWED_ROOTS = frozenset({"textual", "random", "math"})
 _BANNED_CALLS = frozenset(
@@ -94,9 +95,12 @@ def compile_interactive(
     if _assigns_widget_display(tree):
         tree = _RenameDisplay().visit(tree)
     ast.fix_missing_locations(tree)
+    profile = detect_input_methods()
     namespace: dict[str, Any] = {
         "__name__": "interactive",
         "__builtins__": _builtins(),
+        "INPUT_METHODS": tuple(profile["methods"]),
+        "PREFERRED_POINTER": profile["preferred_pointer"],
         **_widget_names(),
     }
     try:
@@ -119,11 +123,12 @@ class InteractiveView(Vertical):
 
     DEFAULT_CSS = f"""
     InteractiveView {{
+        width: 1fr;
         height: auto;
-        margin: 1 0 0 0;
+        margin: 1 1 0 1;
         background: #0a0a0a;
-        border: solid #3a3a3a;
-        padding: 0 1;
+        border: solid #c8c8c8;
+        padding: 0 1 1 1;
     }}
     .interactive-title {{
         height: auto;
@@ -132,7 +137,7 @@ class InteractiveView(Vertical):
     }}
     .interactive-stage {{
         height: auto;
-        max-height: {INTERACTIVE_STAGE_MAX_HEIGHT};
+        width: 1fr;
         margin: 0 0 1 0;
         overflow-y: auto;
     }}
@@ -185,6 +190,30 @@ class InteractiveView(Vertical):
         background: #000000;
         margin: 0 0 1 0;
     }}
+    .interactive-menu {{
+        display: none;
+        height: auto;
+        width: auto;
+        background: #1a1a1a;
+        border: solid #c8c8c8;
+        padding: 0 0 1 0;
+        margin: 0 0 1 0;
+    }}
+    Button.refresh-widget {{
+        width: auto;
+        height: auto;
+        min-width: 12;
+        background: #2a2a2a;
+        color: #f5f5f5;
+        border: none;
+        padding: 0 1;
+        text-style: none;
+        content-align: left middle;
+    }}
+    Button.refresh-widget:hover {{
+        color: #ffffff;
+        background: #3a3a3a;
+    }}
     """
 
     def __init__(self, title: str, code: str) -> None:
@@ -192,10 +221,17 @@ class InteractiveView(Vertical):
         self._title = title.strip() or "Interactive"
         self._code = code
         self._code_shown = False
+        self.can_focus = True
 
     def compose(self) -> ComposeResult:
         yield Static(self._title, markup=False, classes="interactive-title")
         yield Static(RELOAD_HINT, markup=False, classes="interactive-hint")
+        with Vertical(classes="interactive-menu"):
+            yield Button(
+                INTERACTIVE_REFRESH_LABEL,
+                classes="refresh-widget",
+                compact=True,
+            )
         with Vertical(classes="interactive-stage"):
             yield from self._widget_pieces()
         yield Button(SHOW_CODE_LABEL, classes="show-code", compact=True)
@@ -203,14 +239,23 @@ class InteractiveView(Vertical):
 
     def on_mount(self) -> None:
         self.query_one(".interactive-code", Static).display = False
+        self._set_menu(False)
 
     def on_click(self, event: events.Click) -> None:
-        if event.button != MOUSE_RIGHT_BUTTON:
+        if event.button == MOUSE_RIGHT_BUTTON:
+            event.stop()
+            self._set_menu(True)
+            self.focus()
             return
-        event.stop()
-        self._reload()
+        if self._menu_open() and not _click_in_menu(self, event):
+            self._set_menu(False)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.has_class("refresh-widget"):
+            event.stop()
+            self._set_menu(False)
+            self._reload()
+            return
         if not event.button.has_class("show-code"):
             return
         event.stop()
@@ -218,6 +263,18 @@ class InteractiveView(Vertical):
         code = self.query_one(".interactive-code", Static)
         code.display = self._code_shown
         event.button.label = HIDE_CODE_LABEL if self._code_shown else SHOW_CODE_LABEL
+
+    def _menu_open(self) -> bool:
+        try:
+            return bool(self.query_one(".interactive-menu").display)
+        except Exception:
+            return False
+
+    def _set_menu(self, opened: bool) -> None:
+        try:
+            self.query_one(".interactive-menu").display = opened
+        except Exception:
+            return
 
     def _reload(self) -> None:
         stage = self.query_one(".interactive-stage", Vertical)
@@ -233,6 +290,17 @@ class InteractiveView(Vertical):
         view.can_focus = True
         view.compose = _guard(view.compose)
         return (view,)
+
+
+def _click_in_menu(view: InteractiveView, event: events.Click) -> bool:
+    try:
+        menu = view.query_one(".interactive-menu")
+    except Exception:
+        return False
+    widget, _style = view.screen.get_widget_at(event.screen_x, event.screen_y)
+    if widget is None:
+        return False
+    return menu in widget.ancestors_with_self
 
 
 def _assigns_widget_display(tree: ast.AST) -> bool:

@@ -7,7 +7,6 @@ from textual.app import App, ComposeResult
 from textual.widgets import Static
 
 from agent_project.consts import (
-    INTERACTIVE_STAGE_MAX_HEIGHT,
     MOUSE_RIGHT_BUTTON,
     SHOW_CODE_LABEL,
     STATUS_INVALID,
@@ -184,6 +183,9 @@ def test_widget_display_name_and_right_click_reload() -> None:
             assert "1" in str(app.query_one("#display", Static).render())
             await pilot.click(".interactive-title", button=MOUSE_RIGHT_BUTTON)
             await pilot.pause()
+            assert "1" in str(app.query_one("#display", Static).render())
+            await pilot.click(".refresh-widget")
+            await pilot.pause()
             assert "0" in str(app.query_one("#display", Static).render())
 
     asyncio.run(scenario())
@@ -347,7 +349,7 @@ def test_calculator_row_stays_horizontal_and_show_code_has_text() -> None:
             assert plus.region.x > seven.region.x
             stage = app.query_one(".interactive-stage")
             assert plus.region.right <= stage.region.right
-            assert stage.virtual_size.height < INTERACTIVE_STAGE_MAX_HEIGHT
+            assert stage.size.height >= 1
             display = app.query_one("#display", Static)
             assert display.region.width > 1
             assert "0" in str(display.render())

@@ -11,6 +11,7 @@ from typing import Any
 
 from rich.text import Text
 from textual import events
+from textual.actions import SkipAction
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
 from textual.command import SearchIcon
@@ -21,7 +22,6 @@ from textual.widgets import (
     Button,
     Collapsible,
     Footer,
-    Header,
     Input,
     OptionList,
     Rule,
@@ -30,14 +30,16 @@ from textual.widgets import (
 from textual.widgets.option_list import Option
 
 from agent_project.agent import run_agent
+from agent_project.attachments import import_host_image, resolve_typed_image
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
+    APP_NAME,
     CHAT_TITLE_CHARS,
     DAYS_PER_WEEK,
     DEFAULT_TRACE_NAME,
+    GUI_LOOK_AT_ATTACHED,
     HOURS_PER_DAY,
     MAX_INTERACTIVE_PER_TURN,
-    MCP_CATALOG_FILE_NAME,
     MINUTES_PER_HOUR,
     NEW_CHAT_TITLE,
     SECONDS_PER_MINUTE,
@@ -45,8 +47,11 @@ from agent_project.consts import (
     TENTHS_PER_SECOND,
     TOOL_SHOW_INTERACTIVE,
     TRACES_DIR_NAME,
+    TUI_ATTACH_WIDTH,
     TUI_FOLD_RESULT_LINES,
     TUI_INPUT_HEIGHT,
+    TUI_MENU_ITEM_MIN_WIDTH,
+    TUI_MENUBAR_HEIGHT,
     TUI_SIDEBAR_WIDTH,
     WORKED_MS_PER_SECOND,
     WORKED_MS_PER_TENTH,
@@ -58,6 +63,9 @@ from agent_project.llm import OpenRouterClient
 from agent_project.markdown_tui import render_reply
 from agent_project.mcp_catalog import catalog_override, use_catalog
 from agent_project.mcp_service import desk_service
+from agent_project.mounts import StorePathError
+from agent_project.native_dialog import pick_image_file, pick_workspace_file
+from agent_project.scope import RuntimeScope, global_scope
 from agent_project.session import (
     apply_title,
     chat_has_content,
@@ -73,10 +81,16 @@ from agent_project.settings import (
     AppSettings,
     client_from_settings,
     load_settings,
-    store_from_settings,
 )
 from agent_project.settings_tui import SettingsScreen
+from agent_project.tui_menu import PopupMenu
+from agent_project.tui_workspace import (
+    WorkspaceDraft,
+    WorkspaceMountsScreen,
+    WorkspaceStartScreen,
+)
 from agent_project.verbose import COST_FORMAT
+from agent_project.workspace import load_workspace, window_title, workspace_file_path
 
 _YES = frozenset({"y", "yes"})
 _NO = frozenset({"n", "no"})
@@ -310,9 +324,16 @@ class TuiReporter:
 class RunTurn(Vertical):
     """One prompt and response, with folded working details."""
 
-    def __init__(self, goal: str, *, snapshot: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        goal: str,
+        *,
+        attachments: list[str] | None = None,
+        snapshot: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__()
         self._goal = goal
+        self._attachments = list(attachments or [])
         self._events: list[tuple[str, str]] = []
         self._tools: list[str] = []
         self._started = time.perf_counter()
@@ -329,6 +350,12 @@ class RunTurn(Vertical):
             self._restore(snapshot)
 
     def compose(self) -> ComposeResult:
+        if self._attachments:
+            yield Static(
+                "Attached: " + " · ".join(self._attachments),
+                markup=False,
+                classes="prompt-attach",
+            )
         yield Static(_escape(self._goal), markup=True, classes="prompt")
         yield Rule(line_style="solid", classes="turn-rule")
         with Collapsible(
@@ -365,6 +392,7 @@ class RunTurn(Vertical):
             "answer": self._answer,
             "cited": self._cited,
             "interactive": list(self._interactive),
+            "attachments": list(self._attachments),
         }
 
     def add_tool(self, name: str) -> None:
@@ -441,6 +469,9 @@ class RunTurn(Vertical):
         self._elapsed_s = float(snapshot.get("elapsed_s") or 0)
         self._answer = str(snapshot.get("answer") or "")
         self._cited = [str(item) for item in snapshot.get("cited") or []]
+        saved_attach = [str(item) for item in snapshot.get("attachments") or []]
+        if saved_attach:
+            self._attachments = saved_attach
         self._interactive = []
         for item in snapshot.get("interactive") or []:
             if not isinstance(item, dict):
@@ -536,7 +567,7 @@ class RunTurn(Vertical):
 class DeskApp(App[None]):
     """Black-and-white chrome. Prompt / response chat with folded details."""
 
-    TITLE = "Desk assistant"
+    TITLE = APP_NAME
     BINDING_GROUP_TITLE = "App"
     CSS = f"""
     Screen {{
@@ -544,14 +575,65 @@ class DeskApp(App[None]):
         color: #f5f5f5;
         overflow: hidden;
     }}
-    Header {{
+    #menubar {{
         dock: top;
-        height: 1;
-        background: #000000;
-        color: #f5f5f5;
+        height: {TUI_MENUBAR_HEIGHT};
+        min-height: {TUI_MENUBAR_HEIGHT};
+        width: 100%;
+        background: #0a0a0a;
         border-bottom: solid #2a2a2a;
-        text-style: none;
+        layout: horizontal;
+        overflow: hidden;
     }}
+    Button.menu-item {{
+        width: auto;
+        min-width: {TUI_MENU_ITEM_MIN_WIDTH};
+        height: {TUI_MENUBAR_HEIGHT};
+        min-height: {TUI_MENUBAR_HEIGHT};
+        max-height: {TUI_MENUBAR_HEIGHT};
+        background: #0a0a0a;
+        color: #ffffff;
+        border: none;
+        text-style: none;
+        margin: 0 1 0 0;
+        padding: 0 1;
+        content-align: center middle;
+    }}
+    Button.menu-item:hover {{ background: #2a2a2a; }}
+    #app-title {{
+        width: 1fr;
+        height: {TUI_MENUBAR_HEIGHT};
+        color: #8a8a8a;
+        content-align: right middle;
+        padding: 0 1;
+    }}
+    #attach-row {{
+        display: none;
+        height: auto;
+        min-height: 1;
+        color: #8a8a8a;
+        padding: 0 1;
+    }}
+    #composer {{
+        height: {TUI_INPUT_HEIGHT};
+        min-height: {TUI_INPUT_HEIGHT};
+        max-height: {TUI_INPUT_HEIGHT};
+        width: 1fr;
+        layout: horizontal;
+        overflow: hidden;
+    }}
+    #attach {{
+        width: {TUI_ATTACH_WIDTH};
+        min-width: {TUI_ATTACH_WIDTH};
+        max-width: {TUI_ATTACH_WIDTH};
+        height: {TUI_INPUT_HEIGHT};
+        background: #1a1a1a;
+        color: #ffffff;
+        border: solid #c8c8c8;
+        text-style: none;
+        content-align: center middle;
+    }}
+    #attach:hover {{ background: #2a2a2a; }}
     Footer {{
         dock: bottom;
         height: 1;
@@ -579,12 +661,14 @@ class DeskApp(App[None]):
         height: 3;
         background: #1a1a1a;
         color: #ffffff;
-        border: tall #c8c8c8;
+        border: solid #c8c8c8;
         text-style: none;
-        margin: 1 1 0 1;
+        margin: 0 1 1 1;
+        dock: bottom;
+        content-align: center middle;
     }}
     .side-button:hover {{ background: #2a2a2a; color: #ffffff; }}
-    .side-button:focus {{ border: tall #ffffff; }}
+    .side-button:focus {{ border: solid #ffffff; }}
     #chat-heading {{
         height: 1;
         margin: 1 1 0 1;
@@ -635,6 +719,12 @@ class DeskApp(App[None]):
         padding: 1 1 0 1;
         height: auto;
     }}
+    .prompt-attach {{
+        color: #8a8a8a;
+        padding: 1 1 0 1;
+        height: auto;
+        width: 1fr;
+    }}
     Rule.turn-rule {{
         color: #e8e8e8;
         height: 1;
@@ -675,24 +765,24 @@ class DeskApp(App[None]):
     .answer {{ color: #7ee787; padding: 1 1 1 1; height: auto; }}
     .confirm {{ color: #f0c674; padding: 0 1; height: auto; }}
     .hidden {{ display: none; }}
-    .interactive-slot {{ height: auto; }}
+    .interactive-slot {{ height: auto; width: 1fr; }}
     #empty {{ color: #c8c8c8; padding: 1; height: auto; }}
     #goal {{
         height: {TUI_INPUT_HEIGHT};
         min-height: {TUI_INPUT_HEIGHT};
         max-height: {TUI_INPUT_HEIGHT};
-        width: 100%;
+        width: 1fr;
         dock: none;
         background: #000000;
         color: #ffffff;
-        border: tall #ffffff;
+        border: solid #ffffff;
         padding: 0 1;
         margin: 0;
         background-tint: 0%;
         overflow: hidden;
     }}
     #goal:focus {{
-        border: tall #ffffff;
+        border: solid #ffffff;
         background: #000000;
         background-tint: 0%;
     }}
@@ -780,8 +870,11 @@ class DeskApp(App[None]):
         chats_root: Path | None = None,
     ) -> None:
         super().__init__()
-        self._trace_path = trace_path or Path(TRACES_DIR_NAME) / DEFAULT_TRACE_NAME
-        self._chats_root = chats_root
+        self._scope = self._scope_for_chats(chats_root)
+        self._trace_path = trace_path or (
+            self._scope.config_root / TRACES_DIR_NAME / DEFAULT_TRACE_NAME
+        )
+        self._chats_root = chats_root or self._scope.chats_root()
         self._session = empty_session()
         self._busy = False
         self._prompt_kind = None
@@ -792,34 +885,44 @@ class DeskApp(App[None]):
         self._gate = ConfirmationGate()
         self._settings: AppSettings = load_settings()
         self._client: OpenRouterClient | None = None
-        self._store = store_from_settings(self._settings)
+        self._store = self._scope.store()
         self._turn: RunTurn | None = None
         self._turns: list[RunTurn] = []
         self._catalog_previous = None
+        self._pending_images: list[str] = []
+        self._ws_draft = WorkspaceDraft()
 
     def compose(self) -> ComposeResult:
-        yield Header()
+        with Horizontal(id="menubar"):
+            yield Button("Agentic", id="menu-agentic", classes="menu-item")
+            yield Button("Edit", id="menu-edit", classes="menu-item")
+            yield Static("", id="app-title")
         with Horizontal(id="body"):
             with Vertical(id="sidebar"):
-                yield Button("New chat", id="new-chat", classes="side-button")
                 yield Static("Chats", id="chat-heading")
                 yield OptionList(id="chat-list")
+                yield Button("New chat", id="new-chat", classes="side-button")
             with Vertical(id="shell"):
                 with ChatScroll(id="transcript"):
                     yield Static(_EMPTY_TEXT, id="empty")
-                yield GoalInput(placeholder=_PLACEHOLDER, id="goal")
+                yield Static("", id="attach-row")
+                with Horizontal(id="composer"):
+                    yield GoalInput(placeholder=_PLACEHOLDER, id="goal")
+                    yield Button("Attachment", id="attach")
         yield Footer(compact=True)
 
     def on_mount(self) -> None:
         self._catalog_previous = catalog_override()
-        root = self._chats_root or Path.cwd()
-        use_catalog(root / MCP_CATALOG_FILE_NAME)
+        use_catalog(self._scope.mcp_catalog())
         self.register_theme(_DESK_THEME)
         self.theme = "desk-mono"
+        self.title = window_title(self._scope)
         self.sub_title = NEW_CHAT_TITLE
+        self._refresh_chrome()
         migrate_legacy_session(self._chats_root)
         self.set_interval(SIDEBAR_AGE_TICK_SECONDS, self._refresh_sidebar)
         self._refresh_sidebar()
+        self._refresh_attachments()
         self.query_one("#goal", GoalInput).focus()
 
     def on_unmount(self) -> None:
@@ -851,7 +954,23 @@ class DeskApp(App[None]):
             "API, mounts, and the desk MCP server",
             self.action_settings,
         )
-        yield SystemCommand("Quit", "Leave the desk assistant", self.action_quit)
+        yield SystemCommand(
+            "New workspace",
+            "Create an isolated project folder",
+            self.action_new_workspace,
+        )
+        yield SystemCommand(
+            "Open workspace…",
+            "Open a .agentic-workspace file",
+            self.action_open_workspace,
+        )
+        if self._scope.is_workspace:
+            yield SystemCommand(
+                "Leave workspace",
+                "Return to the global Agentic scope",
+                self.action_leave_workspace,
+            )
+        yield SystemCommand("Quit", "Leave Agentic", self.action_quit)
         if screen.query("HelpPanel"):
             yield SystemCommand(
                 "Keys",
@@ -877,12 +996,18 @@ class DeskApp(App[None]):
         if self._prompt_kind == _PROMPT_DELETE_CHAT:
             self._finish_delete_chat(text)
             return
-        if self._busy or not text:
+        pending = list(self._pending_images)
+        if self._busy or (not text and not pending):
             return
+        if not text:
+            text = GUI_LOOK_AT_ATTACHED
+        images = self._images_for_goal(text)
         self._busy = True
         self._follow_chat = True
-        self._start_turn(text)
-        self.run_worker(lambda: self._run_goal(text), thread=True, exclusive=True)
+        self._start_turn(text, images)
+        self.run_worker(
+            lambda: self._run_goal(text, images), thread=True, exclusive=True
+        )
 
     def action_quit(self) -> None:
         if self._prompt_kind == _PROMPT_CONFIRM:
@@ -948,6 +1073,15 @@ class DeskApp(App[None]):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "new-chat":
             self.action_new_chat()
+            return
+        if event.button.id == "attach":
+            self.action_attach_image()
+            return
+        if event.button.id == "menu-agentic":
+            self.action_agentic_menu()
+            return
+        if event.button.id == "menu-edit":
+            self.action_edit_menu()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         session_id = event.option.id
@@ -1059,16 +1193,16 @@ class DeskApp(App[None]):
         box = self.query_one("#transcript", ChatScroll)
         self._follow_chat = box.is_vertical_scroll_end
 
-    def _start_turn(self, goal: str) -> None:
+    def _start_turn(self, goal: str, attachments: list[str] | None = None) -> None:
         self._set_empty_visible(False)
         note_prompt(self._session)
-        turn = RunTurn(goal)
+        turn = RunTurn(goal, attachments=attachments)
         self._turn = turn
         self._turns.append(turn)
         self.query_one("#transcript", ChatScroll).mount(turn)
         self._scroll_chat()
 
-    def _run_goal(self, goal: str) -> None:
+    def _run_goal(self, goal: str, images: list[str] | None = None) -> None:
         try:
             client = self._model()
         except ValueError as error:
@@ -1080,6 +1214,7 @@ class DeskApp(App[None]):
             client,
             self._store,
             trace_path=self._trace_path,
+            attached_images=images or [],
             messages=self._messages,
             gate=self._gate,
             ask_confirm=self._ask_confirm,
@@ -1097,7 +1232,7 @@ class DeskApp(App[None]):
         if saved is None:
             return
         self._settings = saved
-        self._store = store_from_settings(saved)
+        self._store = self._scope.store()
         self._client = None
 
     def _ask_confirm(self, action: str, path: str) -> bool:
@@ -1243,6 +1378,180 @@ class DeskApp(App[None]):
             if chat["id"] == current:
                 highlight = index
         listing.highlighted = highlight
+
+    def action_attach_image(self) -> None:
+        if self._busy or self._prompt_kind:
+            return
+        picked = pick_image_file("Attach image")
+        self.refresh()
+        if picked is None:
+            return
+        try:
+            virtual = import_host_image(self._scope, picked)
+        except StorePathError as error:
+            self.query_one("#attach-row", Static).update(str(error))
+            return
+        if virtual not in self._pending_images:
+            self._pending_images.append(virtual)
+        self._refresh_attachments()
+
+    def action_agentic_menu(self) -> None:
+        options = [
+            ("new-chat", "New chat"),
+            ("sep-1", "────────"),
+            ("new-ws", "New workspace"),
+            ("open-ws", "Open workspace…"),
+        ]
+        if self._scope.is_workspace:
+            options.extend([("sep-2", "────────"), ("leave-ws", "Leave workspace")])
+        self.push_screen(PopupMenu("Agentic", options), self._agentic_picked)
+
+    def action_edit_menu(self) -> None:
+        options = [
+            ("cut", "Cut"),
+            ("copy", "Copy"),
+            ("paste", "Paste"),
+            ("select-all", "Select all"),
+        ]
+        self.push_screen(PopupMenu("Edit", options), self._edit_picked)
+
+    def action_new_workspace(self) -> None:
+        if self._busy or self._prompt_kind:
+            return
+        self._ws_draft = WorkspaceDraft()
+        self.push_screen(
+            WorkspaceStartScreen(self._ws_draft), self._workspace_after_start
+        )
+
+    def action_open_workspace(self) -> None:
+        if self._busy or self._prompt_kind:
+            return
+        picked = pick_workspace_file("Open workspace")
+        self.refresh()
+        if picked is None:
+            return
+        self._open_workspace_file(picked)
+
+    def action_leave_workspace(self) -> None:
+        if self._busy or self._prompt_kind:
+            return
+        self._apply_scope(global_scope())
+
+    def _agentic_picked(self, choice: str | None) -> None:
+        if choice == "new-chat":
+            self.action_new_chat()
+        elif choice == "new-ws":
+            self.action_new_workspace()
+        elif choice == "open-ws":
+            self.action_open_workspace()
+        elif choice == "leave-ws":
+            self.action_leave_workspace()
+
+    def _edit_picked(self, choice: str | None) -> None:
+        field = self.query_one("#goal", GoalInput)
+        field.focus()
+        names = {
+            "cut": "action_cut",
+            "copy": "action_copy",
+            "paste": "action_paste",
+            "select-all": "action_select_all",
+        }
+        method_name = names.get(choice or "")
+        method = getattr(field, method_name, None) if method_name else None
+        if method is None:
+            return
+        try:
+            method()
+        except SkipAction:
+            return
+
+    def _workspace_after_start(self, draft: WorkspaceDraft | None) -> None:
+        if draft is None:
+            return
+        self._ws_draft = draft
+        self.push_screen(
+            WorkspaceMountsScreen(draft), self._workspace_after_mounts
+        )
+
+    def _workspace_after_mounts(
+        self, result: tuple[str, WorkspaceDraft] | None
+    ) -> None:
+        if result is None:
+            return
+        action, draft = result
+        self._ws_draft = draft
+        if action == "back":
+            self.push_screen(
+                WorkspaceStartScreen(draft), self._workspace_after_start
+            )
+            return
+        path = workspace_file_path(Path(draft.path), draft.name)
+        self._open_workspace_file(path)
+
+    def _open_workspace_file(self, path: Path) -> None:
+        try:
+            scope = load_workspace(path)
+        except (OSError, ValueError, json.JSONDecodeError) as error:
+            self.query_one("#attach-row", Static).update(str(error))
+            return
+        self._apply_scope(scope)
+
+    def _apply_scope(self, scope: RuntimeScope) -> None:
+        self._persist_if_needed()
+        self._scope = scope
+        self._chats_root = scope.chats_root()
+        self._store = scope.store()
+        self._trace_path = scope.config_root / TRACES_DIR_NAME / DEFAULT_TRACE_NAME
+        use_catalog(scope.mcp_catalog())
+        self.title = window_title(scope)
+        self._refresh_chrome()
+        self._pending_images = []
+        self._refresh_attachments()
+        self._session = empty_session()
+        self._reset_transcript()
+
+    def _images_for_goal(self, goal: str) -> list[str]:
+        images = list(self._pending_images)
+        for token in goal.split():
+            if not token.startswith("/"):
+                continue
+            try:
+                virtual = resolve_typed_image(self._store, token)
+            except StorePathError:
+                continue
+            if virtual not in images:
+                images.append(virtual)
+        self._pending_images = []
+        self._refresh_attachments()
+        return images
+
+    def _refresh_attachments(self) -> None:
+        row = self.query_one("#attach-row", Static)
+        if not self._pending_images:
+            row.update("")
+            row.display = False
+            return
+        row.display = True
+        row.update("Attached: " + ", ".join(self._pending_images))
+
+    def _refresh_chrome(self) -> None:
+        self.query_one("#app-title", Static).update(window_title(self._scope))
+
+    def _scope_for_chats(self, chats_root: Path | None) -> RuntimeScope:
+        if chats_root is None:
+            return global_scope()
+        from agent_project.paths import ensure_agentic_tree
+
+        root = ensure_agentic_tree(chats_root)
+        return RuntimeScope(
+            title=APP_NAME,
+            is_workspace=False,
+            workspace_name="",
+            workspace_dir=None,
+            config_root=root,
+            management_root=root,
+            hidden_roots=(root,),
+        )
 
 
 def run_tui(trace_path: Path | None = None, chats_root: Path | None = None) -> None:

@@ -4,10 +4,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agent_project.consts import (
+    APP_DIR_NAME,
     DEFAULT_MOUNT_HOST_NAME,
     DEFAULT_MOUNT_VIRTUAL,
     NOTES_DIR_NAME,
     NOTES_MOUNT_VIRTUAL,
+    RESERVED_VIRTUAL_ROOTS,
 )
 
 
@@ -47,12 +49,19 @@ def normalize_virtual_path(path: str) -> str:
 class Store:
     """Resolve virtual paths onto owner-selected host folders."""
 
-    def __init__(self, mounts: list[Mount]) -> None:
+    def __init__(
+        self,
+        mounts: list[Mount],
+        hidden_roots: list[Path] | tuple[Path, ...] | None = None,
+    ) -> None:
         if not mounts:
             raise StorePathError("At least one mount is required.")
         self._mounts = tuple(
             Mount(normalize_virtual_path(item.virtual_root), item.host_root.resolve())
             for item in mounts
+        )
+        self._hidden_roots = tuple(
+            Path(item).expanduser().resolve() for item in hidden_roots or ()
         )
 
     @property
@@ -68,6 +77,8 @@ class Store:
         host = host.resolve()
         if not host.is_relative_to(mount.host_root):
             raise StorePathError("That path is outside the mount.")
+        if self.is_hidden(host, mount):
+            raise StorePathError("That path is reserved for Agentic.")
         return virtual, host
 
     def to_virtual(self, host_path: Path) -> str:
@@ -84,6 +95,28 @@ class Store:
 
     def iter_mounts(self) -> tuple[Mount, ...]:
         return self._mounts
+
+    def mount_for(self, virtual_path: str) -> Mount:
+        return self._mount_for(normalize_virtual_path(virtual_path))
+
+    def is_hidden(self, host: Path, mount: Mount | None = None) -> bool:
+        """True when a workspace or home .agentic tree is reached via another mount."""
+        target = host.resolve()
+        if mount is not None and mount.virtual_root in RESERVED_VIRTUAL_ROOTS:
+            return False
+        if target.name == APP_DIR_NAME and mount is not None:
+            if mount.virtual_root not in RESERVED_VIRTUAL_ROOTS:
+                if target == (mount.host_root / APP_DIR_NAME).resolve() or (
+                    target.is_relative_to(mount.host_root)
+                    and APP_DIR_NAME in target.relative_to(mount.host_root).parts
+                ):
+                    return True
+        for hidden in self._hidden_roots:
+            if target == hidden or target.is_relative_to(hidden):
+                if mount is not None and mount.virtual_root in RESERVED_VIRTUAL_ROOTS:
+                    return False
+                return True
+        return False
 
     def _mount_for(self, virtual: str) -> Mount:
         matches = [

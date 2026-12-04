@@ -413,6 +413,29 @@ def test_settings_escape_closes_and_shows_mcp(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
+def test_tui_shows_toolbar_and_attachment(tmp_path: Path) -> None:
+    app = DeskApp(chats_root=tmp_path)
+
+    async def scenario() -> None:
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            bar = app.query_one("#menubar")
+            assert bar.size.height >= 1
+            agentic = app.query_one("#menu-agentic")
+            edit = app.query_one("#menu-edit")
+            attach = app.query_one("#attach")
+            goal = app.query_one("#goal")
+            assert agentic.region.height >= 1
+            assert edit.region.height >= 1
+            assert app.query_one("#app-title")
+            assert attach.region.x > goal.region.x
+            assert attach.region.height >= 1
+            app._edit_picked("copy")
+            app._edit_picked("cut")
+
+    asyncio.run(scenario())
+
+
 def test_save_session_writes_json(tmp_path: Path) -> None:
     path = tmp_path / "nested" / "session.json"
     save_session([{"role": "user", "content": "x"}], [], path)

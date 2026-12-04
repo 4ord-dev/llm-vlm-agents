@@ -22,7 +22,7 @@ _YES = frozenset({"y", "yes"})
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Personal desk assistant")
+    parser = argparse.ArgumentParser(description="Agentic")
     parser.add_argument(
         "goal",
         nargs="?",
@@ -60,7 +60,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--tui",
         action="store_true",
-        help="Open the TUI even if a goal was also passed",
+        help="Open the terminal UI",
+    )
+    parser.add_argument(
+        "--cli",
+        action="store_true",
+        help="Run one goal in the terminal without the GUI",
+    )
+    parser.add_argument(
+        "--gui",
+        action="store_true",
+        help="Open the desktop app (default when no goal is given)",
     )
     parser.add_argument(
         "--rag",
@@ -71,6 +81,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--rag-eval",
         action="store_true",
         help="Score the evidence questions and write evidence/rag-report.md",
+    )
+    parser.add_argument(
+        "--vision-eval",
+        action="store_true",
+        help="Score the visual control-loop cases and write evidence/vision-report.md",
     )
     return parser
 
@@ -154,35 +169,51 @@ def main() -> None:
 
         main_http()
         return
+    if args.vision_eval:
+        from tempfile import TemporaryDirectory
+
+        from agent_project.vision_eval import run_vision_eval
+
+        with TemporaryDirectory() as folder:
+            path = run_vision_eval(Path(folder))
+        print(path)
+        return
     if args.rag_eval or args.rag:
         from agent_project.rag.run import execute_rag
 
         execute_rag(args.goal, eval_set=args.rag_eval)
         return
-    if args.tui or args.goal is None:
+    if args.tui:
         from agent_project.tui import run_tui
 
         run_tui(trace_path=args.trace)
         return
+    if args.cli or args.goal:
+        if not args.goal:
+            print("Pass a goal with --cli.", file=sys.stderr)
+            raise SystemExit(2)
+        next_goal = _prompt_goal if sys.stdin.isatty() else None
+        ask = _cli_confirm if sys.stdin.isatty() else None
+        settings = load_settings()
 
-    next_goal = _prompt_goal if sys.stdin.isatty() else None
-    ask = _cli_confirm if sys.stdin.isatty() else None
+        def action() -> None:
+            run_goals(
+                args.goal,
+                client_from_settings(settings),
+                store_from_settings(settings),
+                trace_path=args.trace,
+                attached_images=args.image,
+                verbose=args.verbose,
+                next_goal=next_goal,
+                ask_confirm=ask,
+            )
 
-    settings = load_settings()
+        execute(action)
+        return
 
-    def action() -> None:
-        run_goals(
-            args.goal,
-            client_from_settings(settings),
-            store_from_settings(settings),
-            trace_path=args.trace,
-            attached_images=args.image,
-            verbose=args.verbose,
-            next_goal=next_goal,
-            ask_confirm=ask,
-        )
+    from agent_project.gui.app import run_gui
 
-    execute(action)
+    run_gui()
 
 
 if __name__ == "__main__":

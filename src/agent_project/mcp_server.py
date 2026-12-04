@@ -1,6 +1,7 @@
 """Local MCP server (JSON-RPC over stdio). Same functions as the agent."""
 
 import asyncio
+import json
 import socket
 
 import uvicorn
@@ -16,7 +17,11 @@ from agent_project.consts import (
     MCP_HTTP_PORT,
     MCP_IPV6_LOOPBACK,
     MCP_LOCALHOST_NAME,
+    STATUS_INVALID,
+    STATUS_OK,
 )
+from agent_project.interactive import compile_interactive
+from agent_project.interactive_input import detect_input_methods, engine_info
 from agent_project.mounts import Store, default_store
 from agent_project.note_drawer import (
     create_note,
@@ -109,6 +114,29 @@ def make_mcp_server(
         """Sensitive: delete a /notes drawer note after a real Python grant."""
         return remove_note(mounted, path, confirm).text
 
+    def show_interactive_tool(title: str, code: str) -> str:
+        """Compile an Agentic interactive widget. Returns engine metadata and code."""
+        _widget, error = compile_interactive(code)
+        payload = {
+            "title": title,
+            "code": code,
+            **engine_info(),
+            "input": detect_input_methods(),
+        }
+        if error:
+            payload["status"] = STATUS_INVALID
+            payload["message"] = error
+            return json.dumps(payload)
+        payload["status"] = STATUS_OK
+        payload["message"] = (
+            "Interactive compiled. Render it with the Agentic interactive engine."
+        )
+        return json.dumps(payload)
+
+    def interactive_engine_tool() -> str:
+        """Describe the shared interactive engine, backends, and input methods."""
+        return json.dumps(engine_info())
+
     server.add_tool(list_store_tool, name="list_store")
     server.add_tool(search_store_tool, name="search_store")
     server.add_tool(read_file_tool, name="read_file")
@@ -122,6 +150,8 @@ def make_mcp_server(
     server.add_tool(create_note_tool, name="create_note")
     server.add_tool(update_note_tool, name="update_note")
     server.add_tool(remove_note_tool, name="remove_note")
+    server.add_tool(show_interactive_tool, name="show_interactive")
+    server.add_tool(interactive_engine_tool, name="interactive_engine")
     return server
 
 

@@ -19,9 +19,11 @@ from agent_project.consts import (
     PROVIDER_LOCAL,
     PROVIDER_OPENROUTER,
     PROVIDERS,
+    RESERVED_VIRTUAL_ROOTS,
 )
 from agent_project.llm import OpenRouterClient
 from agent_project.mounts import Mount, Store, StorePathError, normalize_virtual_path
+from agent_project.paths import global_home
 
 _KEY_OPENROUTER = "OPENROUTER_API_KEY"
 _KEY_MODEL = "MODEL_NAME"
@@ -77,13 +79,14 @@ def load_settings(
     """Read .env. A non-empty value there locks that field."""
     root = project_root or Path.cwd()
     path = env_path or (root / ENV_FILE_NAME)
+    storage = root if project_root is not None else global_home()
     file_values = {
         key: value
         for key, value in dotenv_values(path).items()
         if key and value and str(value).strip()
     }
     provider = _provider(file_values.get(_KEY_PROVIDER, ""))
-    mounts = _mounts_from_file(file_values.get(_KEY_MOUNTS, ""), root)
+    mounts = _mounts_from_file(file_values.get(_KEY_MOUNTS, ""), storage)
     return AppSettings(
         provider=provider,
         provider_locked=_KEY_PROVIDER in file_values,
@@ -171,12 +174,15 @@ def client_from_settings(settings: AppSettings) -> OpenRouterClient:
 
 def store_from_settings(settings: AppSettings) -> Store:
     mounts = []
+    hidden: list[Path] = []
     for item in settings.mounts:
         host = Path(item.host)
         if not host.is_dir():
             raise StorePathError(f"{item.virtual} host folder is missing.")
         mounts.append(Mount(item.virtual, host))
-    return Store(mounts)
+        if item.virtual in RESERVED_VIRTUAL_ROOTS:
+            hidden.append(host.resolve().parent)
+    return Store(mounts, hidden_roots=hidden)
 
 
 def add_mount(settings: AppSettings, virtual: str, host: str) -> str | None:

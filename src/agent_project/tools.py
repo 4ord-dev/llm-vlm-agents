@@ -81,6 +81,7 @@ from agent_project.note_drawer import (
     remove_note,
     update_note,
 )
+from agent_project.policy import PolicyState
 from agent_project.results import ToolObservation, observation
 from agent_project.store_tools import list_store, read_file, search_store
 from agent_project.time_tools import read_calendar, read_clock
@@ -248,9 +249,11 @@ def execute_tool(
     name: str,
     arguments: str | dict[str, Any],
     gate: ConfirmationGate | None = None,
+    policy: PolicyState | None = None,
 ) -> ToolObservation:
     """Run one named tool. Errors stay user-facing and use virtual paths."""
     confirm = gate or ConfirmationGate()
+    checks = policy or PolicyState(require_inspect=False)
     try:
         if name == TOOL_LIST_STORE:
             args = _parse_args(ListStoreArgs, arguments)
@@ -263,9 +266,15 @@ def execute_tool(
             return read_file(store, args.path)
         if name == TOOL_INSPECT_IMAGE:
             args = _parse_args(InspectImageArgs, arguments)
-            return inspect_image(store, args.path)
+            result = inspect_image(store, args.path)
+            if result.virtual_path:
+                checks.mark_inspected(result.virtual_path)
+            return result
         if name == TOOL_IMAGE_FACTS:
             args = _parse_args(ImageFactsArgs, arguments)
+            blocked = checks.facts_block(args.path)
+            if blocked is not None:
+                return blocked
             return record_image_facts(store, args)
         if name == TOOL_CREATE_FILE:
             args = _parse_args(CreateFileArgs, arguments)
