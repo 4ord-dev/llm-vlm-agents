@@ -87,6 +87,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Score the visual control-loop cases and write evidence/vision-report.md",
     )
+    parser.add_argument(
+        "--eval-live",
+        action="store_true",
+        help="Run the fixed cases 3 times each on the configured model "
+        "(real calls, may cost money) and write evidence/live-report.md",
+    )
     return parser
 
 
@@ -157,6 +163,34 @@ def execute(action: Callable[[], None]) -> None:
         print("\nexit")
 
 
+def _run_live_eval() -> None:
+    from tempfile import TemporaryDirectory
+
+    from agent_project.live_eval import LeakError, run_live_eval
+    from agent_project.settings import client_from_settings, endpoint_of
+
+    settings = load_settings()
+    try:
+        client = client_from_settings(settings)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        raise SystemExit(2) from None
+    _base, key, model = endpoint_of(settings)
+    with TemporaryDirectory() as folder:
+        try:
+            path = run_live_eval(
+                client,
+                (settings.provider, model),
+                Path(folder),
+                secrets=[key] if key else [],
+                on_case=lambda name: print(f"case {name}", file=sys.stderr),
+            )
+        except LeakError as error:
+            print(error, file=sys.stderr)
+            raise SystemExit(1) from None
+    print(path)
+
+
 def main() -> None:
     args = build_parser().parse_args()
     if args.mcp:
@@ -177,6 +211,9 @@ def main() -> None:
         with TemporaryDirectory() as folder:
             path = run_vision_eval(Path(folder))
         print(path)
+        return
+    if args.eval_live:
+        _run_live_eval()
         return
     if args.rag_eval or args.rag:
         from agent_project.rag.run import execute_rag

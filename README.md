@@ -123,6 +123,23 @@ decision and the wording.
 and `evidence/vision-trace.jsonl`. It uses the mock client and a temporary
 store so it does not spend OpenRouter credit or write into `data/`.
 
+### Live evaluation (real model calls)
+
+```bash
+uv run python -m agent_project --eval-live
+```
+
+Runs the vision cases plus `eval/live_cases.json` (store, create, shell, and a
+shell escape attempt) **3 times each** on whatever provider Settings or `.env`
+select, including a local OpenAI-compatible backend. Each run uses a fresh
+temporary store, and owner confirmations are never granted. It writes
+`evidence/live-report.md` (worst run and average steps, tokens, cost, time,
+and whether any tool left the mounts) and `evidence/live-trace.jsonl`. Both
+use virtual paths only. If the text would contain the API key or a personal
+home path, nothing is written and the command exits with code 1. Normal runs
+and tests never call it. Paid providers spend money; the usual run limits
+(steps, USD, tokens, time) still apply.
+
 ## Agent chats (TUI)
 
 The TUI always starts on **New chat**. The left sidebar lists **New chat** and

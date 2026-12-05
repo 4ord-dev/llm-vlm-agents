@@ -275,6 +275,19 @@ VISION_REPORT_NAME = "vision-report.md"
 VISION_EVIDENCE_TRACE_NAME = "vision-trace.jsonl"
 VISION_LOOP_DIAGRAM_NAME = "vision-loop.md"
 VISION_NORMAL_RUNS = 3
+LIVE_EVAL_RUNS = 3
+LIVE_CASES_FILE_NAME = "live_cases.json"
+LIVE_REPORT_NAME = "live-report.md"
+LIVE_TRACE_NAME = "live-trace.jsonl"
+LIVE_STOP_ERROR = "error"
+LEAK_MIN_SECRET_CHARS = 8
+LEAK_PATTERNS = (
+    r"/Users/[^/\s\"']+",
+    r"/home/[^/\s\"']+",
+    r"[A-Za-z]:\\Users\\[^\\\s\"']+",
+    r"sk-[A-Za-z0-9_-]{16,}",
+    r"Bearer\s+[A-Za-z0-9._-]{16,}",
+)
 BOARD_SHIP_NAME = "board-ship.png"
 BOARD_HOLD_NAME = "board-hold.png"
 BOARD_BLANK_NAME = "board-blank.png"
