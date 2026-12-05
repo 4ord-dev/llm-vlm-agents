@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -20,6 +20,7 @@ from agent_project.consts import (
     GUI_BUBBLE_MAX_WIDTH,
     GUI_CHAT_AGENT_TITLE,
     GUI_CHAT_YOU_TITLE,
+    GUI_FOLLOW_SLACK_PX,
     GUI_MARKDOWN_HEIGHT_PAD,
 )
 from agent_project.gui.activity import ActivityPanel
@@ -102,12 +103,36 @@ class ChatTranscript(QScrollArea):
         self._layout.setSpacing(10)
         self._layout.addStretch(1)
         self.setWidget(self._host)
+        self._follow = True
+        bar = self.verticalScrollBar()
+        bar.rangeChanged.connect(self._range_changed)
+        bar.actionTriggered.connect(self._user_scrolled)
+        bar.sliderMoved.connect(self._user_scrolled)
+
+    def follow_bottom(self) -> None:
+        """Jump to the end and keep following new content."""
+        self._follow = True
+        self._scroll_to_end()
+
+    def _range_changed(self, _low: int, _high: int) -> None:
+        """Fires after layout, so late height changes still reach the bottom."""
+        if self._follow:
+            self._scroll_to_end()
+
+    def _user_scrolled(self, _value: int) -> None:
+        bar = self.verticalScrollBar()
+        self._follow = bar.maximum() - bar.value() <= GUI_FOLLOW_SLACK_PX
+
+    def _scroll_to_end(self) -> None:
+        bar = self.verticalScrollBar()
+        bar.setValue(bar.maximum())
 
     def add_user(
         self,
         text: str,
         attachments: list[tuple[str, Path | None]] | None = None,
     ) -> None:
+        self._follow = True
         if attachments:
             strip = AttachStrip(removable=False)
             strip.set_items(attachments)
@@ -143,6 +168,7 @@ class ChatTranscript(QScrollArea):
         self._add_block(InteractiveMessage(title, code), outgoing=False)
 
     def clear_messages(self) -> None:
+        self._follow = True
         while self._layout.count() > 1:
             item = self._layout.takeAt(0)
             widget = item.widget()
@@ -208,8 +234,8 @@ class ChatTranscript(QScrollArea):
 
     def _insert(self, row: QWidget) -> None:
         self._layout.insertWidget(self._layout.count() - 1, row)
-        bar = self.verticalScrollBar()
-        bar.setValue(bar.maximum())
+        if self._follow:
+            QTimer.singleShot(0, self._scroll_to_end)
 
 
 def _string_list(raw: object) -> list[str]:
