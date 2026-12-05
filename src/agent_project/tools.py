@@ -10,6 +10,7 @@ from agent_project.consts import (
     STATUS_INVALID,
     STATUS_OK,
     TOOL_ADD_MCP_SERVER,
+    TOOL_ASK_CORPUS,
     TOOL_CALL_MCP_TOOL,
     TOOL_CHECK_MCP_SERVER,
     TOOL_CREATE_FILE,
@@ -36,6 +37,7 @@ from agent_project.consts import (
     TOOL_UPDATE_MCP_SERVER,
     TOOL_UPDATE_NOTE,
 )
+from agent_project.corpus_tool import ask_corpus
 from agent_project.interactive import compile_interactive
 from agent_project.mcp_client import (
     add_mcp_server,
@@ -49,6 +51,7 @@ from agent_project.mcp_client import (
 from agent_project.mcp_service import desk_mcp_status, set_desk_mcp
 from agent_project.models import (
     AddMcpServerArgs,
+    AskCorpusArgs,
     CallMcpToolArgs,
     CheckMcpServerArgs,
     CreateFileArgs,
@@ -101,6 +104,14 @@ TOOL_SPECS: list[dict[str, Any]] = [
         SearchStoreArgs,
         name=TOOL_SEARCH_STORE,
         description="Search mounted stores by file name or text content.",
+    ),
+    openai.pydantic_function_tool(
+        AskCorpusArgs,
+        name=TOOL_ASK_CORPUS,
+        description=(
+            "Ask the bundled reference documents a factual question. The answer "
+            "quotes retrieved text with its sources, or says nothing was found."
+        ),
     ),
     openai.pydantic_function_tool(
         ReadFileArgs,
@@ -274,6 +285,9 @@ def execute_tool(
         if name == TOOL_SEARCH_STORE:
             args = _parse_args(SearchStoreArgs, arguments)
             return search_store(store, args.query)
+        if name == TOOL_ASK_CORPUS:
+            args = _parse_args(AskCorpusArgs, arguments)
+            return ask_corpus(args.question)
         if name == TOOL_READ_FILE:
             args = _parse_args(ReadFileArgs, arguments)
             return read_file(store, args.path)

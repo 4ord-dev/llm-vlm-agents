@@ -5,12 +5,14 @@ from agent_project.consts import (
     MAX_READ_CHARS,
     MAX_SEARCH_FILE_CHARS,
     MAX_SEARCH_HITS,
+    MAX_SEARCH_SCANNED_FILES,
     STATUS_NOT_FOUND,
     STATUS_OK,
     TEXT_SUFFIXES,
 )
 from agent_project.mounts import Store, StorePathError
 from agent_project.results import ToolObservation, observation
+from agent_project.search_rank import score_file
 
 
 def list_store(store: Store, path: str) -> ToolObservation:
@@ -44,15 +46,15 @@ def list_store(store: Store, path: str) -> ToolObservation:
 
 
 def search_store(store: Store, query: str) -> ToolObservation:
-    """Match a query against virtual paths and small text files."""
-    needle = query.casefold()
-    hits: list[str] = []
+    """Rank virtual paths and small text files by phrase, name, path, text."""
+    scored: list[tuple[int, str]] = []
+    scanned = 0
 
     for mount in store.iter_mounts():
         if not mount.host_root.exists():
             continue
         for child in sorted(mount.host_root.rglob("*")):
-            if len(hits) >= MAX_SEARCH_HITS:
+            if scanned >= MAX_SEARCH_SCANNED_FILES:
                 break
             if not child.is_file():
                 continue
@@ -64,18 +66,19 @@ def search_store(store: Store, query: str) -> ToolObservation:
                 virtual = store.to_virtual(child)
             except StorePathError:
                 continue
-            if needle in virtual.casefold():
-                hits.append(virtual)
-                continue
-            if child.suffix.lower() not in TEXT_SUFFIXES:
-                continue
-            text = child.read_text(encoding="utf-8", errors="replace")
-            text = text[:MAX_SEARCH_FILE_CHARS]
-            if needle in text.casefold():
-                hits.append(virtual)
+            scanned += 1
+            text = ""
+            if child.suffix.lower() in TEXT_SUFFIXES:
+                text = child.read_text(encoding="utf-8", errors="replace")
+                text = text[:MAX_SEARCH_FILE_CHARS]
+            score = score_file(query, virtual, text)
+            if score:
+                scored.append((score, virtual))
 
-    if not hits:
+    if not scored:
         return observation(STATUS_NOT_FOUND, "No matches.", hits=[])
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    hits = [virtual for _score, virtual in scored[:MAX_SEARCH_HITS]]
     return observation(STATUS_OK, "\n".join(hits), virtual_path=hits[0], hits=hits)
 
 

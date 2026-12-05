@@ -9,6 +9,7 @@ from typing import Any
 from agent_project.attachments import is_image_path
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
+    CORPUS_VIRTUAL_ROOT,
     DEFAULT_MOUNT_VIRTUAL,
     MAX_ATTACHED_IMAGES,
     MAX_MODEL_STEPS,
@@ -76,6 +77,8 @@ run_shell runs one allowed read-only program (ls, cat, grep, rg, find, ...) in a
 mounted folder; no pipes or redirection, paths are virtual. If its status is
 confirmation_required, Python asks the owner; do not claim it ran. Prefer
 list_store, read_file and search_store when they are enough.
+ask_corpus answers factual questions about the bundled reference documents
+and cites its sources. Do not use it for the owner's own files.
 If one file is not enough, keep looking in the store. Cite every virtual
 path or image field you used. Stop when you can answer."""
 
@@ -411,6 +414,10 @@ def _run_tool_call(
         )
     if result.virtual_path and result.virtual_path not in run.cited_paths:
         run.cited_paths.append(result.virtual_path)
+    for source in result.sources:
+        cited = f"{CORPUS_VIRTUAL_ROOT}/{source}"
+        if cited not in run.cited_paths:
+            run.cited_paths.append(cited)
     for label in result.image_fields:
         if label not in run.image_fields:
             run.image_fields.append(label)

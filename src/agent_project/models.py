@@ -22,6 +22,7 @@ from agent_project.consts import (
     MAX_NOTE_LABEL_CHARS,
     MAX_NOTE_NAME_CHARS,
     MAX_QUERY_CHARS,
+    MAX_QUESTION_CHARS,
     MAX_VIRTUAL_PATH_CHARS,
     MIN_CALENDAR_YEAR,
     NOTES_MOUNT_VIRTUAL,
@@ -421,4 +422,14 @@ class RunShellArgs(BaseModel):
         default=DEFAULT_MOUNT_VIRTUAL,
         max_length=MAX_VIRTUAL_PATH_CHARS,
         description="Virtual folder to run in, for example /data.",
+    )
+
+
+class AskCorpusArgs(BaseModel):
+    """Ask the bundled reference corpus a factual question."""
+
+    question: str = Field(
+        min_length=1,
+        max_length=MAX_QUESTION_CHARS,
+        description="A self-contained question about the reference documents.",
     )

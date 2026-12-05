@@ -49,6 +49,7 @@ from agent_project.consts import (
     NEW_CHAT_TITLE,
     TOOL_SHOW_INTERACTIVE,
 )
+from agent_project.corpus_tool import corpus_host
 from agent_project.errors import is_settings_problem
 from agent_project.gui.activity import ActivityPanel
 from agent_project.gui.attach_bar import AttachStrip
@@ -543,6 +544,9 @@ class AgenticWindow(QMainWindow):
         self._chips.set_items(items)
 
     def _host_for(self, virtual: str) -> Path | None:
+        corpus = corpus_host(virtual)
+        if corpus is not None:
+            return corpus
         try:
             _path, host = self._chat.store.resolve(virtual)
         except StorePathError:
