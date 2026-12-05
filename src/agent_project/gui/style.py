@@ -120,7 +120,7 @@ QLabel#bubble-title {
     font-size: 11px;
     font-weight: 600;
 }
-QTextBrowser#bubble-body {
+QLabel#bubble-body {
     background: transparent;
     border: none;
     color: #f4f7fb;

@@ -2,32 +2,36 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QTextDocument, QWheelEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
     QScrollArea,
     QSizePolicy,
-    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
 
 from agent_project.consts import (
     GUI_BUBBLE_MAX_WIDTH,
+    GUI_BUBBLE_MIN_WIDTH,
     GUI_CHAT_AGENT_TITLE,
     GUI_CHAT_YOU_TITLE,
     GUI_FOLLOW_SLACK_PX,
-    GUI_MARKDOWN_HEIGHT_PAD,
+    GUI_WRAP_TOKEN_CHARS,
 )
 from agent_project.gui.activity import ActivityPanel
 from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.citations import CitationBar
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.interactive_view import InteractiveMessage
+
+_ZERO_WIDTH_SPACE = "\u200b"
 
 
 class ChatBubble(QFrame):
@@ -44,6 +48,7 @@ class ChatBubble(QFrame):
     ) -> None:
         super().__init__()
         self.setObjectName("bubble-out" if outgoing else "bubble-in")
+        self.setMinimumWidth(GUI_BUBBLE_MIN_WIDTH)
         self.setMaximumWidth(GUI_BUBBLE_MAX_WIDTH)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 8)
@@ -59,31 +64,57 @@ class ChatBubble(QFrame):
             layout.addWidget(bar)
 
 
-class MarkdownBody(QTextBrowser):
+class MarkdownBody(QLabel):
+    """Markdown text that wraps to the bubble. No scroll area, no fixed height."""
+
     def __init__(self, source: str) -> None:
         super().__init__()
         self.setObjectName("bubble-body")
-        self.setReadOnly(True)
+        self.setTextFormat(Qt.TextFormat.MarkdownText)
+        self.setWordWrap(True)
         self.setOpenExternalLinks(True)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setFrameShape(QTextBrowser.Shape.NoFrame)
+        self.setMargin(0)
+        self.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.LinksAccessibleByMouse
+        )
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-        self.document().setDocumentMargin(0)
-        self.setMarkdown(source)
-        self.document().contentsChanged.connect(self._fit)
+        self.setText(_breakable(source))
 
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        self._fit()
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        """Never consume the wheel: the chat scrolls, the text stays put."""
+        event.ignore()
 
-    def _fit(self) -> None:
-        width = self.viewport().width()
-        if width <= 0:
-            width = GUI_BUBBLE_MAX_WIDTH
-        self.document().setTextWidth(width)
-        height = int(self.document().size().height()) + GUI_MARKDOWN_HEIGHT_PAD
-        self.setFixedHeight(max(height, 1))
+    def sizeHint(self) -> QSize:
+        """Natural width up to the bubble limit, so short replies stay compact."""
+        document = QTextDocument()
+        document.setMarkdown(self.text())
+        width = min(math.ceil(document.idealWidth()), GUI_BUBBLE_MAX_WIDTH)
+        return QSize(width, self.heightForWidth(width))
+
+
+def _breakable(source: str) -> str:
+    """Let QLabel wrap long unbroken tokens (URLs). Code fences stay as they are."""
+    lines: list[str] = []
+    in_fence = False
+    for line in source.split("\n"):
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+        if in_fence:
+            lines.append(line)
+            continue
+        words = [_break_word(word) for word in line.split(" ")]
+        lines.append(" ".join(words))
+    return "\n".join(lines)
+
+
+def _break_word(word: str) -> str:
+    if len(word) <= GUI_WRAP_TOKEN_CHARS or "](" in word or word.startswith("<"):
+        return word
+    step = GUI_WRAP_TOKEN_CHARS
+    return _ZERO_WIDTH_SPACE.join(
+        word[start : start + step] for start in range(0, len(word), step)
+    )
 
 
 class ChatTranscript(QScrollArea):

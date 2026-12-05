@@ -6,9 +6,11 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QScrollBar  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QWheelEvent  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QScrollBar, QWidget  # noqa: E402
 
-from agent_project.gui.chat_view import ChatTranscript  # noqa: E402
+from agent_project.gui.chat_view import ChatTranscript, MarkdownBody  # noqa: E402
 
 _TOLERANCE_PX = 2
 _LONG = "A long line of words that wraps around the bubble. " * 8
@@ -22,6 +24,7 @@ def qapp():
 def _settle(qapp, rounds: int = 4) -> None:
     for _ in range(rounds):
         qapp.processEvents()
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture
@@ -115,3 +118,99 @@ def test_resize_while_following_stays_at_bottom(qapp, transcript) -> None:
     transcript.resize(1100, 500)
     _settle(qapp)
     assert _gap(transcript) <= _TOLERANCE_PX
+
+
+REPLIES = {
+    "bullets": "Attached photo:\n\n- printer on the desk\n- cable under it\n- no label",
+    "paragraph": _LONG,
+    "nested": "- a\n  - b\n    - c\n- d\n\nEnd line",
+    "code": "Run this:\n\n```\nprint('hello world')\nprint('again')\n```\n\nDone.",
+    "table": "| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n\nTable end",
+    "url": "See https://example.com/" + "x" * 100 + " for more.",
+}
+
+
+def _bodies(view: ChatTranscript) -> list[MarkdownBody]:
+    return view.findChildren(MarkdownBody)
+
+
+@pytest.mark.parametrize("width", [500, 800, 1200])
+@pytest.mark.parametrize("name", sorted(REPLIES))
+def test_bubble_body_is_a_label_and_nothing_is_clipped(
+    qapp, transcript, name, width
+) -> None:
+    transcript.resize(width, 600)
+    transcript.add_agent(REPLIES[name])
+    _settle(qapp)
+    body = _bodies(transcript)[0]
+    assert isinstance(body, QLabel)
+    assert body.heightForWidth(body.width()) <= body.height()
+
+
+def _wheel_up() -> QWheelEvent:
+    point = QPointF(10, 10)
+    return QWheelEvent(
+        point,
+        point,
+        QPoint(0, 0),
+        QPoint(0, 120),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+
+
+def _deliver_wheel(widget: QWidget) -> QWidget | None:
+    """Bubble up like Qt does: the first widget that accepts the wheel wins."""
+    target: QWidget | None = widget
+    while target is not None:
+        event = _wheel_up()
+        QApplication.sendEvent(target, event)
+        if event.isAccepted():
+            return target
+        target = target.parentWidget()
+    return None
+
+
+def test_wheel_over_a_bubble_scrolls_the_transcript(qapp, transcript) -> None:
+    for index in range(8):
+        transcript.add_agent(f"message {index}\n\n- one\n- two\n\n{_LONG}")
+    _settle(qapp)
+    bar = transcript.verticalScrollBar()
+    before = bar.value()
+    body = _bodies(transcript)[-1]
+    event = _wheel_up()
+    QApplication.sendEvent(body, event)
+    assert not event.isAccepted()
+    assert _deliver_wheel(body) is transcript.viewport()
+    _settle(qapp)
+    assert bar.value() < before
+
+
+def test_bubble_text_reaches_the_bottom_edge(qapp, transcript) -> None:
+    transcript.add_agent(REPLIES["bullets"])
+    _settle(qapp)
+    body = _bodies(transcript)[0]
+    image = body.grab().toImage()
+    background = image.pixelColor(0, image.height() - 1)
+    last = max(
+        y
+        for y in range(image.height())
+        for x in range(0, image.width(), 2)
+        if image.pixelColor(x, y) != background
+    )
+    assert last >= image.height() * 0.6
+
+
+def test_replay_builds_the_same_bodies(qapp, transcript) -> None:
+    transcript.add_user("hi")
+    transcript.add_agent(REPLIES["bullets"])
+    _settle(qapp)
+    live = [body.text() for body in _bodies(transcript)]
+    transcript.replay(
+        [{"goal": "hi", "answer": REPLIES["bullets"]}],
+        [],
+    )
+    _settle(qapp)
+    assert [body.text() for body in _bodies(transcript)] == live
