@@ -20,6 +20,20 @@ SEARCH_NAME_SCORE = 4
 SEARCH_PATH_SCORE = 2
 SEARCH_TEXT_SCORE = 1
 TOOL_ASK_CORPUS = "ask_corpus"
+VOICE_MAX_SPEAK_CHARS = 1200
+VOICE_LISTEN_SECONDS = 6
+VOICE_SAMPLE_RATE = 16000
+VOICE_WHISPER_MODEL = "base"
+VOICE_SAY_PROGRAM = "say"
+VOICE_TTS_MISSING = (
+    "No speech engine found. On macOS `say` is used; elsewhere install the "
+    "voice extra (pip install pyttsx3)."
+)
+VOICE_STT_MISSING = (
+    "Speech input is not installed. Install the extra: uv sync --extra voice"
+)
+VOICE_ON_MESSAGE = "Speaking answers: on"
+VOICE_OFF_MESSAGE = "Speaking answers: off"
 TOOL_EXTRACT_FRAMES = "extract_frames"
 VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
 MAX_VIDEO_FRAMES = 8

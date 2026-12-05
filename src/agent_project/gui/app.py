@@ -59,6 +59,7 @@ from agent_project.gui.confirm_dialog import ConfirmDialog
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.style import GLASS_QSS
+from agent_project.gui.voice_control import VoiceControl
 from agent_project.gui.wizard import WorkspaceWizard
 from agent_project.interactive import interactive_request
 from agent_project.mcp_catalog import use_catalog
@@ -115,7 +116,10 @@ class AgenticWindow(QMainWindow):
         self._interactive.connect(self._show_interactive)
         self._turn_interactive: list[dict[str, str]] = []
         use_catalog(self._chat.scope.mcp_catalog())
+        self._voice = VoiceControl(self)
         self._build()
+        self._voice.heard.connect(self._prompt.insertPlainText)
+        self._voice.failed.connect(self.statusBar().showMessage)
         self._apply_scope(self._chat.scope, reset_chat=False)
 
     def _build(self) -> None:
@@ -151,6 +155,7 @@ class AgenticWindow(QMainWindow):
         self._send_button.clicked.connect(self._send_or_stop)
         composer.addWidget(self._prompt, 1)
         composer.addWidget(attach)
+        composer.addWidget(self._voice.mic_button)
         composer.addWidget(self._send_button)
         chat_layout.addWidget(self._log, 1)
         chat_layout.addWidget(self._chips)
@@ -184,6 +189,8 @@ class AgenticWindow(QMainWindow):
         self._mcp_action.triggered.connect(self._toggle_desk_mcp)
         agentic.addSeparator()
         agentic.addAction(self._mcp_action)
+        agentic.addSeparator()
+        agentic.addAction(self._voice.speak_action)
         agentic.aboutToShow.connect(self._refresh_mcp_action)
         edit = self.menuBar().addMenu("Edit")
         for title, seq, slot in (
@@ -379,6 +386,7 @@ class AgenticWindow(QMainWindow):
         self._chat.session["turns"] = turns
         self._chat.save()
         self._log.add_agent(result.answer, result.cited_paths, result.image_fields)
+        self._voice.speak_answer(result.answer)
         self._reload_chats()
 
     def _show_error(self, error: Exception) -> None:

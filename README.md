@@ -199,6 +199,19 @@ is shown only when Python accepted its code. To switch the feature off
 completely (the tool is hidden from the model and any call is denied), set
 `ALLOW_INTERACTIVE=off` in `.env` or the environment.
 
+## Voice (optional, off by default)
+
+- **Speak answers.** GUI: Agentic menu → *Speak answers*. TUI: type `/speak`
+  (again to turn it off). Uses macOS `say`; elsewhere `pyttsx3` if installed.
+  Markdown, file paths, and citation marks are dropped before speaking, and
+  nothing is recorded or saved.
+- **Mic.** The GUI **Mic** button records about 6 seconds locally and puts the
+  transcript in the input box (it never sends by itself). It needs the voice
+  extra: `uv sync --extra voice` (faster-whisper and sounddevice; the Whisper
+  model downloads on first use).
+
+Without the engine or the extra, the app shows a short message and carries on.
+
 ## MCP (stdio)
 
 `--mcp` is not the TUI. It is a JSON-RPC server on stdin/stdout for an MCP

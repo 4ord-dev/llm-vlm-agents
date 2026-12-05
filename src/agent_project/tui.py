@@ -52,6 +52,8 @@ from agent_project.consts import (
     TUI_MENU_ITEM_MIN_WIDTH,
     TUI_MENUBAR_HEIGHT,
     TUI_SIDEBAR_WIDTH,
+    VOICE_OFF_MESSAGE,
+    VOICE_ON_MESSAGE,
     WORKED_MS_PER_SECOND,
     WORKED_MS_PER_TENTH,
     WORKED_MS_ROUND_HALF,
@@ -88,6 +90,7 @@ from agent_project.tui_workspace import (
     WorkspaceStartScreen,
 )
 from agent_project.verbose import COST_FORMAT
+from agent_project.voice import Speaker, VoiceUnavailable, make_speaker
 from agent_project.workspace import load_workspace, window_title, workspace_file_path
 
 _YES = frozenset({"y", "yes"})
@@ -108,6 +111,7 @@ _PROMPT_CONFIRM = "confirm"
 _PROMPT_RENAME = "rename"
 _PROMPT_DELETE_CHAT = "delete_chat"
 _STOP_HINT = " · Esc stops"
+_SPEAK_COMMAND = "/speak"
 _STOPPING_HINT = " · stopping… Esc again quits"
 _EMPTY_TEXT = "Ready. Type a prompt below. Click ▸ to open working details."
 
@@ -927,6 +931,7 @@ class DeskApp(App[None]):
         self._follow_chat = True
         self._cancelling = False
         self._failed = False
+        self._speaker: Speaker | None = None
         self._last_goal: tuple[str, list[str]] | None = None
         self._run_started = 0.0
         self._run_step = 0
@@ -1045,12 +1050,39 @@ class DeskApp(App[None]):
         if self._prompt_kind == _PROMPT_DELETE_CHAT:
             self._finish_delete_chat(text)
             return
+        if text == _SPEAK_COMMAND:
+            self._toggle_speak()
+            return
         pending = list(self._pending_images)
         if self._chat.busy or (not text and not pending):
             return
         if not text:
             text = GUI_LOOK_AT_ATTACHED
         self._begin_run(text, self._images_for_goal(text))
+
+    def _toggle_speak(self) -> None:
+        """`/speak` turns spoken answers on or off. Engines load on first use."""
+        if self._speaker is not None:
+            self._speaker.stop()
+            self._speaker = None
+            self.notify(VOICE_OFF_MESSAGE)
+            return
+        speaker = make_speaker()
+        try:
+            speaker.speak("")
+        except VoiceUnavailable as error:
+            self.notify(str(error), severity="warning")
+            return
+        self._speaker = speaker
+        self.notify(VOICE_ON_MESSAGE)
+
+    def _speak_answer(self, answer: str) -> None:
+        if self._speaker is None:
+            return
+        try:
+            self._speaker.speak(answer)
+        except VoiceUnavailable as error:
+            self.notify(str(error), severity="warning")
 
     def _begin_run(self, text: str, images: list[str]) -> None:
         self._follow_chat = True
@@ -1299,6 +1331,7 @@ class DeskApp(App[None]):
         """Show the stop line and the answer, then accept input again."""
         self.show_stop(result.stop_reason, result.steps, result.cost_usd)
         self.show_answer(result.answer, result.cited_paths, result.image_fields)
+        self._speak_answer(result.answer)
         self._mark_idle()
 
     def fail_turn(self, error: Exception) -> None:
