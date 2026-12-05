@@ -198,8 +198,14 @@ class ChatTranscript(QScrollArea):
     def add_interactive(self, title: str, code: str) -> None:
         self._add_block(InteractiveMessage(title, code), outgoing=False)
 
+    def shutdown_interactive(self) -> None:
+        """Stop every live widget thread."""
+        for message in self.findChildren(InteractiveMessage):
+            message.shutdown()
+
     def clear_messages(self) -> None:
         self._follow = True
+        self.shutdown_interactive()
         while self._layout.count() > 1:
             item = self._layout.takeAt(0)
             widget = item.widget()

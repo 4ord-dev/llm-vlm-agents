@@ -174,6 +174,10 @@ class AgenticWindow(QMainWindow):
         self._menus()
         self._update_status()
 
+    def closeEvent(self, event) -> None:
+        self._log.shutdown_interactive()
+        super().closeEvent(event)
+
     def _menus(self) -> None:
         agentic = self.menuBar().addMenu("Agentic")
         agentic.addAction("New chat", self._new_chat)
