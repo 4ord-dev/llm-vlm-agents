@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 from agent_project.consts import (
     DEFAULT_MOUNT_VIRTUAL,
+    DEFAULT_VIDEO_FRAMES,
     MAX_CALENDAR_YEAR,
     MAX_CHECKLIST_ITEMS,
     MAX_FACT_LABEL_CHARS,
@@ -23,6 +24,7 @@ from agent_project.consts import (
     MAX_NOTE_NAME_CHARS,
     MAX_QUERY_CHARS,
     MAX_QUESTION_CHARS,
+    MAX_VIDEO_FRAMES,
     MAX_VIRTUAL_PATH_CHARS,
     MIN_CALENDAR_YEAR,
     NOTES_MOUNT_VIRTUAL,
@@ -432,4 +434,19 @@ class AskCorpusArgs(BaseModel):
         min_length=1,
         max_length=MAX_QUESTION_CHARS,
         description="A self-contained question about the reference documents.",
+    )
+
+
+class ExtractFramesArgs(BaseModel):
+    """Sample a few still frames from a video file in a mounted folder."""
+
+    path: str = Field(
+        max_length=MAX_VIRTUAL_PATH_CHARS,
+        description="Virtual path of the video, for example /data/clip.mp4.",
+    )
+    count: int = Field(
+        default=DEFAULT_VIDEO_FRAMES,
+        ge=1,
+        le=MAX_VIDEO_FRAMES,
+        description="How many evenly spaced frames to save.",
     )

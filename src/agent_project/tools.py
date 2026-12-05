@@ -7,6 +7,8 @@ from pydantic import ValidationError
 
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
+    INTERACTIVE_DISABLED_MESSAGE,
+    STATUS_DENIED,
     STATUS_INVALID,
     STATUS_OK,
     TOOL_ADD_MCP_SERVER,
@@ -17,6 +19,7 @@ from agent_project.consts import (
     TOOL_CREATE_NOTE,
     TOOL_DELETE_FILE,
     TOOL_DESK_MCP_STATUS,
+    TOOL_EXTRACT_FRAMES,
     TOOL_IMAGE_FACTS,
     TOOL_INSPECT_IMAGE,
     TOOL_LIST_MCP_SERVERS,
@@ -58,6 +61,7 @@ from agent_project.models import (
     CreateNoteArgs,
     DeleteFileArgs,
     DeskMcpStatusArgs,
+    ExtractFramesArgs,
     ImageFactsArgs,
     InspectImageArgs,
     ListMcpServersArgs,
@@ -91,6 +95,7 @@ from agent_project.results import ToolObservation, observation
 from agent_project.shell_tool import run_shell
 from agent_project.store_tools import list_store, read_file, search_store
 from agent_project.time_tools import read_calendar, read_clock
+from agent_project.video_tool import extract_frames
 from agent_project.vision_tools import inspect_image, record_image_facts
 from agent_project.write_tools import create_file, delete_file, rename_file
 
@@ -111,6 +116,14 @@ TOOL_SPECS: list[dict[str, Any]] = [
         description=(
             "Ask the bundled reference documents a factual question. The answer "
             "quotes retrieved text with its sources, or says nothing was found."
+        ),
+    ),
+    openai.pydantic_function_tool(
+        ExtractFramesArgs,
+        name=TOOL_EXTRACT_FRAMES,
+        description=(
+            "Save a few evenly spaced still frames from a video in a mounted "
+            "folder (needs ffmpeg). Then call inspect_image on a frame."
         ),
     ),
     openai.pydantic_function_tool(
@@ -262,6 +275,15 @@ TOOL_SPECS: list[dict[str, Any]] = [
 ]
 
 
+def specs_for(policy: PolicyState) -> list[dict[str, Any]]:
+    """Tool specs the model may see. Switched-off tools are hidden."""
+    if policy.allow_interactive:
+        return TOOL_SPECS
+    return [
+        spec for spec in TOOL_SPECS if spec["function"]["name"] != TOOL_SHOW_INTERACTIVE
+    ]
+
+
 def _parse_args(model, arguments: str | dict[str, Any]):
     if isinstance(arguments, dict):
         return model.model_validate(arguments)
@@ -285,6 +307,9 @@ def execute_tool(
         if name == TOOL_SEARCH_STORE:
             args = _parse_args(SearchStoreArgs, arguments)
             return search_store(store, args.query)
+        if name == TOOL_EXTRACT_FRAMES:
+            args = _parse_args(ExtractFramesArgs, arguments)
+            return extract_frames(store, args.path, args.count)
         if name == TOOL_ASK_CORPUS:
             args = _parse_args(AskCorpusArgs, arguments)
             return ask_corpus(args.question)
@@ -392,6 +417,8 @@ def execute_tool(
             args = _parse_args(CheckMcpServerArgs, arguments)
             return check_mcp_server(args.name)
         if name == TOOL_SHOW_INTERACTIVE:
+            if not checks.allow_interactive:
+                return observation(STATUS_DENIED, INTERACTIVE_DISABLED_MESSAGE)
             args = _parse_args(ShowInteractiveArgs, arguments)
             _widget, error = compile_interactive(args.code)
             if error:

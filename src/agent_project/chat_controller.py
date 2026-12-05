@@ -15,6 +15,7 @@ from agent_project.confirm import ConfirmationGate
 from agent_project.consts import DEFAULT_TRACE_NAME, STOP_CANCELLED, TRACES_DIR_NAME
 from agent_project.llm import ModelClient
 from agent_project.mounts import Mount, Store
+from agent_project.policy import PolicyState
 from agent_project.scope import RuntimeScope
 from agent_project.session import (
     chat_has_content,
@@ -216,6 +217,7 @@ class ChatController:
                 attached_images=images or [],
                 messages=self.messages,
                 gate=self.gate,
+                policy=PolicyState(allow_interactive=self._settings.allow_interactive),
                 ask_confirm=self._ask_confirm,
                 reporter=_Reporter(self._listener),
                 should_stop=self._cancel.is_set,

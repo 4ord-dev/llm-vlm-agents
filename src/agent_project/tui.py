@@ -58,7 +58,7 @@ from agent_project.consts import (
     WORKED_TICK_SECONDS,
 )
 from agent_project.errors import is_settings_problem
-from agent_project.interactive import InteractiveView
+from agent_project.interactive import InteractiveView, interactive_request
 from agent_project.markdown_tui import render_reply
 from agent_project.mcp_catalog import catalog_override, use_catalog
 from agent_project.mcp_service import desk_service
@@ -1239,28 +1239,10 @@ class DeskApp(App[None]):
 
     def show_interactive(self, observation: str, arguments: Any) -> None:
         turn = self._turn
-        if turn is None:
+        request = interactive_request(arguments, observation)
+        if turn is None or request is None:
             return
-        payload: dict[str, Any] = {}
-        try:
-            parsed = json.loads(observation)
-        except json.JSONDecodeError:
-            parsed = None
-        if isinstance(parsed, dict):
-            payload = parsed
-        raw: Any = arguments
-        if isinstance(raw, str):
-            try:
-                raw = json.loads(raw or "{}")
-            except json.JSONDecodeError:
-                return
-        if not isinstance(raw, dict):
-            return
-        title = str(raw.get("title") or payload.get("title") or "Interactive")
-        code = str(raw.get("code") or "")
-        if not code:
-            return
-        turn.add_interactive(title, code)
+        turn.add_interactive(*request)
         self._scroll_chat()
 
     def show_stop(self, reason: str, steps: int, cost_usd: float) -> None:

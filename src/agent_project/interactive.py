@@ -1,6 +1,7 @@
 """Build a chat widget from agent code. Files, processes, and network stay closed."""
 
 import ast
+import json
 import re
 import types
 from typing import Any
@@ -24,8 +25,30 @@ from agent_project.consts import (
     MOUSE_RIGHT_BUTTON,
     RELOAD_HINT,
     SHOW_CODE_LABEL,
+    STATUS_OK,
 )
 from agent_project.interactive_input import detect_input_methods
+
+
+def interactive_request(arguments: Any, observation: str) -> tuple[str, str] | None:
+    """(title, code) to render, only when Python accepted the widget code."""
+    try:
+        result = json.loads(observation)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(result, dict) or result.get("status") != STATUS_OK:
+        return None
+    raw = arguments
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw or "{}")
+        except json.JSONDecodeError:
+            return None
+    if not isinstance(raw, dict) or not raw.get("code"):
+        return None
+    title = str(raw.get("title") or result.get("title") or "Interactive")
+    return title, str(raw["code"])
+
 
 _ALLOWED_ROOTS = frozenset({"textual", "random", "math"})
 _BANNED_CALLS = frozenset(

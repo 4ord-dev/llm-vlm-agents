@@ -191,6 +191,14 @@ with Python that defines `class Interactive(textual.widget.Widget)`. The chat
 shows the widget and keeps the source hidden until you press **Show code**.
 Allowed imports are `textual`, `random`, and `math`.
 
+**Risk.** The widget code comes from the model and runs inside the app
+process. It is checked by an AST allowlist (no files, processes, network,
+`eval`, or dunder tricks), but that is a filter, not a sandbox: treat it as
+trusted-with-limits, not as isolation from a hostile model or file. A widget
+is shown only when Python accepted its code. To switch the feature off
+completely (the tool is hidden from the model and any call is denied), set
+`ALLOW_INTERACTIVE=off` in `.env` or the environment.
+
 ## MCP (stdio)
 
 `--mcp` is not the TUI. It is a JSON-RPC server on stdin/stdout for an MCP
@@ -260,6 +268,7 @@ go to `traces/agent.jsonl` and use virtual paths only.
   unlocked servers. `MCP_SERVERS` entries stay locked. `desk` stays on its
   own switch.
 - `check_mcp_server` — open one server and report whether it is up
+- `extract_frames` — save 1–8 evenly spaced stills from a video in a mount (`/data/clip.mp4` → `/data/clip-frames/frame-01.jpg`), then use `inspect_image`. Needs `ffmpeg` on the machine (`ffprobe` is used when present); without it the status is `unsupported`. Nothing runs unless the model calls it.
 - `show_interactive` — put a clickable widget in the chat. The source stays
   hidden until **Show code**
 

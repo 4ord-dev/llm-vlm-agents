@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -61,6 +60,7 @@ from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.style import GLASS_QSS
 from agent_project.gui.wizard import WorkspaceWizard
+from agent_project.interactive import interactive_request
 from agent_project.mcp_catalog import use_catalog
 from agent_project.mcp_service import desk_service
 from agent_project.mounts import StorePathError
@@ -573,17 +573,9 @@ class _GuiListener(ChatListener):
         self._window._tool.emit(name, arguments, observation)
         if name != TOOL_SHOW_INTERACTIVE:
             return
-        raw: Any = arguments
-        if isinstance(raw, str):
-            try:
-                raw = json.loads(raw or "{}")
-            except json.JSONDecodeError:
-                return
-        if not isinstance(raw, dict):
-            return
-        title = str(raw.get("title") or "Interactive")
-        code = str(raw.get("code") or "")
-        self._window._interactive.emit(title, code)
+        request = interactive_request(arguments, observation)
+        if request is not None:
+            self._window._interactive.emit(*request)
 
     def on_step(self, step: int, cost_usd: float) -> None:
         self._window._step.emit(step, cost_usd)

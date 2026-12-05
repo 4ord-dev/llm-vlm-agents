@@ -39,7 +39,7 @@ from agent_project.llm import ModelClient, image_part, profile_of
 from agent_project.mounts import Store, StorePathError
 from agent_project.policy import PolicyState
 from agent_project.results import observation
-from agent_project.tools import TOOL_SPECS, execute_tool
+from agent_project.tools import execute_tool, specs_for
 from agent_project.tracing import append_trace
 from agent_project.verbose import StderrReporter
 
@@ -79,6 +79,7 @@ confirmation_required, Python asks the owner; do not claim it ran. Prefer
 list_store, read_file and search_store when they are enough.
 ask_corpus answers factual questions about the bundled reference documents
 and cites its sources. Do not use it for the owner's own files.
+extract_frames saves a few stills from a video; inspect_image them afterwards.
 If one file is not enough, keep looking in the store. Cite every virtual
 path or image field you used. Stop when you can answer."""
 
@@ -291,6 +292,7 @@ def run_agent(
     max_steps = max(max_steps, 1)
     confirm = gate or ConfirmationGate()
     checks = policy or PolicyState()
+    tool_specs = specs_for(checks)
     images = list(attached_images or [])
     if messages is None:
         messages = []
@@ -333,7 +335,7 @@ def run_agent(
 
         if run.log is not None:
             run.log.report_context(run.steps + 1, run.cost_usd, messages)
-        result = client.complete(messages, TOOL_SPECS)
+        result = client.complete(messages, tool_specs)
         run.steps += 1
         step_cost_usd = _usage_cost(result.get("usage"))
         run.cost_usd += step_cost_usd
