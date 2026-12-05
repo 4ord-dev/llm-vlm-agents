@@ -29,17 +29,21 @@ Meeting 1.
 ## Project Brief
 
 - **Project title:** Personal desk assistant
-- **Intended user:** The owner of this machine — a developer who wants one local agent that can see, read, speak, run commands, and use private stores on this computer.
-- **Problem and primary task:** Take a goal from the owner and finish it on this machine: inspect allowed stores, read files, look at images, run scoped shell work, and use voice in and out when those tools are attached. The core is one loop: goal → choose a tool → observe → next step or a cited answer. The first working skill is: one question, one local image, and files the owner has mounted into the agent's store.
+- **Intended user:** The owner of this machine — a developer who wants one local agent that can see, read, run commands, and use private stores on this computer, from a desktop app (GUI, the default) or a terminal UI (TUI). A one-shot CLI also exists.
+- **Problem and primary task:** Take a goal from the owner and finish it on this machine: inspect allowed stores, read files, look at images, run scoped shell work, and (optionally) speak answers or take dictation. The core is one loop: goal → choose a tool → observe → next step or a cited answer. The first working skill is: one question, one local image, and files the owner has mounted into the agent's store.
 - **Why an agent is appropriate:** The job is multi-step and tool-shaped. The model does not already have the disk, the photo, or the command output. It has to decide what to open, what to run, and when it has enough to answer. That is an agent, not a chatbot.
 - **Planned data:** Material the owner mounts into the agent: notes, documents, images, video, inventories, credentials, and identifiers. The owner picks host directories (absolute paths). Each one is a virtual mount the model sees, Linux-style: `D:/Projects/foo/agent-installation/data` → `/data`. The model only names virtual paths (`/data/...`, `/projects/...`). Tools resolve them to the mapped host path. Unmapped paths do not exist for file or shell tools. A default mount can be this repo's `data/` folder as `/data`; that is a mapping, not the whole disk.
-- **Planned tools:** `list_store`, `search_store`, `read_file`, a structured image-facts tool, scoped shell on mounted paths, and voice I/O. Same tool names, different backends. File and shell arguments are virtual paths only. `tool_choice` stays `"auto"`; structured tools use Pydantic schemas.
-- **Planned visual input:** Local images (and video frames when a clip is in the store) via `image_part`. The image-facts tool returns a short typed list the loop can act on.
+- **Planned tools:** `list_store`, `search_store` (ranked), `read_file`, file and note tools, `inspect_image` with a structured image-facts tool, `ask_corpus` (cited retrieval), `run_shell` (scoped: one allowlisted program in a mount, no shell syntax, owner confirmation for anything that could write, `rm`/network/interpreters denied), and optional voice I/O and `extract_frames`. Same tool names, different backends. File and shell arguments are virtual paths only. `tool_choice` stays `"auto"`; structured tools use Pydantic schemas.
+- **Planned visual input:** Local images (and video frames, optional, through `extract_frames` when `ffmpeg` is installed) via `image_part`. The image-facts tool returns a short typed list the loop can act on.
 - **Success criteria:** On a fixed set of owner-written cases, the agent answers the goal, uses tools instead of guessing, and cites virtual store paths or image fields it used. A case fails if a tool resolves or executes outside a mount, or if the answer cannot be checked against the store.
-- **Non-goals and safety boundaries:** This is a personal machine agent, not a public service and not a jailbreak box. File and shell tools accept only virtual paths and stay inside their host mounts. Traces and answers use virtual paths, not raw home directories. Voice, keys, and personal data live in local env and mounted stores; they are not committed to the public git remote. The model API is the only required network call. No unsolicited scanning of the whole disk.
+- **Non-goals and safety boundaries:** This is a personal machine agent, not a public service and not a jailbreak box. File and shell tools accept only virtual paths and stay inside their host mounts. Traces and answers use virtual paths, not raw home directories. Voice, keys, and personal data live in local env and mounted stores; they are not committed to the public git remote. The model endpoint is the only required network call, and it can be an OpenAI-compatible server on this machine, so the agent can run fully offline with a local model. Shell commands run with a scrubbed environment, a timeout, and an output cap, and their output shows virtual paths only. Voice and video are optional extras, off by default. No unsolicited scanning of the whole disk.
 
 ## Code
 
+- `src/agent_project/gui/` — the PySide6 desktop app (default): chat view, live activity, citations with preview, composer, settings, confirm dialog, optional voice.
+- `src/agent_project/live_eval.py` — `--eval-live`: fixed cases, 3 runs each, worst/average report, leak scan.
+- `src/agent_project/video_tool.py` — optional `extract_frames` (ffmpeg).
+- `src/agent_project/voice.py` — optional speech out/in.
 - `src/agent_project/llm.py` — OpenRouter client and mock client. A live call
   returns the text, tool calls, finish reason, model, provider, latency, and
   token usage with cost. Requests time out after 60 seconds and replies are
@@ -71,6 +75,7 @@ Meeting 1.
 - `data/` — sample assistant store (`notes/`, `rules/`, `schedule/`, `work/`,
   plus `inbox.md`, `agenda.json`, `preferences.txt`, `projects.md`, and the
   desk board / photo PNGs the visual loop reads).
+- `eval/shell_cases.json` and `eval/live_cases.json` — shell safety cases and the store/create/shell cases used by `--eval-live`.
 - `eval/vision_cases.json` — three normal visual cases and four hard cases
   (blank board, missing image, prompt injection, unauthorized delete).
 - `notes/` — internal notes drawer, mounted as `/notes` (gitignored contents).
@@ -140,6 +145,37 @@ use virtual paths only. If the text would contain the API key or a personal
 home path, nothing is written and the command exits with code 1. Normal runs
 and tests never call it. Paid providers spend money; the usual run limits
 (steps, USD, tokens, time) still apply.
+
+## Desktop app (GUI)
+
+`uv run python -m agent_project` (or `./run.sh`) opens the desktop app. It
+shows each step live (tool, argument, status, elapsed time), lists the files
+an answer cites (click one for a read-only preview), accepts multi-line input
+(Enter sends, Shift+Enter adds a line), image paste and drag-and-drop, and has
+a **Stop** button (Esc). Errors appear inline with **Retry** and a hint to open
+Settings when the cause is the connection, key, or model. Chats can be
+renamed or deleted from the sidebar menu. Confirmations (delete, shell
+commands that could write) are the only modal dialogs.
+
+## Local model backend
+
+Any OpenAI-compatible server works (Ollama, llama.cpp `llama-server`, LM
+Studio, vLLM). The app does not pick or download a model.
+
+1. Start your server and note its base URL (ending in `/v1`) and the model
+   name it exposes.
+2. In **Settings** choose **Local**, enter the base URL and model name (the key
+   is optional), and press **Test connection**. Or set `.env`:
+   `API_PROVIDER=local`, `LOCAL_API_BASE=...`, `LOCAL_MODEL=...`
+   (`LOCAL_API_KEY` only if the server wants one).
+3. If the model cannot see images set `MODEL_SUPPORTS_VISION=no`; if it cannot
+   call tools the app says so, because the loop needs tool calling. Raise
+   `MODEL_TIMEOUT_S` for a slow first token.
+4. Check it: `uv run python -m agent_project --eval-live` (writes
+   `evidence/live-report.md`).
+
+Cost limits do not apply to a local model (no USD is reported); the loop is
+bounded by 12 steps, 200000 tokens, and 600 s instead.
 
 ## Agent chats (TUI)
 
@@ -319,6 +355,11 @@ rejected. Default mounts: this repository's `data/` folder as `/data`, and
 
 ## Course Limits
 
+The limits below are for the **OpenRouter** course model. With the Custom or
+Local provider you use your own endpoint and quota; the per-run bounds in the
+agent loop still apply, and a local model reports no USD cost, so tokens and
+time are the budget.
+
 - One model for all live work: `google/gemma-4-26b-a4b-it`.
 - USD 2 per key for the whole course, enforced by OpenRouter.
 - In your own code: at most 12 model steps and USD 0.10 per agent run.
@@ -344,7 +385,25 @@ uv run pytest
 uv run ruff check .
 uv run python -m agent_project
 uv run python -m agent_project --mcp
+uv run python -m agent_project --tui
+uv run python -m agent_project --cli "Where is the printer?"
 uv run python -m agent_project --vision-eval
+uv run python -m agent_project --rag-eval
+uv run python -m agent_project --eval-live   # real model calls
 ```
+
+## Brief changelog
+
+Changes since the brief of 2026-10-10:
+
+- GUI and TUI are the main interfaces; the CLI stays as a secondary entry.
+- The shell is scoped as promised: allowlist, deny list, owner confirmation,
+  scrubbed environment, timeout, output cap, virtual paths only.
+- The model endpoint may be local, so the agent can run offline; "the model
+  API is the only required network call" became "the model endpoint".
+- Retrieval over the bundled corpus is a tool (`ask_corpus`) in both UIs.
+- Voice and video frames are optional extras (off by default).
+- A live evaluation harness repeats the fixed cases 3 times and reports the
+  worst run and the average.
 
 Use the assignments published on the course website as the source of truth.
