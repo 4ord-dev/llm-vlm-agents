@@ -425,6 +425,28 @@ def run_agent(
             )
 
 
+def _owner_answer(
+    tool: str,
+    subject: str,
+    ask_confirm: Callable[[str, str], bool],
+    run: _Run,
+) -> bool:
+    """Ask the owner once and record the answer in the trace."""
+    granted = ask_confirm(tool, subject)
+    if run.trace_path is not None:
+        append_trace(
+            run.trace_path,
+            "confirmation",
+            {
+                "tool": tool,
+                "subject": subject,
+                "status_before": STATUS_CONFIRMATION_REQUIRED,
+                "answer": "yes" if granted else "no",
+            },
+        )
+    return granted
+
+
 def _count_tool_model_calls(tool: str, result: Any, run: _Run) -> None:
     """Add the model calls a tool made (ask_corpus) to the run's totals and trace."""
     for made in result.model_calls:
@@ -500,7 +522,7 @@ def _run_tool_call(
         and call["name"] in SENSITIVE_TOOLS
         and subject
         and ask_confirm is not None
-        and ask_confirm(call["name"], subject)
+        and _owner_answer(call["name"], subject, ask_confirm, run)
     ):
         confirm.grant(TOOL_ACTIONS[call["name"]], subject)
         result = execute_tool(

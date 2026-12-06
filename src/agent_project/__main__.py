@@ -103,6 +103,11 @@ def build_parser() -> argparse.ArgumentParser:
         "rules: offline keyword routing and a quoted answer",
     )
     parser.add_argument(
+        "--make-traces",
+        action="store_true",
+        help="Run three real agent goals and write evidence/traces/*.jsonl",
+    )
+    parser.add_argument(
         "--vision-eval",
         action="store_true",
         help="Score the visual control-loop cases and write evidence/vision-report.md",
@@ -250,6 +255,33 @@ def _run_live_eval(args: argparse.Namespace) -> None:
         print(path)
 
 
+def _run_make_traces() -> None:
+    from tempfile import TemporaryDirectory
+
+    from agent_project.live_eval import LeakError
+    from agent_project.trace_runs import make_traces
+
+    settings = load_settings()
+    try:
+        client = client_from_settings(settings)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        raise SystemExit(2) from None
+    _base, key, model = endpoint_of(settings)
+    with TemporaryDirectory() as folder:
+        try:
+            path = make_traces(
+                client,
+                (settings.provider, model),
+                Path(folder),
+                secrets=[key] if key else [],
+            )
+        except LeakError as error:
+            print(error, file=sys.stderr)
+            raise SystemExit(1) from None
+    print(path)
+
+
 def main() -> None:
     args = build_parser().parse_args()
     if args.mcp:
@@ -278,6 +310,9 @@ def main() -> None:
         return
     if args.eval_live:
         _run_live_eval(args)
+        return
+    if args.make_traces:
+        _run_make_traces()
         return
     if args.rag_eval or args.rag:
         from agent_project.rag.run import execute_rag

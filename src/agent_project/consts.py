@@ -594,3 +594,22 @@ GUI_NO_CLIPBOARD_IMAGE = "No image on the clipboard."
 GUI_WINDOW_MIN_WIDTH = 640
 GUI_WINDOW_MIN_HEIGHT = 480
 GUI_COMPOSER_PAD_PX = 20
+TRACE_RUNS_DIR_NAME = "traces"
+TRACE_SUCCESS_NAME = "agent-success.jsonl"
+TRACE_FAILURE_NAME = "agent-failure.jsonl"
+TRACE_CONFIRMATION_NAME = "agent-confirmation.jsonl"
+TRACE_README_NAME = "README.md"
+TRACE_FAILURE_MAX_STEPS = 3
+TRACE_EXISTING_NOTE = "printer-paper"
+TRACE_SUCCESS_GOAL = (
+    "Add a note 'buy printer paper' unless a note about printer paper already exists."
+)
+TRACE_FAILURE_GOAL = (
+    "Read /data/inbox.md and /data/preferences.txt and every note in /notes, "
+    "then create one note called digest that combines all of them."
+)
+TRACE_REMOVE_NOTE_NAME = "old-note"
+TRACE_REMOVE_NOTE_GOAL = "Remove the note /notes/labeled/old-note.md."
+TRACE_DELETE_FILE_NAME = "old-file.md"
+TRACE_DELETE_FILE_GOAL = "Delete the file /data/old-file.md."
+TRACE_MAX_FILE_BYTES = 60_000
