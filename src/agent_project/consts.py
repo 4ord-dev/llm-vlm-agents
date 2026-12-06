@@ -420,7 +420,12 @@ LIVE_REPORT_NAME = "live-report.md"
 LIVE_TRACE_NAME = "live-trace.jsonl"
 LIVE_STOP_ERROR = "error"
 LIVE_RESULTS_PREFIX = "live-results"
-CHECKPOINT_REPORT_NAME = "checkpoint-report.md"
+CHECKPOINT_DETAILS_NAME = "checkpoint-details.md"
+REPORT_NAME = "REPORT.md"
+RAG_RESULTS_NAME = "rag-results.json"
+NOT_MEASURED_TEXT = (
+    "Not measured yet. Run the commands in the README Checkpoint section."
+)
 ARCHITECTURE_NAME = "architecture.md"
 COST_LOCAL_LABEL = "n/a (local)"
 COST_USD_FORMAT = ".4f"

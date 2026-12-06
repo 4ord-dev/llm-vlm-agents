@@ -1,7 +1,7 @@
 # RAG evaluation
 
 Index model: BAAI/bge-small-en-v1.5.
-Question model: Makora / google/gemma-4-26b-a4b-it.
+Question model: NextBit / google/gemma-4-26b-a4b-it.
 
 `rules` is the baseline: keyword routing and a quoted answer. `model` is
 the default: the model chooses each next step (typed, checked by Python)
@@ -14,7 +14,7 @@ number of searches.
 Retrieval: 8/9 answerable questions found the expected fragment in the first search.
 Answers, rules: 11/13.
 Answers, model: average 13.0/13, worst 13/13 over 3 runs.
-Model usage over all runs: 82 calls, 45736 prompt and 4488 completion tokens, USD 0.0037, 1.3 s of model time per question.
+Model usage over all runs: 83 calls, 45320 prompt and 4637 completion tokens, USD 0.0038, 1.2 s of model time per question.
 
 | id | retrieval | rules | model (ok runs) | model searches | wording |
 | --- | --- | --- | --- | --- | --- |

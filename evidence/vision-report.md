@@ -3,7 +3,7 @@
 **Every number below is scripted (not a measurement).** A scripted client plays fixed
 replies, so steps, tokens, time and cost are not measurements. This
 report checks that the loop and the controls behave. The measured
-evidence is `live-report.md` and `checkpoint-report.md`.
+evidence is `live-report.md` and `checkpoint-details.md`.
 
 The desk agent reads a required image, proposes one Pydantic tool call
 per step, and Python checks schema, mounts, inspect-before-facts, the

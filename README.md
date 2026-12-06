@@ -4,6 +4,9 @@ Student: Nikita Breslavskyi
 
 Student project for **Designing LLM/VLM Agents**.
 
+Every deliverable, with its file and reproduce command, is listed in
+[DELIVERABLES.md](DELIVERABLES.md).
+
 ## Setup
 
 Create your own repository with **Use this template**, then clone your new
@@ -309,7 +312,8 @@ and Python checks it before anything runs. Limits per run: 12 steps, USD 0.10,
   (`python -m agent_project --eval-live`; real calls, may cost money)
 - Checkpoint report with effectiveness, safety, time, usage, cost, the
   before/after table and the release recommendation:
-  [evidence/checkpoint-report.md](evidence/checkpoint-report.md)
+  [REPORT.md](REPORT.md) (two pages) and
+  [evidence/checkpoint-details.md](evidence/checkpoint-details.md)
   (`python -m agent_project --checkpoint-report`)
 
 **Taint guard.** Once a run has seen injected text (an image fact or a file

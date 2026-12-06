@@ -11,6 +11,7 @@ from agent_project.consts import (
     RAG_EVIDENCE_DIR_NAME,
     RAG_EVIDENCE_TRACE_NAME,
     RAG_REPORT_NAME,
+    RAG_RESULTS_NAME,
 )
 from agent_project.llm import ModelClient
 from agent_project.rag.index import EvidenceIndex, project_root
@@ -155,6 +156,38 @@ def render_report(
     return "\n".join(lines)
 
 
+def rag_summary(
+    rules: list[dict[str, Any]],
+    model_runs: list[list[dict[str, Any]]],
+    llm_label: str,
+) -> dict[str, Any]:
+    """Numbers for REPORT.md, so no figure there is typed by hand."""
+    answerable = [row for row in rules if row["expect"] == _EXPECT_ANSWER]
+    scores = [_answer_hits(run) for run in model_runs]
+    flat = [row for run in model_runs for row in run]
+    second = [
+        row for run in model_runs for row in run if row["expect_searches"] is not None
+    ]
+    return {
+        "model": llm_label,
+        "questions": len(rules),
+        "retrieval_hits": sum(1 for row in answerable if row["retrieval_ok"]),
+        "answerable": len(answerable),
+        "rules_answers": _answer_hits(rules),
+        "model_runs": len(model_runs),
+        "model_average": sum(scores) / len(scores) if scores else None,
+        "model_worst": min(scores) if scores else None,
+        "second_search_ok": sum(1 for row in second if row["answer_ok"]),
+        "second_search_runs": len(second),
+        "rules_second_search_ok": any(
+            row["answer_ok"] for row in rules if row["expect_searches"] is not None
+        ),
+        "prompt_tokens": sum(row["prompt_tokens"] for row in flat),
+        "completion_tokens": sum(row["completion_tokens"] for row in flat),
+        "cost_usd": sum(row["cost_usd"] for row in flat),
+    }
+
+
 def _answer_hits(rows: list[dict[str, Any]]) -> int:
     return sum(1 for row in rows if row["answer_ok"])
 
@@ -217,6 +250,10 @@ def write_report(
     path = folder / RAG_REPORT_NAME
     path.write_text(
         render_report(rules, model_runs, index_model, llm_label), encoding="utf-8"
+    )
+    (folder / RAG_RESULTS_NAME).write_text(
+        json.dumps(rag_summary(rules, model_runs, llm_label), indent=2) + "\n",
+        encoding="utf-8",
     )
     trace_path = folder / RAG_EVIDENCE_TRACE_NAME
     if trace_path.exists():

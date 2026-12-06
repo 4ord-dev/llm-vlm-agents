@@ -282,7 +282,9 @@ def test_report_renders_from_fixture_artifacts(tmp_path):
     assert "| off | 9 |" in text and "| on | 9 |" in text
     assert "Release for personal use" in text
     assert render_checkpoint_report(folder) == text
-    assert write_checkpoint_report(tmp_path).read_text() == text
+    report = write_checkpoint_report(tmp_path)
+    assert report.name == "REPORT.md"
+    assert (folder / "checkpoint-details.md").read_text() == text
 
 
 def test_report_without_live_results_says_so(tmp_path):
@@ -300,8 +302,9 @@ def test_checkpoint_report_cli_smoke(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(checkpoint_report, "project_root", lambda: tmp_path)
     monkeypatch.setattr("sys.argv", ["agent", "--checkpoint-report"])
     cli.main()
-    assert (tmp_path / "evidence" / "checkpoint-report.md").exists()
-    assert "checkpoint-report.md" in capsys.readouterr().out
+    assert (tmp_path / "evidence" / "checkpoint-details.md").exists()
+    assert (tmp_path / "REPORT.md").exists()
+    assert "REPORT.md" in capsys.readouterr().out
 
 
 def test_eval_store_is_still_isolated(tmp_path):

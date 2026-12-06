@@ -1,0 +1,16 @@
+{
+  "model": "NextBit / google/gemma-4-26b-a4b-it",
+  "questions": 13,
+  "retrieval_hits": 8,
+  "answerable": 9,
+  "rules_answers": 11,
+  "model_runs": 3,
+  "model_average": 13.0,
+  "model_worst": 13,
+  "second_search_ok": 3,
+  "second_search_runs": 3,
+  "rules_second_search_ok": false,
+  "prompt_tokens": 45320,
+  "completion_tokens": 4637,
+  "cost_usd": 0.00380018286
+}

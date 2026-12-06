@@ -139,7 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--checkpoint-report",
         action="store_true",
-        help="Write evidence/checkpoint-report.md from the saved evaluation results",
+        help="Write REPORT.md and evidence/checkpoint-details.md from saved results",
     )
     return parser
 
