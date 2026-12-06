@@ -5,7 +5,14 @@ from typing import Any, TypedDict
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
+from agent_project.consts import RAG_PLAN_FRAGMENT_CHARS
 from agent_project.rag.citations import compose_answer, verify_citations
+from agent_project.rag.decision import (
+    ACTION_ANSWER,
+    ACTION_ASK,
+    ACTION_READ_SOURCE,
+    ACTION_SEARCH_AGAIN,
+)
 from agent_project.rag.index import EvidenceIndex
 from agent_project.rag.route import (
     ROUTE_ABSTAIN,
@@ -40,6 +47,9 @@ class EvidenceState(TypedDict):
     citations: list[str]
     missing: str
     trace: list[str]
+    queries: list[str]
+    history: list[dict[str, Any]]
+    source: str
 
 
 def initial_state(question: str) -> EvidenceState:
@@ -57,14 +67,42 @@ def initial_state(question: str) -> EvidenceState:
         "citations": [],
         "missing": "",
         "trace": [],
+        "queries": [],
+        "history": [],
+        "source": "",
     }
 
 
-def build_graph(index: EvidenceIndex, compose=compose_answer):
-    """Compile the evidence graph. A checkpointer keeps the run state."""
+def _history_entry(query: str, hits: list[dict[str, Any]]) -> dict[str, Any]:
+    """What one search returned, short enough to show the planner."""
+    return {
+        "query": query,
+        "sources": [str(hit["source"]) for hit in hits],
+        "fragments": [
+            f"[{hit['source']} / {hit['heading']}] "
+            f"{' '.join(str(hit['text']).split())[:RAG_PLAN_FRAGMENT_CHARS]}"
+            for hit in hits
+        ],
+    }
+
+
+_PLAN_ROUTES = {
+    ACTION_ANSWER: "draft",
+    ACTION_SEARCH_AGAIN: ROUTE_RETRIEVE,
+    ACTION_READ_SOURCE: "read_source",
+    ACTION_ASK: ROUTE_ASK,
+}
+
+
+def build_graph(index: EvidenceIndex, compose=compose_answer, planner=None):
+    """Compile the evidence graph. A checkpointer keeps the run state.
+
+    With `planner` (a function from state to a NextStep) the model picks every
+    step after a search; without it the keyword rules in `route.py` do.
+    """
 
     def classify(state: EvidenceState) -> dict[str, Any]:
-        if is_ambiguous(state["question"]):
+        if planner is None and is_ambiguous(state["question"]):
             route = ROUTE_ASK
         else:
             route = ROUTE_RETRIEVE
@@ -75,6 +113,8 @@ def build_graph(index: EvidenceIndex, compose=compose_answer):
         update: dict[str, Any] = {
             "hits": hits,
             "searches": state["searches"] + 1,
+            "queries": state["queries"] + [state["query"]],
+            "history": state["history"] + [_history_entry(state["query"], hits)],
             "trace": state["trace"] + [f"retrieve:{state['query']}"],
         }
         if state["searches"] == 0:
@@ -82,8 +122,23 @@ def build_graph(index: EvidenceIndex, compose=compose_answer):
         return update
 
     def grade(state: EvidenceState) -> dict[str, Any]:
+        if planner is not None:
+            return plan(state)
         route = choose_route(state, index.read_source)
         return {"route": route, "trace": state["trace"] + [f"grade:{route}"]}
+
+    def plan(state: EvidenceState) -> dict[str, Any]:
+        step = planner(state)
+        update: dict[str, Any] = {
+            "route": _PLAN_ROUTES.get(step.action, ROUTE_ABSTAIN),
+            "missing": step.missing or "",
+            "trace": state["trace"] + [f"plan:{step.action}"],
+        }
+        if step.action == ACTION_SEARCH_AGAIN:
+            update["query"] = str(step.query).strip()
+        if step.action == ACTION_READ_SOURCE:
+            update["source"] = str(step.source)
+        return update
 
     def rewrite(state: EvidenceState) -> dict[str, Any]:
         query = rewritten_query(state["question"])
@@ -94,7 +149,7 @@ def build_graph(index: EvidenceIndex, compose=compose_answer):
         }
 
     def read_source(state: EvidenceState) -> dict[str, Any]:
-        source = _source_to_read(state, index)
+        source = state["source"] or _source_to_read(state, index)
         text = index.read_source(source)
         hit = {
             "source": source,
@@ -105,6 +160,7 @@ def build_graph(index: EvidenceIndex, compose=compose_answer):
         }
         return {
             "hits": [hit],
+            "history": state["history"] + [_history_entry(f"read {source}", [hit])],
             "tool_used": True,
             "trace": state["trace"] + [f"read_source:{source}"],
         }
@@ -134,14 +190,14 @@ def build_graph(index: EvidenceIndex, compose=compose_answer):
     def ask(state: EvidenceState) -> dict[str, Any]:
         return {
             "decision": _DECISION_ASK,
-            "answer": ask_text(),
+            "answer": state["missing"] or ask_text(),
             "citations": [],
             "trace": state["trace"] + ["ask"],
         }
 
     def abstain(state: EvidenceState) -> dict[str, Any]:
-        if state["missing"] == _CITE_MISS:
-            text = _CITE_MISS
+        if state["missing"]:
+            text = state["missing"]
         else:
             text = abstain_text(state["question"], state["hits"])
         return {
@@ -188,6 +244,8 @@ def build_graph(index: EvidenceIndex, compose=compose_answer):
             "rewrite": "rewrite",
             "read_source": "read_source",
             "abstain": "abstain",
+            "retrieve": "retrieve",
+            "ask": "ask",
         },
     )
     builder.add_edge("rewrite", "retrieve")
@@ -223,9 +281,10 @@ def run_evidence(
     *,
     thread_id: str = "desk",
     compose=compose_answer,
+    planner=None,
 ) -> EvidenceState:
     """Run one question. The checkpointer stores the final state on thread_id."""
-    graph = build_graph(index, compose)
+    graph = build_graph(index, compose, planner)
     return graph.invoke(
         initial_state(question),
         {"configurable": {"thread_id": thread_id}},

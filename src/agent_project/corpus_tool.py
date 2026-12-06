@@ -9,13 +9,14 @@ from agent_project.consts import (
     STATUS_NOT_FOUND,
     STATUS_OK,
 )
-from agent_project.rag.graph import run_evidence
+from agent_project.llm import ModelClient
 from agent_project.rag.index import (
     EvidenceIndex,
     HashEmbedder,
     build_index,
     default_corpus_dir,
 )
+from agent_project.rag.workflow import run_question
 from agent_project.results import ToolObservation, observation
 
 _DECISION_ANSWER = "answer"
@@ -44,10 +45,22 @@ def corpus_host(virtual: str) -> Path | None:
     return host
 
 
-def ask_corpus(question: str, index: EvidenceIndex | None = None) -> ToolObservation:
-    """Answer from retrieved fragments. Sources are cited only when retrieved."""
+def ask_corpus(
+    question: str,
+    index: EvidenceIndex | None = None,
+    *,
+    client: ModelClient | None = None,
+    max_calls: int = 0,
+) -> ToolObservation:
+    """Answer from retrieved fragments. Sources are cited only when retrieved.
+
+    With a client the model chooses the next step and writes the answer (at most
+    `max_calls` model calls); without one the keyword rules and a quote do.
+    """
     try:
-        state = run_evidence(question, index or shared_index())
+        state, calls = run_question(
+            question, index or shared_index(), client=client, max_calls=max_calls
+        )
     except Exception:
         return observation(STATUS_NOT_FOUND, CORPUS_UNAVAILABLE_MESSAGE)
     answered = state["decision"] == _DECISION_ANSWER
@@ -57,4 +70,5 @@ def ask_corpus(question: str, index: EvidenceIndex | None = None) -> ToolObserva
         sources=tuple(state["citations"]) if answered else (),
         decision=state["decision"],
         citations=list(state["citations"]) if answered else [],
+        model_calls=tuple(calls),
     )

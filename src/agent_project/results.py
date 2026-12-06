@@ -19,6 +19,7 @@ class ToolObservation:
     status: str = STATUS_OK
     confirm_subject: str | None = None
     sources: tuple[str, ...] = ()
+    model_calls: tuple[dict[str, Any], ...] = ()
 
 
 def observation(
@@ -28,6 +29,7 @@ def observation(
     virtual_path: str | None = None,
     confirm_subject: str | None = None,
     sources: tuple[str, ...] = (),
+    model_calls: tuple[dict[str, Any], ...] = (),
     **fields: Any,
 ) -> ToolObservation:
     """JSON the model sees: status plus a short message."""
@@ -41,4 +43,5 @@ def observation(
         status=status,
         confirm_subject=confirm_subject,
         sources=sources,
+        model_calls=model_calls,
     )

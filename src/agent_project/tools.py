@@ -47,6 +47,7 @@ from agent_project.consts import (
 )
 from agent_project.corpus_tool import ask_corpus
 from agent_project.interactive import compile_interactive
+from agent_project.llm import ModelClient
 from agent_project.mcp_client import (
     add_mcp_server,
     call_mcp_tool,
@@ -334,8 +335,15 @@ def execute_tool(
     arguments: str | dict[str, Any],
     gate: ConfirmationGate | None = None,
     policy: PolicyState | None = None,
+    *,
+    client: ModelClient | None = None,
+    model_calls: int = 0,
 ) -> ToolObservation:
-    """Run one named tool. Errors stay user-facing and use virtual paths."""
+    """Run one named tool. Errors stay user-facing and use virtual paths.
+
+    `client` and `model_calls` let ask_corpus use the agent's own model for at
+    most that many extra model steps.
+    """
     confirm = gate or ConfirmationGate()
     checks = policy or PolicyState(require_inspect=False)
     try:
@@ -354,7 +362,7 @@ def execute_tool(
             return extract_frames(store, args.path, args.count)
         if name == TOOL_ASK_CORPUS:
             args = _parse_args(AskCorpusArgs, arguments)
-            return ask_corpus(args.question)
+            return ask_corpus(args.question, client=client, max_calls=model_calls)
         if name == TOOL_READ_FILE:
             args = _parse_args(ReadFileArgs, arguments)
             result = read_file(store, args.path)

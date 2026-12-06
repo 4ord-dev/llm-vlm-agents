@@ -1,7 +1,7 @@
 """Retrieval, citations, and graph routes. Answer text is not the retriever."""
 
 from agent_project.rag.citations import cited_sources, verify_citations
-from agent_project.rag.graph import build_graph, run_evidence
+from agent_project.rag.graph import build_graph, initial_state, run_evidence
 from agent_project.rag.index import HashEmbedder, Hit, build_index, default_corpus_dir
 from agent_project.rag.route import ROUTE_ABSTAIN, ROUTE_READ_SOURCE, ROUTE_REWRITE
 
@@ -122,21 +122,7 @@ def test_graph_abstains_when_the_draft_cites_an_outside_source() -> None:
 
     graph = build_graph(index, bad_compose)
     result = graph.invoke(
-        {
-            "question": "Where is the printer manual?",
-            "query": "Where is the printer manual?",
-            "hits": [],
-            "first_hits": [],
-            "searches": 0,
-            "rewritten": False,
-            "tool_used": False,
-            "route": "",
-            "decision": "",
-            "answer": "",
-            "citations": [],
-            "missing": "",
-            "trace": [],
-        },
+        initial_state("Where is the printer manual?"),
         {"configurable": {"thread_id": "bad-cite"}},
     )
     assert result["decision"] == "abstain"

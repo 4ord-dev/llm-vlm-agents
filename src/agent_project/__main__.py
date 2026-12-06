@@ -15,6 +15,8 @@ from agent_project.consts import (
     DEFAULT_TRACE_NAME,
     EXIT_INTERRUPTED,
     PROVIDER_LOCAL,
+    RAG_MODE_MODEL,
+    RAG_MODES,
     TRACES_DIR_NAME,
 )
 from agent_project.llm import ModelClient
@@ -92,6 +94,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--rag-eval",
         action="store_true",
         help="Score the evidence questions and write evidence/rag-report.md",
+    )
+    parser.add_argument(
+        "--rag-mode",
+        choices=RAG_MODES,
+        default=RAG_MODE_MODEL,
+        help="model: the model picks the next step and writes the answer (default); "
+        "rules: offline keyword routing and a quoted answer",
     )
     parser.add_argument(
         "--vision-eval",
@@ -273,7 +282,19 @@ def main() -> None:
     if args.rag_eval or args.rag:
         from agent_project.rag.run import execute_rag
 
-        execute_rag(args.goal, eval_set=args.rag_eval)
+
+        def run_rag() -> None:
+            rag_client = None
+            if args.rag_mode == RAG_MODE_MODEL:
+                rag_client = client_from_settings(load_settings())
+            execute_rag(
+                args.goal,
+                eval_set=args.rag_eval,
+                mode=args.rag_mode,
+                client=rag_client,
+            )
+
+        execute(run_rag)
         return
     if args.tui:
         from agent_project.tui import run_tui

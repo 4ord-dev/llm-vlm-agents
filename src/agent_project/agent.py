@@ -413,7 +413,41 @@ def run_agent(
                 _skip_tool_call(call, run)
                 continue
             _run_tool_call(
-                call, store, run, confirm, checks, ask_confirm, profile.supports_vision
+                call,
+                store,
+                run,
+                confirm,
+                checks,
+                ask_confirm,
+                profile.supports_vision,
+                client,
+                max_steps,
+            )
+
+
+def _count_tool_model_calls(tool: str, result: Any, run: _Run) -> None:
+    """Add the model calls a tool made (ask_corpus) to the run's totals and trace."""
+    for made in result.model_calls:
+        run.steps += 1
+        run.cost_usd += _usage_cost(made.get("usage"))
+        run.latency_ms += int(made.get("latency_ms") or 0)
+        run.prompt_tokens += _usage_int(made.get("usage"), "prompt_tokens")
+        run.completion_tokens += _usage_int(made.get("usage"), "completion_tokens")
+        if run.trace_path is not None:
+            append_trace(
+                run.trace_path,
+                "model",
+                {
+                    "step": run.steps,
+                    "via": tool,
+                    "cost_usd": run.cost_usd,
+                    "provider": made.get("provider"),
+                    "model": made.get("model"),
+                    "latency_ms": made.get("latency_ms"),
+                    "usage": made.get("usage"),
+                    "finish_reason": made.get("finish_reason"),
+                    "tool_names": [c.get("name") for c in made.get("tool_calls") or []],
+                },
             )
 
 
@@ -439,16 +473,27 @@ def _run_tool_call(
     checks: PolicyState,
     ask_confirm: Callable[[str, str], bool] | None,
     vision: bool,
+    client: ModelClient,
+    max_steps: int,
 ) -> None:
     """Execute one tool call and append its observation (and image) to the run."""
+    # Model calls a tool makes count as model steps; keep one for the final answer.
+    spare_steps = max(max_steps - run.steps - 1, 0)
     arguments = call.get("arguments") or "{}"
     if call["name"] == "inspect_image" and not vision:
         run.notice = NO_VISION_NOTICE
         result = observation(STATUS_UNSUPPORTED, NO_VISION_TOOL_MESSAGE)
     else:
         result = execute_tool(
-            store, call["name"], arguments, gate=confirm, policy=checks
+            store,
+            call["name"],
+            arguments,
+            gate=confirm,
+            policy=checks,
+            client=client,
+            model_calls=spare_steps,
         )
+    _count_tool_model_calls(call["name"], result, run)
     subject = result.confirm_subject or result.virtual_path
     if (
         result.status == STATUS_CONFIRMATION_REQUIRED

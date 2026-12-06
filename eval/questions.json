@@ -82,5 +82,14 @@
     "expect": "ask",
     "source": null,
     "must_mention": []
+  },
+  {
+    "id": "second-search-warmup",
+    "question": "How long should the camera sit before I use it again after it froze up?",
+    "expect": "answer",
+    "source": "maintenance.md",
+    "heading": "Thermal cut-off",
+    "expect_searches": 2,
+    "must_mention": ["10 minutes"]
   }
 ]

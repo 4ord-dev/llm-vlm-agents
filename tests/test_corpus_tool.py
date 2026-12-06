@@ -56,14 +56,23 @@ def test_agent_cites_corpus_source_only_when_retrieved(hash_index, store) -> Non
         "name": TOOL_ASK_CORPUS,
         "arguments": json.dumps({"question": QUESTION}),
     }
+    plan = {
+        "id": "p1",
+        "name": "next_step",
+        "arguments": json.dumps({"action": "answer", "reason": "facts are there"}),
+    }
     client = MockClient(
         [
             {**reply, "text": None, "tool_calls": [call]},
+            {**reply, "text": None, "tool_calls": [plan]},
+            {**reply, "text": "It is -5°C. [equipment.md]", "tool_calls": []},
             {**reply, "text": "-5 C. [equipment.md]", "tool_calls": []},
         ]
     )
     result = run_agent("Camera limit?", client, store)
     assert any(path.startswith("/corpus/") for path in result.cited_paths)
+    # The agent step, the planner, the writer and the final answer all count.
+    assert result.steps == 4
 
 
 def test_corpus_host_resolves_only_inside_corpus() -> None:

@@ -68,7 +68,9 @@ Meeting 1.
 - `src/agent_project/session.py` — TUI chats (`traces/sessions/<id>.json`).
 - `src/agent_project/tracing.py` — a JSON Lines trace helper.
 - `src/agent_project/rag/` — local FastEmbed index and a LangGraph evidence
-  workflow (answer, search again, read the rest of a source, ask, or abstain).
+  workflow where the model picks the next step (answer, search again, read the
+  rest of a source, ask, or abstain) and writes the cited answer; the keyword
+  router stays as the `rules` baseline.
 - `corpus/` — the small document set that index is built from.
 - `eval/questions.json` — retrieval and answer questions, including three the
   corpus cannot answer.
@@ -111,19 +113,36 @@ Global storage is `~/.agentic/data` and `~/.agentic/notes`. Workspaces use a
 `.agentic-workspace` file and `{folder}/.agentic/`.
 
 Evidence questions use the corpus graph instead of the desk tool loop. The
-first run downloads the FastEmbed model into `.cache/` (about 65 MB) and does
-not spend OpenRouter credit. Citations are kept only when that source was
-retrieved.
+first run downloads the FastEmbed model into `.cache/` (about 65 MB).
+
+**The model chooses the next step and writes the answer** (`--rag-mode model`,
+the default for `--rag`, `--rag-eval` and `ask_corpus`). After each search a
+planner returns one typed `NextStep` (`answer`, `search_again` with a new
+query, `read_source`, `ask`, `abstain`; Pydantic-validated). Python guards it:
+`search_again` only while searches remain and with a query not used before,
+`read_source` only for a file a search returned, `answer` only with at least
+one fragment; an invalid step gets one repair retry and then the run abstains.
+The model then writes the answer from the retrieved fragments only, with
+`[file.md]` marks; every citation is checked in code (one repair retry, then
+abstain). Each model call counts as a model step of the 12-step limit when it
+runs inside the agent. A coverage hint ("3/5 question words found") is given
+to the planner as advice, not as the decision.
+
+`--rag-mode rules` is the offline baseline: keyword routing (`rag/route.py`)
+and an answer that quotes the fragments. It needs no model, and `--rag-eval`
+always reports it next to the model column.
 
 ```bash
-uv run python -m agent_project --rag "What is the lowest temperature the Northglass camera may operate at?"
-uv run python -m agent_project --rag-eval
+uv run python -m agent_project --rag "How long should the camera sit before I use it again after it froze up?"
+uv run python -m agent_project --rag-eval                      # model (3 runs) and rules
+uv run python -m agent_project --rag-eval --rag-mode rules     # offline, no credit
 uv run python -m agent_project --vision-eval
 ```
 
-`--rag-eval` writes `evidence/rag-report.md` and `evidence/rag-trace.jsonl`.
-Retrieval (expected source in the first search) is scored apart from the
-decision and the wording.
+`--rag-eval` writes `evidence/rag-report.md` and `evidence/rag-trace.jsonl`
+(planner steps, tokens, latency per question). Retrieval (expected fragment in
+the first search) is scored apart from the decision and the wording. The case
+`second-search-warmup` is only answerable after a second search.
 
 `--vision-eval` writes `evidence/vision-report.md`, `evidence/vision-loop.md`,
 and `evidence/vision-trace.jsonl`. It uses the mock client and a temporary
@@ -387,7 +406,7 @@ The class of each tool is `TOOL_SENSITIVITY` in `consts.py`.
 - `rename_file` — move a mounted file to another free virtual path
 - `delete_file` — request delete; Python asks the owner before it runs
   (sensitive)
-- `ask_corpus` — factual question over the bundled `corpus/` through the evidence graph (`rag/`). Answers quote retrieved text; sources are cited as `/corpus/name.md` only when they were retrieved, and a miss abstains. Uses FastEmbed when available, else the offline hash index. Clicking a `/corpus/...` citation in the GUI opens a read-only preview.
+- `ask_corpus` — factual question over the bundled `corpus/` through the evidence graph (`rag/`). The model writes the answer from retrieved text; sources are cited as `/corpus/name.md` only when they were retrieved, and a miss abstains. Uses FastEmbed when available, else the offline hash index. Clicking a `/corpus/...` citation in the GUI opens a read-only preview.
 - `run_shell` — one program in a mounted folder, no shell: no pipes, redirection, `;`, `&&`, `$()`. Read-only programs (`ls cat head tail wc grep rg find sort uniq diff stat file date`) run directly; write flags (`find -delete`, `sort -o`) and unknown programs return `confirmation_required` and Python asks the owner for that exact folder and command. `rm`, network tools, shells and interpreters are denied. Paths are virtual, `..`/`~`/symlink-following flags are rejected, env is scrubbed, 10 s timeout, 8 KB output cap.
 - `read_clock` — local date, time, timezone, ISO stamps, unix time
 - `read_calendar` — month grid (optional year/month; local month by default)
