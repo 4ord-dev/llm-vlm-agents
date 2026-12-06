@@ -90,7 +90,7 @@ class AppSettings:
     temperature: float = MODEL_TEMPERATURE
     supports_vision: str = CAPABILITY_AUTO
     supports_tools: str = CAPABILITY_AUTO
-    allow_interactive: bool = True
+    allow_interactive: bool = False
 
 
 def load_settings(
@@ -138,7 +138,7 @@ def load_settings(
         supports_vision=_capability(_option(file_values, _KEY_VISION)),
         supports_tools=_capability(_option(file_values, _KEY_TOOLS)),
         allow_interactive=_capability(_option(file_values, _KEY_INTERACTIVE))
-        != CAPABILITY_NO,
+        == CAPABILITY_YES,
     )
 
 

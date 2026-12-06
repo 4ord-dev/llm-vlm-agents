@@ -1,5 +1,7 @@
 """Pydantic argument schemas for the course tools."""
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from agent_project.consts import (
@@ -29,6 +31,7 @@ from agent_project.consts import (
     MIN_CALENDAR_YEAR,
     NOTES_MOUNT_VIRTUAL,
     SHELL_MAX_COMMAND_CHARS,
+    WIDGET_MAX_TITLE_CHARS,
 )
 
 
@@ -449,4 +452,21 @@ class ExtractFramesArgs(BaseModel):
         ge=1,
         le=MAX_VIDEO_FRAMES,
         description="How many evenly spaced frames to save.",
+    )
+
+
+class ShowWidgetArgs(BaseModel):
+    """Show a native widget in the chat, described as data."""
+
+    title: str = Field(
+        min_length=1,
+        max_length=WIDGET_MAX_TITLE_CHARS,
+        description="Short label shown above the widget.",
+    )
+    spec: dict[str, Any] = Field(
+        description=(
+            "Widget spec object: state (dict of values) and root (a node). "
+            "Node types: column, row, heading, text, button, input, slider, "
+            "toggle, select, list, grid, progress, divider."
+        )
     )

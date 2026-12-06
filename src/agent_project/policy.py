@@ -12,7 +12,7 @@ class PolicyState:
 
     inspected_paths: set[str] = field(default_factory=set)
     require_inspect: bool = True
-    allow_interactive: bool = True
+    allow_interactive: bool = False
 
     def mark_inspected(self, virtual_path: str) -> None:
         self.inspected_paths.add(virtual_path)

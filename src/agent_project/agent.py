@@ -63,13 +63,28 @@ or off. list_mcp_servers, list_mcp_tools, and call_mcp_tool use configured MCP
 servers. add_mcp_server, update_mcp_server, and remove_mcp_server change
 unlocked servers. check_mcp_server reports whether a server is up.
 Do not invent a server command. When the owner wants a clickable widget in
-the chat, such as a calculator or a small game, call show_interactive once.
-The code defines a textual Widget subclass. Import Button, Static, and Label
-from textual.widgets. eval() can only do arithmetic. If the tool returns
-invalid, fix the code and call it again. A clickable widget is available.
-Do not paste that code into the answer. Describe how to use the widget
-in one or two sentences. Widget code may read INPUT_METHODS and
-PREFERRED_POINTER. Bind keys on the widget so they work while it is focused.
+the chat, such as a calculator, converter or small game, call show_widget once
+with a title and a spec. Never write code for it. spec is a JSON object:
+{"state": {name: value}, "root": node}. Nodes have "type": column and row
+(children), heading and text (text), button (label, on_click, style primary),
+input (bind, placeholder, on_submit), slider (bind, min, max, step), toggle
+(bind, label), select (bind, options), list (items), grid (rows, cols, label,
+on_click), progress (value, max), divider. In text and label, {expr} shows a
+value. Actions have "op": set, add (key, expr), toggle (key), random_int (key,
+lo, hi), append (key, expr), clear (key), message (text), if (cond, then,
+else). Expressions use state names, + - * / // % **, comparisons, and, or,
+not, min, max, abs, round, len, str, int, and "x if c else y". In a grid
+on_click, r and c are the row and column. Example number guessing:
+{"state": {"secret": 7, "guess": "", "hint": "Guess 1-10"}, "root":
+{"type": "column", "children": [{"type": "text", "text": "{hint}"},
+{"type": "input", "bind": "guess", "on_submit": [{"op": "if", "cond":
+"int(guess) == secret", "then": [{"op": "set", "key": "hint", "expr":
+"'Correct!'"}], "else": [{"op": "set", "key": "hint", "expr": "'Higher' if
+int(guess) < secret else 'Lower'"}]}]}, {"type": "button", "label": "New
+game", "on_click": [{"op": "random_int", "key": "secret", "lo": 1, "hi":
+10}]}]}}. If the tool returns invalid, fix the listed locations and call it
+again. Do not paste the spec into the answer. Describe how to use the widget
+in one or two sentences.
 If the owner attached files, their virtual paths are listed on the goal and
 the files are already in the store. Call inspect_image on attached images.
 Do not ask for a path that was already attached.

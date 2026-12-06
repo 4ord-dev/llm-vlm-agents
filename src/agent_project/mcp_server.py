@@ -3,6 +3,7 @@
 import asyncio
 import json
 import socket
+from typing import Any
 
 import uvicorn
 from mcp.server import MCPServer
@@ -30,15 +31,19 @@ from agent_project.note_drawer import (
     remove_note,
     update_note,
 )
+from agent_project.settings import load_settings
 from agent_project.shell_tool import run_shell
 from agent_project.store_tools import list_store, read_file, search_store
 from agent_project.time_tools import read_calendar, read_clock
+from agent_project.widget_check import format_errors, validate_spec
 from agent_project.write_tools import create_file, delete_file, rename_file
 
 
 def make_mcp_server(
     store: Store | None = None,
     gate: ConfirmationGate | None = None,
+    *,
+    allow_interactive: bool = False,
 ) -> MCPServer:
     """Build a stdio MCP server that calls the agent tool functions."""
     mounted = store or default_store()
@@ -119,6 +124,22 @@ def make_mcp_server(
         """Sensitive: delete a /notes drawer note after a real Python grant."""
         return remove_note(mounted, path, confirm).text
 
+    def show_widget_tool(title: str, spec: dict[str, Any]) -> str:
+        """Validate a declarative widget spec. Returns the spec when accepted."""
+        _spec, errors = validate_spec({**spec, "title": title})
+        if errors:
+            return json.dumps(
+                {"status": STATUS_INVALID, "message": format_errors(errors)}
+            )
+        return json.dumps(
+            {
+                "status": STATUS_OK,
+                "title": title,
+                "spec": spec,
+                "message": "Widget accepted. Render it natively.",
+            }
+        )
+
     def show_interactive_tool(title: str, code: str) -> str:
         """Compile an Agentic interactive widget. Returns engine metadata and code."""
         _widget, error = compile_interactive(code)
@@ -156,13 +177,15 @@ def make_mcp_server(
     server.add_tool(create_note_tool, name="create_note")
     server.add_tool(update_note_tool, name="update_note")
     server.add_tool(remove_note_tool, name="remove_note")
-    server.add_tool(show_interactive_tool, name="show_interactive")
-    server.add_tool(interactive_engine_tool, name="interactive_engine")
+    server.add_tool(show_widget_tool, name="show_widget")
+    if allow_interactive:
+        server.add_tool(show_interactive_tool, name="show_interactive")
+        server.add_tool(interactive_engine_tool, name="interactive_engine")
     return server
 
 
 def main() -> None:
-    make_mcp_server().run("stdio")
+    make_mcp_server(allow_interactive=load_settings().allow_interactive).run("stdio")
 
 
 def main_http() -> None:
@@ -177,7 +200,9 @@ async def _serve_http() -> None:
     sockets = bind_listeners(addresses, MCP_HTTP_PORT)
     if not sockets:
         raise SystemExit(1)
-    app = make_mcp_server().streamable_http_app(
+    app = make_mcp_server(
+        allow_interactive=load_settings().allow_interactive
+    ).streamable_http_app(
         streamable_http_path=MCP_HTTP_PATH,
         transport_security=_security(addresses),
         host=MCP_HTTP_HOST,

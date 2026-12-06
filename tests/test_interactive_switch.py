@@ -2,7 +2,12 @@
 
 import json
 
-from agent_project.consts import STATUS_DENIED, STATUS_OK, TOOL_SHOW_INTERACTIVE
+from agent_project.consts import (
+    STATUS_DENIED,
+    STATUS_OK,
+    TOOL_SHOW_INTERACTIVE,
+    TOOL_SHOW_WIDGET,
+)
 from agent_project.interactive import interactive_request
 from agent_project.policy import PolicyState
 from agent_project.settings import load_settings
@@ -16,9 +21,10 @@ def _names(policy: PolicyState) -> set[str]:
 
 
 def test_switch_hides_and_denies_the_tool(store) -> None:
-    off = PolicyState(allow_interactive=False)
-    assert TOOL_SHOW_INTERACTIVE in _names(PolicyState())
+    off = PolicyState()
+    assert TOOL_SHOW_INTERACTIVE in _names(PolicyState(allow_interactive=True))
     assert TOOL_SHOW_INTERACTIVE not in _names(off)
+    assert TOOL_SHOW_WIDGET in _names(off)
     result = execute_tool(
         store,
         TOOL_SHOW_INTERACTIVE,
@@ -38,8 +44,10 @@ def test_ui_renders_only_accepted_widgets() -> None:
     assert interactive_request("{bad", accepted) is None
 
 
-def test_setting_reads_env_and_defaults_on(tmp_path, monkeypatch) -> None:
+def test_setting_reads_env_and_defaults_off(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("ALLOW_INTERACTIVE", raising=False)
+    assert not load_settings(tmp_path / "none.env", tmp_path).allow_interactive
+    monkeypatch.setenv("ALLOW_INTERACTIVE", "on")
     assert load_settings(tmp_path / "none.env", tmp_path).allow_interactive
     monkeypatch.setenv("ALLOW_INTERACTIVE", "off")
     assert not load_settings(tmp_path / "none.env", tmp_path).allow_interactive

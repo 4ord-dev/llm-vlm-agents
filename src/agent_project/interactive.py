@@ -19,7 +19,6 @@ from agent_project.consts import (
     INTERACTIVE_READOUT_ATTR,
     INTERACTIVE_REFRESH_LABEL,
     MAX_CALC_EXPR_CHARS,
-    MAX_CALC_POW,
     MAX_INTERACTIVE_CODE_CHARS,
     MAX_INTERACTIVE_PER_TURN,
     MOUSE_RIGHT_BUTTON,
@@ -28,6 +27,7 @@ from agent_project.consts import (
     STATUS_OK,
 )
 from agent_project.interactive_input import detect_input_methods
+from agent_project.widget_expr import evaluate
 
 
 def interactive_request(arguments: Any, observation: str) -> tuple[str, str] | None:
@@ -73,14 +73,6 @@ _BANNED_CALLS = frozenset(
 )
 _ALLOWED_DUNDER = frozenset({"__init__"})
 _ID_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
-_BINOPS = {
-    ast.Add: lambda left, right: left + right,
-    ast.Sub: lambda left, right: left - right,
-    ast.Mult: lambda left, right: left * right,
-    ast.Div: lambda left, right: left / right,
-    ast.FloorDiv: lambda left, right: left // right,
-    ast.Mod: lambda left, right: left % right,
-}
 _marked: dict[type, type] = {}
 _shown = 0
 _IMPORT_HINT = (
@@ -629,31 +621,4 @@ def _safe_eval(expression: object) -> float | int:
     text = expression if isinstance(expression, str) else str(expression)
     if len(text) > MAX_CALC_EXPR_CHARS:
         raise ValueError("That expression is too long.")
-    try:
-        tree = ast.parse(text, mode="eval")
-    except SyntaxError as error:
-        raise ValueError("That expression is not arithmetic.") from error
-    return _eval_node(tree.body)
-
-
-def _eval_node(node: ast.AST) -> float | int:
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
-        return node.value
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
-        value = _eval_node(node.operand)
-        if isinstance(node.op, ast.USub):
-            return -value
-        return value
-    if isinstance(node, ast.BinOp) and type(node.op) in _BINOPS:
-        left = _eval_node(node.left)
-        right = _eval_node(node.right)
-        return _BINOPS[type(node.op)](left, right)
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
-        return _power(_eval_node(node.left), _eval_node(node.right))
-    raise ValueError("Only arithmetic is available.")
-
-
-def _power(left: float | int, right: float | int) -> float | int:
-    if abs(right) > MAX_CALC_POW:
-        raise ValueError("That power is too large.")
-    return left**right
+    return evaluate(text, {}, arithmetic_only=True)

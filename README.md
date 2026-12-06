@@ -222,18 +222,26 @@ report no USD cost. Replies from local servers are normalized: `arguments` as
 an object, a missing tool-call `id`, and `content: null` are accepted, and an
 empty reply is retried once.
 
-A reply can include a clickable widget. The agent calls `show_interactive`
-with Python that defines `class Interactive(textual.widget.Widget)`. The chat
-shows the widget and keeps the source hidden until you press **Show code**.
-Allowed imports are `textual`, `random`, and `math`.
+A reply can include a small native widget (counter, game, converter, form).
+The agent calls `show_widget` with `title` and `spec`, a JSON object: `state`
+(named values) and `root` (a tree of `column`, `row`, `heading`, `text`,
+`button`, `input`, `slider`, `toggle`, `select`, `list`, `grid`, `progress`,
+`divider` nodes). Buttons run actions (`set`, `add`, `toggle`, `random_int`,
+`append`, `clear`, `message`, `if`). Expressions are a tiny arithmetic
+language (`state.x + 1`, `min`, `max`, `abs`, `round`, `len`, `str`, `int`; `int` of non-numeric text is 0).
+There is no model-written Python and nothing is executed from the spec
+except these actions.
 
-**Risk.** The widget code comes from the model and runs inside the app
-process. It is checked by an AST allowlist (no files, processes, network,
-`eval`, or dunder tricks), but that is a filter, not a sandbox: treat it as
-trusted-with-limits, not as isolation from a hostile model or file. A widget
-is shown only when Python accepted its code. To switch the feature off
-completely (the tool is hidden from the model and any call is denied), set
-`ALLOW_INTERACTIVE=off` in `.env` or the environment.
+Python validates the spec first (schema, state keys, expressions, a dry run of
+every event). A bad spec returns `invalid` to the model with exact locations
+such as `root.children[2].on_click[0].expr`, so it fixes itself. If a widget
+still fails while you use it, the chat shows an error card with **Retry**
+and **Ask agent to fix**. **Show code** shows the JSON spec.
+
+Legacy `show_interactive` (model-written Python) is off by default and hidden
+from the model. Set `ALLOW_INTERACTIVE=on` to enable it; it is an AST filter,
+not a sandbox. Old sessions that contain such widgets show a compact
+"Legacy widget" card and never run the code.
 
 ## Voice (optional, off by default)
 

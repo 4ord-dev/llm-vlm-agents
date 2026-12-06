@@ -14,6 +14,7 @@ from agent_project.consts import (
     TOOL_SHOW_INTERACTIVE,
 )
 from agent_project.interactive import reset_interactive_count
+from agent_project.policy import PolicyState
 from agent_project.tools import execute_tool
 from agent_project.tui import RunTurn
 
@@ -54,6 +55,9 @@ class _Host(App[None]):
         )
 
 
+_LEGACY_ON = PolicyState(allow_interactive=True)
+
+
 def _payload(observation) -> dict:
     return json.loads(observation.text)
 
@@ -64,6 +68,7 @@ def test_show_interactive_hides_the_source_from_the_model(store) -> None:
         store,
         TOOL_SHOW_INTERACTIVE,
         {"title": "Add one", "code": _WIDGET},
+        policy=_LEGACY_ON,
     )
     body = _payload(ready)
     assert body["status"] == STATUS_OK
@@ -81,6 +86,7 @@ def test_show_interactive_hides_the_source_from_the_model(store) -> None:
                 "    pass\n"
             ),
         },
+        policy=_LEGACY_ON,
     )
     assert _payload(blocked)["status"] == STATUS_INVALID
     reset_interactive_count()

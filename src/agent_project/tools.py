@@ -1,5 +1,6 @@
 """Tool schemas and dispatch. Arguments are validated at the call site."""
 
+import json
 from typing import Any
 
 import openai
@@ -37,6 +38,7 @@ from agent_project.consts import (
     TOOL_SEARCH_STORE,
     TOOL_SET_DESK_MCP,
     TOOL_SHOW_INTERACTIVE,
+    TOOL_SHOW_WIDGET,
     TOOL_UPDATE_MCP_SERVER,
     TOOL_UPDATE_NOTE,
 )
@@ -79,6 +81,7 @@ from agent_project.models import (
     SearchStoreArgs,
     SetDeskMcpArgs,
     ShowInteractiveArgs,
+    ShowWidgetArgs,
     UpdateMcpServerArgs,
     UpdateNoteArgs,
 )
@@ -97,6 +100,7 @@ from agent_project.store_tools import list_store, read_file, search_store
 from agent_project.time_tools import read_calendar, read_clock
 from agent_project.video_tool import extract_frames
 from agent_project.vision_tools import inspect_image, record_image_facts
+from agent_project.widget_check import format_errors, validate_spec
 from agent_project.write_tools import create_file, delete_file, rename_file
 
 TOOL_SPECS: list[dict[str, Any]] = [
@@ -259,6 +263,16 @@ TOOL_SPECS: list[dict[str, Any]] = [
         description="Check whether one MCP server is up and list the tools it exposes.",
     ),
     openai.pydantic_function_tool(
+        ShowWidgetArgs,
+        name=TOOL_SHOW_WIDGET,
+        description=(
+            "Show a small native widget in the chat (counter, game, form, "
+            "converter). Describe it as data: state plus a tree of nodes. "
+            "Python validates it and returns invalid with exact locations "
+            "when something is wrong. Do not paste the spec into the answer."
+        ),
+    ),
+    openai.pydantic_function_tool(
         ShowInteractiveArgs,
         name=TOOL_SHOW_INTERACTIVE,
         description=(
@@ -282,6 +296,16 @@ def specs_for(policy: PolicyState) -> list[dict[str, Any]]:
     return [
         spec for spec in TOOL_SPECS if spec["function"]["name"] != TOOL_SHOW_INTERACTIVE
     ]
+
+
+def _spec_dict(spec: dict[str, Any] | str) -> dict[str, Any]:
+    if isinstance(spec, dict):
+        return spec
+    try:
+        loaded = json.loads(spec)
+    except json.JSONDecodeError:
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
 
 
 def _parse_args(model, arguments: str | dict[str, Any]):
@@ -416,6 +440,16 @@ def execute_tool(
         if name == TOOL_CHECK_MCP_SERVER:
             args = _parse_args(CheckMcpServerArgs, arguments)
             return check_mcp_server(args.name)
+        if name == TOOL_SHOW_WIDGET:
+            args = _parse_args(ShowWidgetArgs, arguments)
+            spec, errors = validate_spec({**_spec_dict(args.spec), "title": args.title})
+            if errors:
+                return observation(STATUS_INVALID, format_errors(errors), errors=errors)
+            return observation(
+                STATUS_OK,
+                f"Widget ready: {args.title}. The owner sees it in the chat.",
+                title=args.title,
+            )
         if name == TOOL_SHOW_INTERACTIVE:
             if not checks.allow_interactive:
                 return observation(STATUS_DENIED, INTERACTIVE_DISABLED_MESSAGE)
