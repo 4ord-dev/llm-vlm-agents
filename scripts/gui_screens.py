@@ -17,11 +17,12 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from agent_project.gui.chat_view import ChatTranscript  # noqa: E402
 from agent_project.gui.citations import PreviewDialog  # noqa: E402
-from agent_project.gui.style import GLASS_QSS  # noqa: E402
+from agent_project.gui.theme import GLASS_QSS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SCREENS = ROOT / "notes" / "screens"
 WINDOW_SIZE = (860, 560)
+SETTLE_PASSES = 5
 _BACKDROP = QColor("#12151c")
 
 GUESS_SPEC = {
@@ -119,7 +120,125 @@ def phase_b(folder: Path) -> None:
         dialog.close()
 
 
-PHASES = {"A": phase_a, "B": phase_b}
+def _window(home: Path):
+    """A window on an empty home and a folder without .env, so defaults show."""
+    from agent_project.consts import AGENTIC_HOME_ENV
+    from agent_project.gui.app import AgenticWindow
+
+    QApplication.instance().setStyleSheet(GLASS_QSS)
+    os.environ[AGENTIC_HOME_ENV] = str(home / "home")
+    os.chdir(home)
+    window = AgenticWindow()
+    window.resize(1180, 760)
+    window.show()
+    return window
+
+
+def _grab(window: QWidget, overlay: QWidget | None = None, anchor=None) -> QPixmap:
+    """Window pixels with an optional popup painted on top at `anchor`."""
+    for _ in range(SETTLE_PASSES):
+        QApplication.processEvents()
+    shot = window.grab()
+    if overlay is None:
+        return shot
+    overlay.ensurePolished()
+    overlay.adjustSize()
+    painter = QPainter(shot)
+    painter.drawPixmap(anchor, overlay.grab())
+    painter.end()
+    return shot
+
+
+def _store(shot: QPixmap, folder: Path, name: str) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    shot.save(str(folder / name))
+    print(folder / name)
+
+
+def _seed_chats(window) -> None:
+    from agent_project.session import empty_session, save_chat
+
+    for title in ("Printer in the hallway", "Ship board CARD-042", "Weekly notes"):
+        chat = empty_session()
+        chat["turns"] = [{"goal": title, "answer": "ok"}]
+        save_chat(chat, window._chat.chats_root)
+    window._reload_chats()
+
+
+def phase_d(folder: Path) -> None:
+    from PySide6.QtCore import QPoint
+
+    from agent_project.board_image import write_desk_images
+    from agent_project.gui.confirm_dialog import ConfirmDialog
+    from agent_project.gui.settings_dialog import SettingsDialog
+
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        images = write_desk_images(home / "images")
+        window = _window(home)
+        _seed_chats(window)
+        _store(_grab(window), folder, "empty-state.png")
+
+        previews = [(f"/data/{name}", path) for name, path in list(images.items())[:2]]
+        window._log.add_user("What do these two boards say?", previews)
+        window._log.tooltip_for = lambda virtual: virtual
+        window._log.add_agent(
+            "The first board says **SHIP** for CARD-042. The second one says HOLD.",
+            cited=["/data/board-ship.png", "/data/board-hold.png"],
+            fields=["status", "ticket"],
+        )
+        _store(_grab(window), folder, "conversation-attachments.png")
+
+        panel = window._log.add_activity()
+        panel.add_calls(["inspect_image", "record_image_facts"])
+        panel.finish_call("inspect_image", {"path": "/data/board-ship.png"}, "{}")
+        panel.refresh(3.0, 2)
+        window._set_busy(True)
+        _store(_grab(window), folder, "running-steps.png")
+        window._set_busy(False)
+        panel.finish(3, 4.0)
+        _store(_grab(window), folder, "finished-collapsed.png")
+
+        window._log.add_widget("Number guess", GUESS_SPEC)
+        _store(_grab(window), folder, "widget-guess.png")
+
+        window._log.add_error("Could not reach the model endpoint.", True)
+        _store(_grab(window), folder, "error-card.png")
+
+        pill = window._topbar.model_pill
+        menu = pill.build_menu()
+        anchor = pill.mapTo(window, pill.rect().bottomLeft())
+        _store(_grab(window, menu, anchor), folder, "model-pill-menu.png")
+
+        settings = window._chat.settings
+        settings.provider = "local"
+        settings.local_model = "local-gguf"
+        dialog = SettingsDialog(settings)
+        dialog.show()
+        QApplication.processEvents()
+        _store(dialog.grab(), folder, "settings-local-provider.png")
+        dialog.close()
+
+        confirm = ConfirmDialog(
+            "delete_file", "/data/preferences.txt", "Delete the preferences file."
+        )
+        confirm.show()
+        QApplication.processEvents()
+        _store(confirm.grab(), folder, "confirm-delete.png")
+        confirm.close()
+
+        first_id = window._chat_list.chat_ids()[0]
+        listing = window._chat_list
+        context = listing.context_menu(first_id)
+        spot = listing.mapTo(window, QPoint(40, 140))
+        _store(_grab(window, context, spot), folder, "chat-list-panel.png")
+
+        window.resize(900, 640)
+        _store(_grab(window), folder, "narrow-900px.png")
+        window.close()
+
+
+PHASES = {"A": phase_a, "B": phase_b, "D": phase_d}
 
 
 def main() -> None:

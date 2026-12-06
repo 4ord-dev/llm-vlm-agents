@@ -9,8 +9,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QLabel, QToolButton, QVBoxLayout
 
 from agent_project.consts import (
+    GUI_COLLAPSED_ARROW,
+    GUI_PILL_ARROW,
     GUI_STEPS_ACTIVE_TITLE,
     GUI_STEPS_DONE_TITLE,
+    GUI_STEPS_WORD,
     STATUS_OK,
 )
 
@@ -118,6 +121,7 @@ class ActivityPanel(QFrame):
         self._body.setVisible(expanded)
 
     def _title(self, prefix: str) -> str:
-        arrow = "▾" if self._header.isChecked() else "▸"
-        steps = f" · step {self._step}" if self._step else ""
-        return f"{arrow} {prefix}{steps} · {self._elapsed_s:.0f}s"
+        arrow = GUI_PILL_ARROW if self._header.isChecked() else GUI_COLLAPSED_ARROW
+        noun = GUI_STEPS_WORD if self._step == 1 else GUI_STEPS_WORD + "s"
+        steps = f" · {self._step} {noun}" if self._step else ""
+        return f"{prefix}{steps} · {self._elapsed_s:.0f}s {arrow}"

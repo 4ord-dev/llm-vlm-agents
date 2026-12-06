@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QImage, QKeyEvent
 from PySide6.QtWidgets import QPlainTextEdit
 
-from agent_project.consts import GUI_COMPOSER_MAX_LINES
+from agent_project.consts import GUI_COMPOSER_MAX_LINES, GUI_COMPOSER_PAD_PX
 
 _ENTER_KEYS = (Qt.Key.Key_Return, Qt.Key.Key_Enter)
 
@@ -48,8 +48,17 @@ class Composer(QPlainTextEdit):
         super().insertFromMimeData(source)
 
     def _fit_height(self) -> None:
-        lines = min(max(self.document().blockCount(), 1), GUI_COMPOSER_MAX_LINES)
+        blocks = max(self.document().blockCount(), 1)
+        lines = min(blocks, GUI_COMPOSER_MAX_LINES)
+        scroll = (
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            if blocks > GUI_COMPOSER_MAX_LINES
+            else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.setVerticalScrollBarPolicy(scroll)
         metrics = self.fontMetrics()
         margins = self.contentsMargins()
         padding = margins.top() + margins.bottom() + 2 * self.frameWidth()
-        self.setFixedHeight(lines * metrics.lineSpacing() + padding + 24)
+        self.setFixedHeight(
+            lines * metrics.lineSpacing() + padding + GUI_COMPOSER_PAD_PX
+        )

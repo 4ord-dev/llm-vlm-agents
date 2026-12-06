@@ -106,6 +106,7 @@ class WidgetCard(QFrame):
         self._toggle.clicked.connect(self._flip_code)
         layout.addWidget(self._toggle, 0, Qt.AlignmentFlag.AlignLeft)
         self._code = QPlainTextEdit(json.dumps(spec_data, indent=2))
+        self._code.setObjectName("code")
         self._code.setReadOnly(True)
         self._code.hide()
         layout.addWidget(self._code)

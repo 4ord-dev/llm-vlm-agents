@@ -95,6 +95,7 @@ def _preview_widget(host: Path) -> QWidget:
             area.setWidget(label)
             return area
     editor = QPlainTextEdit()
+    editor.setObjectName("code")
     editor.setReadOnly(True)
     try:
         text = host.read_text(encoding="utf-8")[:GUI_PREVIEW_MAX_CHARS]

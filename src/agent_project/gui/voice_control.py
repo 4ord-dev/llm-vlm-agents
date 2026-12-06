@@ -8,7 +8,12 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QPushButton
 
-from agent_project.consts import VOICE_LISTEN_SECONDS
+from agent_project.consts import (
+    GUI_MIC_BUSY_GLYPH,
+    GUI_MIC_GLYPH,
+    GUI_MIC_TIP,
+    VOICE_LISTEN_SECONDS,
+)
 from agent_project.voice import (
     Listener,
     Speaker,
@@ -17,8 +22,6 @@ from agent_project.voice import (
     make_speaker,
 )
 
-_MIC_LABEL = "Mic"
-_MIC_BUSY_LABEL = "Listening…"
 _SPEAK_LABEL = "Speak answers"
 
 
@@ -36,7 +39,9 @@ class VoiceControl(QObject):
         self.speak_action = QAction(_SPEAK_LABEL, self)
         self.speak_action.setCheckable(True)
         self.speak_action.toggled.connect(self._speak_toggled)
-        self.mic_button = QPushButton(_MIC_LABEL)
+        self.mic_button = QPushButton(GUI_MIC_GLYPH)
+        self.mic_button.setToolTip(GUI_MIC_TIP)
+        self.mic_button.setAccessibleName(GUI_MIC_TIP)
         self.mic_button.clicked.connect(self.listen)
         self._finished.connect(self._mic_idle)
 
@@ -72,7 +77,7 @@ class VoiceControl(QObject):
         if not self.mic_button.isEnabled():
             return
         self.mic_button.setEnabled(False)
-        self.mic_button.setText(_MIC_BUSY_LABEL)
+        self.mic_button.setText(GUI_MIC_BUSY_GLYPH)
         threading.Thread(target=self._listen_worker, daemon=True).start()
 
     def _listen_worker(self) -> None:
@@ -91,4 +96,4 @@ class VoiceControl(QObject):
 
     def _mic_idle(self) -> None:
         self.mic_button.setEnabled(True)
-        self.mic_button.setText(_MIC_LABEL)
+        self.mic_button.setText(GUI_MIC_GLYPH)

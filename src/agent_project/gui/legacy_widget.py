@@ -22,6 +22,7 @@ class LegacyWidgetCard(QFrame):
         layout.setContentsMargins(12, 8, 12, 8)
         layout.addWidget(QLabel(f"{WIDGET_LEGACY_LABEL}: {title.strip() or 'Widget'}"))
         self._code = QPlainTextEdit(code)
+        self._code.setObjectName("code")
         self._code.setReadOnly(True)
         self._code.hide()
         self._toggle = QPushButton(SHOW_CODE_LABEL)

@@ -9,9 +9,11 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QTextDocument, QWheelEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QScrollArea,
     QSizePolicy,
     QVBoxLayout,
@@ -23,6 +25,7 @@ from agent_project.consts import (
     GUI_BUBBLE_MIN_WIDTH,
     GUI_CHAT_AGENT_TITLE,
     GUI_CHAT_YOU_TITLE,
+    GUI_COPY_ACTION,
     GUI_FOLLOW_SLACK_PX,
     GUI_WRAP_TOKEN_CHARS,
 )
@@ -31,6 +34,7 @@ from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.citations import CitationBar
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.legacy_widget import LegacyWidgetCard
+from agent_project.gui.theme import TOKENS
 from agent_project.gui.widget_view import WidgetCard
 
 _ZERO_WIDTH_SPACE = "\u200b"
@@ -54,8 +58,10 @@ class ChatBubble(QFrame):
         self.setMinimumWidth(GUI_BUBBLE_MIN_WIDTH)
         self.setMaximumWidth(GUI_BUBBLE_MAX_WIDTH)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 8, 12, 8)
-        layout.setSpacing(4)
+        layout.setContentsMargins(
+            TOKENS.spacing.lg, TOKENS.spacing.md, TOKENS.spacing.lg, TOKENS.spacing.sm
+        )
+        layout.setSpacing(TOKENS.spacing.xs)
         heading = QLabel(title)
         heading.setObjectName("bubble-title")
         text = MarkdownBody(body)
@@ -65,6 +71,32 @@ class ChatBubble(QFrame):
             bar = CitationBar(cited or [], fields or [], tooltip_for)
             bar.opened.connect(self.citation_opened)
             layout.addWidget(bar)
+        self._body = body
+        self.copy_button: QPushButton | None = None
+        if not outgoing:
+            self.copy_button = self._hover_copy()
+            layout.addWidget(self.copy_button, 0, Qt.AlignmentFlag.AlignLeft)
+
+    def _hover_copy(self) -> QPushButton:
+        """A quiet Copy action that appears while the pointer is over the reply."""
+        button = QPushButton(GUI_COPY_ACTION)
+        button.setObjectName("hover-action")
+        policy = button.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        button.setSizePolicy(policy)
+        button.clicked.connect(lambda: QApplication.clipboard().setText(self._body))
+        button.hide()
+        return button
+
+    def enterEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        if self.copy_button is not None:
+            self.copy_button.show()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        if self.copy_button is not None:
+            self.copy_button.hide()
+        super().leaveEvent(event)
 
 
 class MarkdownBody(QLabel):
@@ -125,6 +157,7 @@ class ChatTranscript(QScrollArea):
     retry_requested = Signal()
     settings_requested = Signal()
     widget_fix_requested = Signal(str)
+    empty_changed = Signal(bool)
 
     def __init__(self) -> None:
         super().__init__()
@@ -135,8 +168,8 @@ class ChatTranscript(QScrollArea):
         self._host = QWidget()
         self._host.setObjectName("transcript-host")
         self._layout = QVBoxLayout(self._host)
-        self._layout.setContentsMargins(12, 12, 12, 12)
-        self._layout.setSpacing(10)
+        self._layout.setSpacing(TOKENS.spacing.md)
+        self._center_column(self.width())
         self._layout.addStretch(1)
         self.setWidget(self._host)
         self._follow = True
@@ -144,6 +177,16 @@ class ChatTranscript(QScrollArea):
         bar.rangeChanged.connect(self._range_changed)
         bar.actionTriggered.connect(self._user_scrolled)
         bar.sliderMoved.connect(self._user_scrolled)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        super().resizeEvent(event)
+        self._center_column(event.size().width())
+
+    def _center_column(self, width: int) -> None:
+        """Keep replies in a centred column no wider than the layout token."""
+        side = max(TOKENS.spacing.lg, (width - TOKENS.layout.column_max_width) // 2)
+        margin = TOKENS.spacing.md
+        self._layout.setContentsMargins(side, margin, side, margin)
 
     def follow_bottom(self) -> None:
         """Jump to the end and keep following new content."""
@@ -222,6 +265,10 @@ class ChatTranscript(QScrollArea):
             widget = item.widget()
             if widget is not None:
                 widget.deleteLater()
+        self.empty_changed.emit(True)
+
+    def is_empty(self) -> bool:
+        return self._layout.count() <= 1
 
     def replay(self, turns: list[dict], messages: list[dict]) -> None:
         self.clear_messages()
@@ -288,7 +335,10 @@ class ChatTranscript(QScrollArea):
         self._insert(row)
 
     def _insert(self, row: QWidget) -> None:
+        was_empty = self.is_empty()
         self._layout.insertWidget(self._layout.count() - 1, row)
+        if was_empty:
+            self.empty_changed.emit(False)
         if self._follow:
             QTimer.singleShot(0, self._scroll_to_end)
 

@@ -39,6 +39,8 @@ from agent_project.consts import (
     PROVIDER_CUSTOM,
     PROVIDER_LOCAL,
     PROVIDER_OPENROUTER,
+    TRANSLUCENCY_AUTO,
+    TRANSLUCENCY_OFF,
 )
 from agent_project.mcp_catalog import find_record, parse_args, records
 from agent_project.mcp_client import (
@@ -122,6 +124,12 @@ class SettingsDialog(QDialog):
         self._provider.setCurrentIndex(max(0, index))
         self._provider.setDisabled(self._settings.provider_locked)
         self._provider.currentIndexChanged.connect(self._provider_changed)
+        self._translucency = QComboBox()
+        self._translucency.addItem("Auto (glass when available)", TRANSLUCENCY_AUTO)
+        self._translucency.addItem("Off (solid)", TRANSLUCENCY_OFF)
+        self._translucency.setCurrentIndex(
+            max(0, self._translucency.findData(self._settings.translucency))
+        )
         self._or_fields = QWidget()
         self._custom_fields = QWidget()
         self._local_fields = QWidget()
@@ -197,6 +205,8 @@ class SettingsDialog(QDialog):
         layout.addWidget(self._or_fields)
         layout.addWidget(self._custom_fields)
         layout.addWidget(self._local_fields)
+        layout.addWidget(QLabel("Translucency (applies after restart)"))
+        layout.addWidget(self._translucency)
         layout.addWidget(QLabel("Mounts"))
         layout.addWidget(
             QLabel("Rows from .env stay fixed. Others can be added or removed.")
@@ -483,6 +493,7 @@ class SettingsDialog(QDialog):
         self.accept()
 
     def _read_fields(self) -> None:
+        self._settings.translucency = str(self._translucency.currentData())
         if not self._settings.provider_locked:
             self._settings.provider = str(self._provider.currentData())
         self._settings.openrouter_key = _read_secret(

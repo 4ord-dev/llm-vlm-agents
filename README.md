@@ -148,14 +148,44 @@ and tests never call it. Paid providers spend money; the usual run limits
 
 ## Desktop app (GUI)
 
-`uv run python -m agent_project` (or `./run.sh`) opens the desktop app. It
-shows each step live (tool, argument, status, elapsed time), lists the files
-an answer cites (click one for a read-only preview), accepts multi-line input
-(Enter sends, Shift+Enter adds a line), image paste and drag-and-drop, and has
-a **Stop** button (Esc). Errors appear inline with **Retry** and a hint to open
-Settings when the cause is the connection, key, or model. Chats can be
-renamed or deleted from the sidebar menu. Confirmations (delete, shell
-commands that could write) are the only modal dialogs.
+`uv run python -m agent_project` (or `./run.sh`) opens the desktop app: a dark,
+floating **Liquid Glass** window with no status bar, no toolbar and no menu
+clutter inside the window.
+
+- **Icon rail (left):** New chat, show/hide the chat panel, Workspaces,
+  a status dot for the desk MCP server, Settings. On Windows and Linux a **⋯**
+  button holds every action; on macOS they are in the menu bar at the top of
+  the screen.
+- **Chat panel:** search, chats grouped as Today / Yesterday / Older,
+  right-click for **Rename…** or **Delete**. It hides itself in narrow windows
+  (900 px and below).
+- **Model pill (top centre):** `provider · model ▾`. Its menu switches between
+  OpenRouter, Custom and Local, runs **Test connection**, and opens Settings.
+  Hover it for the last run (steps, tokens, time, cost; `cost: n/a (local)` for
+  local models). A provider fixed in `.env` cannot be switched here.
+- **Share (top right):** export the chat as Markdown or JSON. Only virtual
+  paths (`/data/...`) are written, never host paths.
+- **Transcript:** a centred column. Your messages are rounded bubbles on the
+  right; replies are glass cards with a **Worked · 3 steps · 4s ▸** disclosure
+  above, clickable citation pills below, and a hover **Copy**. Widgets, error
+  cards with **Retry** and the confirmation dialog work as before.
+- **Composer:** a floating glass panel with thumbnails, **+** (attach file or
+  paste an image), mic, and a round send button that becomes a stop square
+  while a run is going (Esc also stops). Enter sends, Shift+Enter adds a line,
+  images paste in, and files can be dropped on the window.
+- **Shortcuts:** New chat (Cmd/Ctrl+N), Settings (Cmd+, on macOS), Esc to stop,
+  standard Edit shortcuts.
+
+**Glass.** On macOS the optional `glass` extra draws real blur behind the
+window, the chat panel and the composer (`NSGlassEffectView` on macOS 26,
+`NSVisualEffectView` before): `uv sync --extra glass`. Windows asks DWM for a
+Mica backdrop. Anywhere else, or if anything fails, the window paints its own
+gradient with translucent panels. In **Settings → Translucency** (or
+`TRANSLUCENCY=off` in `.env`) choose **Off** for solid panels; macOS **Reduce
+transparency** is honoured. Native glass changes apply after a restart.
+
+All colours, radii, spacing and font sizes live in
+`src/agent_project/gui/theme.py`; the style sheet is generated from them.
 
 ## Local model backend
 
@@ -284,12 +314,12 @@ with tokens and wall time instead.
 
 ## Voice (optional, off by default)
 
-- **Speak answers.** GUI: Agentic menu → *Speak answers*. TUI: type `/speak`
+- **Speak answers.** GUI: app menu (⋯ on Windows/Linux, the Agentic menu on macOS) → *Speak answers*. TUI: type `/speak`
   (again to turn it off). Uses macOS `say`; elsewhere `pyttsx3` if installed.
   Markdown, file paths, and citation marks are dropped before speaking, and
   nothing is recorded or saved.
-- **Mic.** The GUI **Mic** button records about 6 seconds locally and puts the
-  transcript in the input box (it never sends by itself). It needs the voice
+- **Mic.** The GUI mic button (🎙, next to send) records about 6 seconds locally and puts the
+  transcript in the input box (it never sends by itself). Voice errors appear as a short toast. It needs the voice
   extra: `uv sync --extra voice` (faster-whisper and sounddevice; the Whisper
   model downloads on first use).
 
@@ -450,6 +480,8 @@ Changes since the brief of 2026-10-10:
   API is the only required network call" became "the model endpoint".
 - Retrieval over the bundled corpus is a tool (`ask_corpus`) in both UIs.
 - Voice and video frames are optional extras (off by default).
+- The GUI is a dark Liquid Glass window (icon rail, chat panel, model pill, floating
+  composer) with optional real blur on macOS and Windows.
 - A live evaluation harness repeats the fixed cases 3 times and reports the
   worst run and the average.
 

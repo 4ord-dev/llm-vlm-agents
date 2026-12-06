@@ -19,7 +19,11 @@ from PySide6.QtWidgets import (  # noqa: E402
     QPushButton,
 )
 
-from agent_project.consts import AGENTIC_HOME_ENV, TOOL_READ_FILE  # noqa: E402
+from agent_project.consts import (  # noqa: E402
+    AGENTIC_HOME_ENV,
+    GUI_PROVIDER_LABELS,
+    TOOL_READ_FILE,
+)
 from agent_project.gui import app as gui_app  # noqa: E402
 from agent_project.gui.app import AgenticWindow  # noqa: E402
 from agent_project.gui.chat_view import ChatBubble  # noqa: E402
@@ -93,9 +97,9 @@ def test_activity_and_citations(qapp, make_window, tmp_path: Path, monkeypatch) 
     )
     (data_host(tmp_path / "home") / "a.md").write_text("hi", encoding="utf-8")
     previews: list[str] = []
-    monkeypatch.setattr(gui_app.PreviewDialog, "exec", lambda self: previews.append(
-        self.windowTitle()
-    ))
+    monkeypatch.setattr(
+        gui_app.PreviewDialog, "exec", lambda self: previews.append(self.windowTitle())
+    )
     window._prompt.setText("read a.md")
     window._send()
     _wait_for(qapp, lambda: len(_bubbles(window, "bubble-in")) == 1)
@@ -137,14 +141,14 @@ def test_stop_cancels_run_and_reenables_composer(qapp, make_window) -> None:
     window._chat._client = client
     window._prompt.setText("go")
     window._send()
-    assert window._send_button.text() == "Stop"
+    assert window._send_button.accessibleName() == "Stop"
     assert window._prompt.isEnabled() is False
     _wait_for(qapp, client.started.is_set)
     window._stop()
     client.release.set()
     _wait_for(qapp, lambda: len(_bubbles(window, "bubble-in")) == 1)
     assert "cancelled" in window._chat.session["turns"][0]["answer"]
-    assert window._send_button.text() == "Send"
+    assert window._send_button.accessibleName() == "Send"
     assert window._prompt.isEnabled() is True
 
 
@@ -156,17 +160,17 @@ def test_rename_and_delete_chat(qapp, make_window, monkeypatch) -> None:
         chat["turns"] = [{"goal": goal, "answer": "ok"}]
         save_chat(chat, root)
     window._reload_chats()
-    assert window._chats.count() == 2
-    item = window._chats.item(0)
+    assert len(window._chat_list.chat_ids()) == 2
+    first_id = window._chat_list.chat_ids()[0]
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("Renamed", True))
-    window._rename_chat(item)
+    window._rename_chat(first_id)
     assert "Renamed" in [c["title"] for c in list_chats(root)]
     monkeypatch.setattr(
         QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes
     )
-    window._delete_chat(window._chats.item(0))
+    window._delete_chat(window._chat_list.chat_ids()[0])
     assert len(list_chats(root)) == 1
-    assert window._chats.count() == 1
+    assert len(window._chat_list.chat_ids()) == 1
 
 
 def test_empty_chat_is_not_saved(qapp, make_window) -> None:
@@ -213,7 +217,9 @@ def test_shift_enter_adds_line_and_enter_sends(qapp, make_window) -> None:
     assert window._active_goal == "one\ntwo"
 
 
-def test_status_bar_shows_provider_and_model(qapp, make_window) -> None:
+def test_model_pill_shows_provider_and_model(qapp, make_window) -> None:
     window = make_window()
     provider, model = window._chat.model_label
-    assert window.statusBar().currentMessage() == f"{provider} · {model}"
+    text = window._topbar.model_pill.text()
+    assert model in text
+    assert GUI_PROVIDER_LABELS[provider] in text

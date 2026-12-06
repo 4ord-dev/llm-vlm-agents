@@ -21,6 +21,12 @@ voice = [
     "sounddevice>=0.5",
 ]
 
+glass = [
+    "pyqt-liquidglass>=0.1; sys_platform == 'darwin'",
+    "pyobjc-framework-cocoa>=12.1; sys_platform == 'darwin'",
+    "pyobjc-framework-quartz>=12.1; sys_platform == 'darwin'",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.4,<10",
@@ -47,3 +53,7 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Generated style sheet text: one declaration per line, kept readable.
+"src/agent_project/gui/theme.py" = ["E501"]

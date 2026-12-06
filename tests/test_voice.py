@@ -132,7 +132,7 @@ def test_gui_toggle_reverts_when_no_engine(qapp, window, monkeypatch) -> None:
     )
     window._voice.speak_action.setChecked(True)
     assert not window._voice.speak_action.isChecked()
-    assert "speech engine" in window.statusBar().currentMessage()
+    assert "speech engine" in window._toast.text()
 
 
 def test_gui_mic_inserts_transcript_or_reports_missing_extra(
@@ -153,7 +153,7 @@ def test_gui_mic_inserts_transcript_or_reports_missing_extra(
     window._voice._listener = None
     monkeypatch.setattr(voice_control, "make_listener", missing)
     window._voice.mic_button.click()
-    _wait_for(qapp, lambda: "not installed" in window.statusBar().currentMessage())
+    _wait_for(qapp, lambda: "not installed" in window._toast.text())
 
 
 def test_tui_speak_command_toggles_and_speaks(tmp_path: Path, monkeypatch) -> None:

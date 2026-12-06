@@ -1,0 +1,43 @@
+"""Greeting and suggestion chips shown while a chat has no messages."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+from agent_project.consts import GUI_GREETING, GUI_GREETING_SUB, GUI_SUGGESTIONS
+from agent_project.gui.theme import TOKENS
+
+
+class EmptyState(QWidget):
+    suggested = Signal(str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        greeting = QLabel(GUI_GREETING)
+        greeting.setObjectName("greeting")
+        sub = QLabel(GUI_GREETING_SUB)
+        sub.setObjectName("greeting-sub")
+        layout = QVBoxLayout(self)
+        layout.setSpacing(TOKENS.spacing.md)
+        layout.addStretch(1)
+        layout.addWidget(greeting, 0, Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(sub, 0, Qt.AlignmentFlag.AlignHCenter)
+        layout.addSpacing(TOKENS.spacing.lg)
+        self.chips: list[QPushButton] = []
+        for rows in (GUI_SUGGESTIONS[:2], GUI_SUGGESTIONS[2:]):
+            row = QHBoxLayout()
+            row.setSpacing(TOKENS.spacing.sm)
+            row.addStretch(1)
+            for text in rows:
+                chip = QPushButton(text)
+                chip.setObjectName("suggestion")
+                chip.setCursor(Qt.CursorShape.PointingHandCursor)
+                chip.clicked.connect(
+                    lambda _c=False, value=text: self.suggested.emit(value)
+                )
+                self.chips.append(chip)
+                row.addWidget(chip)
+            row.addStretch(1)
+            layout.addLayout(row)
+        layout.addStretch(2)
