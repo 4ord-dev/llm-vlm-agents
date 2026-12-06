@@ -30,6 +30,6 @@ def run_question(
         index,
         thread_id=thread_id,
         compose=make_writer(budget),
-        planner=make_planner(budget),
+        planner=make_planner(budget, index.sources()),
     )
     return state, budget.results

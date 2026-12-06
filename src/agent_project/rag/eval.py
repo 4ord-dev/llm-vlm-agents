@@ -74,6 +74,10 @@ def score_question(
     answer = str(result["answer"])
     mentions = [str(item) for item in question.get("must_mention") or []]
     mention_ok = all(item.casefold() in answer.casefold() for item in mentions)
+    final_text = "\n".join(str(hit["text"]) for hit in result["hits"]).casefold()
+    evidence_seen = bool(mentions) and all(
+        item.casefold() in final_text for item in mentions
+    )
     expected_searches = question.get("expect_searches")
     searches_ok = expected_searches is None or result["searches"] == expected_searches
     return {
@@ -82,6 +86,7 @@ def score_question(
         "decision": result["decision"],
         "retrieval_ok": retrieval_ok,
         "retrieval_scored": bool(expected_source or expected_heading),
+        "evidence_seen": evidence_seen,
         "decision_ok": decision_ok,
         "mention_ok": mention_ok,
         "searches": result["searches"],
@@ -269,6 +274,14 @@ def _describe(row: dict[str, Any], mode: str) -> str:
     )
 
 
+def _cause(row: dict[str, Any]) -> str:
+    if row["evidence_seen"] and not row["decision_ok"]:
+        return "decision error: the needed text had been retrieved and was not used"
+    if not row["retrieval_ok"] and not row["evidence_seen"]:
+        return "retrieval: no search reached the needed text"
+    return "answer quality: the right text was retrieved"
+
+
 def _failure(
     rules: list[dict[str, Any]], model_runs: list[list[dict[str, Any]]]
 ) -> str:
@@ -276,13 +289,11 @@ def _failure(
     for number, run in enumerate(model_runs, start=1):
         for row in run:
             if not row["answer_ok"]:
-                kind = "answer quality" if row["retrieval_ok"] else "retrieval"
-                return f"Run {number}: {_describe(row, 'model')} Cause: {kind}."
+                return f"Run {number}: {_describe(row, 'model')} Cause: {_cause(row)}."
     for row in rules:
         if not row["answer_ok"]:
-            kind = "answer quality" if row["retrieval_ok"] else "retrieval"
             return (
                 f"No model-mode miss in this report. Baseline miss: "
-                f"{_describe(row, 'rules')} Cause: {kind}."
+                f"{_describe(row, 'rules')} Cause: {_cause(row)}."
             )
     return "Every scored row matched in every mode. No failure to analyse."

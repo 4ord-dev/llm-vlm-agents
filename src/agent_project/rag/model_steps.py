@@ -7,7 +7,6 @@ import openai
 from agent_project.consts import (
     RAG_MAX_SEARCHES,
     RAG_PLAN_BUDGET_SPENT,
-    RAG_PLAN_FRAGMENT_CHARS,
     RAG_PLAN_NO_VALID_STEP,
     RAG_REPAIR_RETRIES,
 )
@@ -29,14 +28,19 @@ PLANNER_PROMPT = (
     f"calling the function {TOOL_NAME}. Use answer only when the fragments "
     "already state the facts the question needs. Use search_again with a query "
     "worded the way a reference document would say it (not a copy of the "
-    "question). Use read_source when a fragment looks cut off. Use ask when the "
-    "question is too vague to search. Use abstain when the corpus does not "
-    "contain the answer. Never invent facts."
+    "question). Use read_source when a fragment looks cut off. Use ask when it "
+    "is unclear what the question refers to (a vague pronoun, no named thing). "
+    "Use abstain only when the question is clear and the corpus does not contain "
+    "the answer, and only after you have used the search that is left: if the "
+    "fragments do not answer a clear question and a search is left, call "
+    "search_again first, worded the way a technical manual would say it, with "
+    "other words for the same thing. Never invent facts."
 )
 WRITER_PROMPT = (
     "Answer the question using ONLY the fragments below. Write one to three "
     "sentences that state the conclusion the question asks for. After every fact "
-    "put the file it came from in square brackets, for example [equipment.md]. "
+    "put the file it came from in square brackets with nothing else inside, "
+    "for example [equipment.md]. "
     "Cite only the listed files. If the fragments do not answer the question, "
     "say that plainly."
 )
@@ -74,12 +78,16 @@ PLANNER_TOOLS = [
 
 def _fragment(hit: dict[str, Any]) -> str:
     text = " ".join(str(hit["text"]).split())
-    return f"[{hit['source']} / {hit['heading']}] {text[:RAG_PLAN_FRAGMENT_CHARS]}"
+    return f"{hit['source']} (section: {hit['heading']}): {text}"
 
 
-def planner_context(state: dict[str, Any]) -> str:
-    """What the planner sees: searches so far, fragments, and coverage advice."""
-    lines = [f"Question: {state['question']}", ""]
+def planner_context(state: dict[str, Any], sources: list[str]) -> str:
+    """What the planner sees: files, searches so far, fragments, coverage advice."""
+    lines = [
+        f"Question: {state['question']}",
+        f"Files in the corpus: {', '.join(sources)}",
+        "",
+    ]
     for number, entry in enumerate(state["history"], start=1):
         lines.append(f"Search {number}: {entry['query']}")
         lines.extend(f"  {fragment}" for fragment in entry["fragments"])
@@ -94,13 +102,13 @@ def planner_context(state: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def make_planner(budget: ModelBudget):
+def make_planner(budget: ModelBudget, sources: list[str]):
     """A planner for the graph: model proposes, Python guards, one repair retry."""
 
     def plan(state: dict[str, Any]) -> NextStep:
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": PLANNER_PROMPT},
-            {"role": "user", "content": planner_context(state)},
+            {"role": "user", "content": planner_context(state, sources)},
         ]
         for _attempt in range(RAG_REPAIR_RETRIES + 1):
             try:
@@ -154,9 +162,12 @@ def make_writer(budget: ModelBudget):
             if ok:
                 return text
             bad = [name for name in cited_sources(text) if name not in allowed]
-            hint = f"Cite only: {', '.join(allowed)}."
+            hint = (
+                f"Cite with the bare file name in brackets, for example "
+                f"[{allowed[0]}], and only from: {', '.join(allowed)}."
+            )
             if bad:
-                hint = f"{', '.join(bad)} was not retrieved. {hint}"
+                hint = f"{', '.join(bad)} is not a valid mark. {hint}"
             messages.append({"role": "assistant", "content": text})
             messages.append({"role": "user", "content": f"{hint} Rewrite the answer."})
         return text

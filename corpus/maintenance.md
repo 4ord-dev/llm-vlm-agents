@@ -18,7 +18,7 @@ After a battery swap the camera sits for 2 minutes before the owner uses it agai
 
 ## Heat after long shoots
 
-After a long shoot in summer the camera sits in the shade for 15 minutes before it is packed away. Do not use it again until it feels cool.
+After a long shoot in summer the camera sits in the shade for 15 minutes before it is packed away. Do not use it again until it feels cool. This is only about heat; for a camera that stopped in the cold, see the thermal cut-off notes.
 
 ## Thermal cut-off
 
