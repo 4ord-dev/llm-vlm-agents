@@ -433,3 +433,101 @@ GUI_PREVIEW_HEIGHT = 420
 GUI_STOP_LABEL = "Stop"
 GUI_SEND_LABEL = "Send"
 GUI_PASTED_IMAGE_NAME = "pasted-image.png"
+
+# Liquid Glass window (gui/theme.py holds the visual tokens)
+TRANSLUCENCY_AUTO = "auto"
+TRANSLUCENCY_OFF = "off"
+TRANSLUCENCY_CHOICES = (TRANSLUCENCY_AUTO, TRANSLUCENCY_OFF)
+GLASS_LIBRARY_MODULE = "pyqt_liquidglass"
+GLASS_NATIVE_PLATFORM = "cocoa"
+DWM_BACKDROP_ATTRIBUTE = 38
+DWM_BACKDROP_MICA = 2
+GUI_GREETING = "How can I help?"
+GUI_GREETING_SUB = "Ask about your files, photos and notes."
+GUI_SUGGESTIONS = (
+    "What is in my store?",
+    "Look at the attached photo",
+    "Find my notes about the printer",
+    "Make a small interactive widget",
+)
+GUI_PROMPT_PLACEHOLDER = "Ask Agentic…"
+GUI_SEND_GLYPH = "↑"
+GUI_STOP_GLYPH = "■"
+GUI_ATTACH_GLYPH = "+"
+GUI_MIC_GLYPH = "🎙"
+GUI_MIC_BUSY_GLYPH = "…"
+GUI_NEW_CHAT_GLYPH = "✎"
+GUI_CHATS_GLYPH = "☰"
+GUI_WORKSPACE_GLYPH = "▣"
+GUI_SETTINGS_GLYPH = "⚙"
+GUI_APP_MENU_GLYPH = "⋯"
+GUI_PILL_ARROW = "▾"
+GUI_RAIL_NEW_CHAT_TIP = "New chat"
+GUI_RAIL_CHATS_TIP = "Chats"
+GUI_RAIL_WORKSPACE_TIP = "Workspaces"
+GUI_RAIL_SETTINGS_TIP = "Settings"
+GUI_RAIL_MCP_ON_TIP = "Desk MCP server: running"
+GUI_RAIL_MCP_OFF_TIP = "Desk MCP server: stopped"
+GUI_RAIL_MENU_TIP = "Menu"
+GUI_CHAT_SEARCH_PLACEHOLDER = "Search chats"
+GUI_GROUP_TODAY = "Today"
+GUI_GROUP_YESTERDAY = "Yesterday"
+GUI_GROUP_OLDER = "Older"
+GUI_RENAME_ACTION = "Rename…"
+GUI_DELETE_ACTION = "Delete"
+GUI_COPY_ACTION = "Copy"
+GUI_EXPORT_PILL = "Share"
+GUI_EXPORT_MARKDOWN = "Export as Markdown…"
+GUI_EXPORT_JSON = "Export as JSON…"
+GUI_EXPORT_FILTER_MARKDOWN = "Markdown (*.md)"
+GUI_EXPORT_FILTER_JSON = "JSON (*.json)"
+GUI_EXPORT_DONE = "Chat exported."
+GUI_EXPORT_FAILED = "Could not write the file."
+GUI_PILL_TEST = "Test connection"
+GUI_PILL_SETTINGS = "Settings…"
+GUI_TEST_RUNNING = "Testing connection…"
+GUI_ATTACH_FILE_ACTION = "Attach file…"
+GUI_ATTACH_PASTE_ACTION = "Paste image from clipboard"
+GUI_PROVIDER_LABELS = {
+    PROVIDER_OPENROUTER: "OpenRouter",
+    PROVIDER_CUSTOM: "Custom",
+    PROVIDER_LOCAL: "Local",
+}
+GUI_NO_MODEL_LABEL = "no model set"
+GUI_STATS_IDLE = "No run yet"
+GUI_ACTION_NEW_CHAT = "new_chat"
+GUI_ACTION_RENAME_CHAT = "rename_chat"
+GUI_ACTION_DELETE_CHAT = "delete_chat"
+GUI_ACTION_ATTACH = "attach"
+GUI_ACTION_PASTE_IMAGE = "paste_image"
+GUI_ACTION_MIC = "mic"
+GUI_ACTION_SPEAK = "speak_answers"
+GUI_ACTION_SEND = "send"
+GUI_ACTION_STOP = "stop"
+GUI_ACTION_SETTINGS = "settings"
+GUI_ACTION_MCP = "mcp_toggle"
+GUI_ACTION_NEW_WORKSPACE = "new_workspace"
+GUI_ACTION_OPEN_WORKSPACE = "open_workspace"
+GUI_ACTION_LEAVE_WORKSPACE = "leave_workspace"
+GUI_ACTION_EXPORT_MARKDOWN = "export_markdown"
+GUI_ACTION_EXPORT_JSON = "export_json"
+GUI_ACTION_TOGGLE_CHATS = "toggle_chats"
+EXPORT_YOU_HEADING = "You"
+EXPORT_AGENT_HEADING = "Agent"
+EXPORT_ATTACHMENTS_LABEL = "Attachments"
+EXPORT_SOURCES_LABEL = "Sources"
+EXPORT_JSON_INDENT = 2
+GUI_STEPS_WORD = "step"
+GUI_ACTION_EDIT_CUT = "edit_cut"
+GUI_ACTION_EDIT_COPY = "edit_copy"
+GUI_ACTION_EDIT_PASTE = "edit_paste"
+GUI_ACTION_EDIT_SELECT_ALL = "edit_select_all"
+GUI_MENU_APP = "Agentic"
+GUI_MENU_EDIT = "Edit"
+GUI_MIC_TIP = "Dictate"
+GUI_COLLAPSED_ARROW = "▸"
+GUI_COLUMN_STRETCH = 1000
+GUI_NO_CLIPBOARD_IMAGE = "No image on the clipboard."
+GUI_WINDOW_MIN_WIDTH = 640
+GUI_WINDOW_MIN_HEIGHT = 480
+GUI_COMPOSER_PAD_PX = 20

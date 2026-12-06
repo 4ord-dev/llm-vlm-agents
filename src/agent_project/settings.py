@@ -29,6 +29,8 @@ from agent_project.consts import (
     PROVIDER_OPENROUTER,
     PROVIDERS,
     RESERVED_VIRTUAL_ROOTS,
+    TRANSLUCENCY_AUTO,
+    TRANSLUCENCY_OFF,
 )
 from agent_project.llm import ModelProfile, OpenAICompatClient
 from agent_project.mounts import Mount, Store, StorePathError, normalize_virtual_path
@@ -51,6 +53,7 @@ _KEY_VISION = "MODEL_SUPPORTS_VISION"
 _KEY_TOOLS = "MODEL_SUPPORTS_TOOLS"
 _KEY_INTERACTIVE = "ALLOW_INTERACTIVE"
 _KEY_SINGLE_ACTION = "SINGLE_ACTION"
+_KEY_TRANSLUCENCY = "TRANSLUCENCY"
 _LOCKED_MOUNT = "That mount is set in .env and cannot be changed."
 
 
@@ -93,6 +96,7 @@ class AppSettings:
     supports_tools: str = CAPABILITY_AUTO
     allow_interactive: bool = False
     single_action: str = CAPABILITY_AUTO
+    translucency: str = TRANSLUCENCY_AUTO
 
 
 def load_settings(
@@ -142,6 +146,7 @@ def load_settings(
         allow_interactive=_capability(_option(file_values, _KEY_INTERACTIVE))
         == CAPABILITY_YES,
         single_action=_capability(_option(file_values, _KEY_SINGLE_ACTION)),
+        translucency=_translucency(_option(file_values, _KEY_TRANSLUCENCY)),
     )
 
 
@@ -364,3 +369,7 @@ def _capability(raw: str) -> str:
     if cleaned in ("0", "false", "off"):
         return CAPABILITY_NO
     return cleaned if cleaned in CAPABILITY_CHOICES else CAPABILITY_AUTO
+
+
+def _translucency(raw: str) -> str:
+    return TRANSLUCENCY_OFF if _capability(raw) == CAPABILITY_NO else TRANSLUCENCY_AUTO
