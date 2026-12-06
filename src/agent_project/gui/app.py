@@ -47,6 +47,7 @@ from agent_project.consts import (
     GUI_STOP_LABEL,
     NEW_CHAT_TITLE,
     TOOL_SHOW_INTERACTIVE,
+    TOOL_SHOW_WIDGET,
 )
 from agent_project.corpus_tool import corpus_host
 from agent_project.errors import is_settings_problem
@@ -75,6 +76,7 @@ from agent_project.session import (
 )
 from agent_project.settings import load_settings
 from agent_project.status_line import format_status
+from agent_project.widget_check import widget_request
 from agent_project.workspace import load_workspace, window_title
 
 _ATTACH_FILTER = "All files (*.*);;Images (*.png *.jpg *.jpeg *.webp *.gif)"
@@ -89,7 +91,8 @@ class AgenticWindow(QMainWindow):
     _action = Signal(list, int, float)
     _tool = Signal(str, object, str)
     _confirm_request = Signal(str, str, str)
-    _interactive = Signal(str, str)
+    _widget = Signal(str, object)
+    _legacy = Signal(str, str)
 
     def __init__(self) -> None:
         super().__init__()
@@ -113,8 +116,9 @@ class AgenticWindow(QMainWindow):
         self._answer.connect(self._show_answer)
         self._error.connect(self._show_error)
         self._confirm_request.connect(self._show_confirm)
-        self._interactive.connect(self._show_interactive)
-        self._turn_interactive: list[dict[str, str]] = []
+        self._widget.connect(self._show_widget)
+        self._legacy.connect(self._show_legacy)
+        self._turn_widgets: list[dict] = []
         use_catalog(self._chat.scope.mcp_catalog())
         self._voice = VoiceControl(self)
         self._build()
@@ -171,12 +175,9 @@ class AgenticWindow(QMainWindow):
         self._log.citation_opened.connect(self._open_citation)
         self._log.retry_requested.connect(self._retry)
         self._log.settings_requested.connect(self._open_settings)
+        self._log.widget_fix_requested.connect(self._ask_widget_fix)
         self._menus()
         self._update_status()
-
-    def closeEvent(self, event) -> None:
-        self._log.shutdown_interactive()
-        super().closeEvent(event)
 
     def _menus(self) -> None:
         agentic = self.menuBar().addMenu("Agentic")
@@ -306,7 +307,7 @@ class AgenticWindow(QMainWindow):
         self._start_run()
 
     def _start_run(self) -> None:
-        self._turn_interactive = []
+        self._turn_widgets = []
         self._activity = self._log.add_activity()
         self._run_started = time.monotonic()
         self._run_step = 0
@@ -384,7 +385,7 @@ class AgenticWindow(QMainWindow):
                 "cited": list(result.cited_paths),
                 "image_fields": list(result.image_fields),
                 "attachments": self._active_attachments,
-                "interactive": list(self._turn_interactive),
+                "interactive": list(self._turn_widgets),
             }
         )
         self._chat.session["turns"] = turns
@@ -442,11 +443,19 @@ class AgenticWindow(QMainWindow):
             self._log.clear_messages()
         self._reload_chats()
 
-    def _show_interactive(self, title: str, code: str) -> None:
-        if not code:
+    def _show_widget(self, title: str, spec: dict) -> None:
+        self._turn_widgets.append({"title": title, "spec": spec})
+        self._log.add_widget(title, spec)
+
+    def _show_legacy(self, title: str, code: str) -> None:
+        self._turn_widgets.append({"title": title, "code": code})
+        self._log.add_legacy_widget(title, code)
+
+    def _ask_widget_fix(self, request: str) -> None:
+        if self._chat.busy:
             return
-        self._turn_interactive.append({"title": title, "code": code})
-        self._log.add_interactive(title, code)
+        self._prompt.setText(request)
+        self._send()
 
     def _show_confirm(self, action: str, path: str, goal: str) -> None:
         dialog = ConfirmDialog(action, path, goal, self)
@@ -583,11 +592,16 @@ class _GuiListener(ChatListener):
     ) -> None:
         del attached_image
         self._window._tool.emit(name, arguments, observation)
-        if name != TOOL_SHOW_INTERACTIVE:
+        if name == TOOL_SHOW_INTERACTIVE:
+            legacy = interactive_request(arguments, observation)
+            if legacy is not None:
+                self._window._legacy.emit(*legacy)
             return
-        request = interactive_request(arguments, observation)
+        if name != TOOL_SHOW_WIDGET:
+            return
+        request = widget_request(arguments, observation)
         if request is not None:
-            self._window._interactive.emit(*request)
+            self._window._widget.emit(*request)
 
     def on_step(self, step: int, cost_usd: float) -> None:
         self._window._step.emit(step, cost_usd)

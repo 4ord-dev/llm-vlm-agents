@@ -52,6 +52,8 @@ QPushButton {
     color: #f4f7fb;
 }
 QPushButton:hover { background: rgba(255, 255, 255, 0.16); }
+QPushButton[primary="true"] { background: rgba(90, 140, 255, 0.55); }
+QPushButton[primary="true"]:hover { background: rgba(90, 140, 255, 0.75); }
 QPushButton:disabled { color: #7a8290; }
 QLineEdit, QPlainTextEdit, QTextEdit {
     background: rgba(255, 255, 255, 0.08);

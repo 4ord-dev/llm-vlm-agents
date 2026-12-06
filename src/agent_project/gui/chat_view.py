@@ -29,7 +29,8 @@ from agent_project.gui.activity import ActivityPanel
 from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.citations import CitationBar
 from agent_project.gui.error_bubble import ErrorBubble
-from agent_project.gui.interactive_view import InteractiveMessage
+from agent_project.gui.legacy_widget import LegacyWidgetCard
+from agent_project.gui.widget_view import WidgetCard
 
 _ZERO_WIDTH_SPACE = "\u200b"
 
@@ -121,6 +122,7 @@ class ChatTranscript(QScrollArea):
     citation_opened = Signal(str)
     retry_requested = Signal()
     settings_requested = Signal()
+    widget_fix_requested = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()
@@ -195,17 +197,17 @@ class ChatTranscript(QScrollArea):
         self._add_block(bubble, outgoing=False)
         return bubble
 
-    def add_interactive(self, title: str, code: str) -> None:
-        self._add_block(InteractiveMessage(title, code), outgoing=False)
+    def add_widget(self, title: str, spec: dict) -> WidgetCard:
+        card = WidgetCard(title, spec)
+        card.fix_requested.connect(self.widget_fix_requested)
+        self._add_block(card, outgoing=False)
+        return card
 
-    def shutdown_interactive(self) -> None:
-        """Stop every live widget thread."""
-        for message in self.findChildren(InteractiveMessage):
-            message.shutdown()
+    def add_legacy_widget(self, title: str, code: str) -> None:
+        self._add_block(LegacyWidgetCard(title, code), outgoing=False)
 
     def clear_messages(self) -> None:
         self._follow = True
-        self.shutdown_interactive()
         while self._layout.count() > 1:
             item = self._layout.takeAt(0)
             widget = item.widget()
@@ -228,11 +230,7 @@ class ChatTranscript(QScrollArea):
                         _string_list(turn.get("image_fields")),
                     )
                 for item in turn.get("interactive") or []:
-                    if isinstance(item, dict) and item.get("code"):
-                        self.add_interactive(
-                            str(item.get("title") or "Interactive"),
-                            str(item["code"]),
-                        )
+                    self._replay_widget(item)
             return
         for message in messages:
             role = str(message.get("role") or "")
@@ -243,6 +241,17 @@ class ChatTranscript(QScrollArea):
                 self.add_user(body)
             elif role == "assistant":
                 self.add_agent(body)
+
+    def _replay_widget(self, item: object) -> None:
+        if not isinstance(item, dict):
+            return
+        title = str(item.get("title") or "Widget")
+        spec = item.get("spec")
+        if isinstance(spec, dict):
+            self.add_widget(title, spec)
+            return
+        if item.get("code"):
+            self.add_legacy_widget(title, str(item["code"]))
 
     def _add_row(self, bubble: ChatBubble, *, outgoing: bool) -> None:
         row = QWidget()

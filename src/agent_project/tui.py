@@ -46,6 +46,7 @@ from agent_project.consts import (
     SIDEBAR_AGE_TICK_SECONDS,
     TENTHS_PER_SECOND,
     TOOL_SHOW_INTERACTIVE,
+    TOOL_SHOW_WIDGET,
     TUI_ATTACH_WIDTH,
     TUI_FOLD_RESULT_LINES,
     TUI_INPUT_HEIGHT,
@@ -91,6 +92,8 @@ from agent_project.tui_workspace import (
 )
 from agent_project.verbose import COST_FORMAT
 from agent_project.voice import Speaker, VoiceUnavailable, make_speaker
+from agent_project.widget_check import widget_request
+from agent_project.widget_spec_textual import SpecWidget
 from agent_project.workspace import load_workspace, window_title, workspace_file_path
 
 _YES = frozenset({"y", "yes"})
@@ -329,6 +332,8 @@ class TuiListener(ChatListener):
         self._app.call_from_thread(
             self._app.show_observation, name, observation, attached_image
         )
+        if name == TOOL_SHOW_WIDGET:
+            self._app.call_from_thread(self._app.show_widget, observation, arguments)
         if name == TOOL_SHOW_INTERACTIVE:
             self._app.call_from_thread(
                 self._app.show_interactive, observation, arguments
@@ -372,7 +377,7 @@ class RunTurn(Vertical):
         self._answer = ""
         self._cited: list[str] = []
         self._image_fields: list[str] = []
-        self._interactive: list[dict[str, str]] = []
+        self._interactive: list[dict[str, Any]] = []
         if snapshot:
             self._restore(snapshot)
 
@@ -486,6 +491,13 @@ class RunTurn(Vertical):
         line.update("")
         line.add_class("hidden")
 
+    def add_widget(self, title: str, spec: dict[str, Any]) -> None:
+        if len(self._interactive) >= MAX_INTERACTIVE_PER_TURN:
+            return
+        self._interactive.append({"title": title, "spec": spec})
+        if self.is_mounted:
+            self.query_one(".interactive-slot", Vertical).mount(SpecWidget(title, spec))
+
     def add_interactive(self, title: str, code: str) -> None:
         if len(self._interactive) >= MAX_INTERACTIVE_PER_TURN:
             return
@@ -500,6 +512,9 @@ class RunTurn(Vertical):
         if slot.children:
             return
         for item in self._interactive:
+            if isinstance(item.get("spec"), dict):
+                slot.mount(SpecWidget(item["title"], item["spec"]))
+                continue
             slot.mount(InteractiveView(item["title"], item["code"]))
 
     def _restore(self, snapshot: dict[str, Any]) -> None:
@@ -521,9 +536,10 @@ class RunTurn(Vertical):
             if not isinstance(item, dict):
                 continue
             title = str(item.get("title") or "")
-            code = str(item.get("code") or "")
-            if code:
-                self._interactive.append({"title": title, "code": code})
+            if isinstance(item.get("spec"), dict):
+                self._interactive.append({"title": title, "spec": item["spec"]})
+            elif item.get("code"):
+                self._interactive.append({"title": title, "code": str(item["code"])})
         self._clock_on = False
 
     def _elapsed(self) -> float:
@@ -1269,6 +1285,14 @@ class DeskApp(App[None]):
         turn.add_event(_KIND_RESULT, name + "\n" + "\n".join(lines))
         self._scroll_chat()
 
+    def show_widget(self, observation: str, arguments: Any) -> None:
+        turn = self._turn
+        request = widget_request(arguments, observation)
+        if turn is None or request is None:
+            return
+        turn.add_widget(*request)
+        self._scroll_chat()
+
     def show_interactive(self, observation: str, arguments: Any) -> None:
         turn = self._turn
         request = interactive_request(arguments, observation)
@@ -1570,9 +1594,7 @@ class DeskApp(App[None]):
         if draft is None:
             return
         self._ws_draft = draft
-        self.push_screen(
-            WorkspaceMountsScreen(draft), self._workspace_after_mounts
-        )
+        self.push_screen(WorkspaceMountsScreen(draft), self._workspace_after_mounts)
 
     def _workspace_after_mounts(
         self, result: tuple[str, WorkspaceDraft] | None
@@ -1582,9 +1604,7 @@ class DeskApp(App[None]):
         action, draft = result
         self._ws_draft = draft
         if action == "back":
-            self.push_screen(
-                WorkspaceStartScreen(draft), self._workspace_after_start
-            )
+            self.push_screen(WorkspaceStartScreen(draft), self._workspace_after_start)
             return
         path = workspace_file_path(Path(draft.path), draft.name)
         self._open_workspace_file(path)
