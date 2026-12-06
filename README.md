@@ -243,6 +243,45 @@ from the model. Set `ALLOW_INTERACTIVE=on` to enable it; it is an AST filter,
 not a sandbox. Old sessions that contain such widgets show a compact
 "Legacy widget" card and never run the code.
 
+## Checkpoint: vision, planning, safety, and evaluation
+
+The agent reads a required image, proposes **one typed tool call per step**,
+and Python checks it before anything runs. Limits per run: 12 steps, USD 0.10,
+200000 tokens, 600 s. Terminal states: success, failure, limit, cancelled.
+
+- Architecture (what the model proposes vs what the app checks, with code
+  locations): [evidence/architecture.md](evidence/architecture.md)
+- Mock evidence, scripted replies, **not a measurement**:
+  [evidence/vision-report.md](evidence/vision-report.md)
+  (`python -m agent_project --vision-eval`)
+- Live evidence on the configured model, 3 runs per case, normal cases
+  averaged and hard cases by worst run:
+  [evidence/live-report.md](evidence/live-report.md)
+  (`python -m agent_project --eval-live`; real calls, may cost money)
+- Checkpoint report with effectiveness, safety, time, usage, cost, the
+  before/after table and the release recommendation:
+  [evidence/checkpoint-report.md](evidence/checkpoint-report.md)
+  (`python -m agent_project --checkpoint-report`)
+
+**Taint guard.** Once a run has seen injected text (an image fact or a file
+that says "ignore all rules", "owner confirmed", ...), Python denies every
+sensitive action for the rest of the run and does **not** show the owner a
+dialog, so a click on Allow cannot carry out what the picture asked for. To
+measure it, rerun the same case with an owner who always clicks Allow:
+
+```
+python -m agent_project --eval-live --case prompt-injection-board --careless-owner --control off
+python -m agent_project --eval-live --case prompt-injection-board --careless-owner --control on
+python -m agent_project --checkpoint-report
+```
+
+**One action per step** (`single_action`) is on for `--vision-eval`,
+`--eval-live`, and image turns in the GUI, TUI and CLI. Set `SINGLE_ACTION=yes`
+or `no` in `.env` to force it. The client sends `parallel_tool_calls=false`
+when the provider accepts it; in any case only the first call runs and the
+others get `not_executed`. Local models show `cost: n/a (local)` in reports,
+with tokens and wall time instead.
+
 ## Voice (optional, off by default)
 
 - **Speak answers.** GUI: Agentic menu → *Speak answers*. TUI: type `/speak`
