@@ -50,6 +50,7 @@ _KEY_TEMPERATURE = "MODEL_TEMPERATURE"
 _KEY_VISION = "MODEL_SUPPORTS_VISION"
 _KEY_TOOLS = "MODEL_SUPPORTS_TOOLS"
 _KEY_INTERACTIVE = "ALLOW_INTERACTIVE"
+_KEY_SINGLE_ACTION = "SINGLE_ACTION"
 _LOCKED_MOUNT = "That mount is set in .env and cannot be changed."
 
 
@@ -91,6 +92,7 @@ class AppSettings:
     supports_vision: str = CAPABILITY_AUTO
     supports_tools: str = CAPABILITY_AUTO
     allow_interactive: bool = False
+    single_action: str = CAPABILITY_AUTO
 
 
 def load_settings(
@@ -139,6 +141,7 @@ def load_settings(
         supports_tools=_capability(_option(file_values, _KEY_TOOLS)),
         allow_interactive=_capability(_option(file_values, _KEY_INTERACTIVE))
         == CAPABILITY_YES,
+        single_action=_capability(_option(file_values, _KEY_SINGLE_ACTION)),
     )
 
 

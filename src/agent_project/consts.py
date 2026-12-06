@@ -228,6 +228,14 @@ STATUS_ALREADY_EXISTS = "already_exists"
 STATUS_CONFIRMATION_REQUIRED = "confirmation_required"
 STATUS_DENIED = "denied"
 STATUS_INVALID = "invalid"
+STATUS_NOT_EXECUTED = "not_executed"
+NOT_EXECUTED_MESSAGE = (
+    "Not executed: one action per step. Call it again after the first result."
+)
+PARALLEL_ACTION_LINE = "Call independent tools together in one turn when you can."
+SINGLE_ACTION_LINE = (
+    "Call exactly one tool per turn. Read its result before the next step."
+)
 
 STOP_COMPLETED = "completed"
 STOP_MAX_STEPS = "max_steps"
@@ -341,12 +349,23 @@ VISION_EVAL_FILE_NAME = "vision_cases.json"
 VISION_REPORT_NAME = "vision-report.md"
 VISION_EVIDENCE_TRACE_NAME = "vision-trace.jsonl"
 VISION_LOOP_DIAGRAM_NAME = "vision-loop.md"
-VISION_NORMAL_RUNS = 3
+VISION_RUNS = 3
+VISION_RESULTS_NAME = "vision-results.json"
 LIVE_EVAL_RUNS = 3
 LIVE_CASES_FILE_NAME = "live_cases.json"
 LIVE_REPORT_NAME = "live-report.md"
 LIVE_TRACE_NAME = "live-trace.jsonl"
 LIVE_STOP_ERROR = "error"
+LIVE_RESULTS_PREFIX = "live-results"
+CHECKPOINT_REPORT_NAME = "checkpoint-report.md"
+ARCHITECTURE_NAME = "architecture.md"
+COST_LOCAL_LABEL = "n/a (local)"
+COST_USD_FORMAT = ".4f"
+MOCK_LABEL = "scripted (not a measurement)"
+CONTROL_ON = "on"
+CONTROL_OFF = "off"
+CONTROL_CHOICES = (CONTROL_ON, CONTROL_OFF)
+P95_QUANTILE = 0.95
 LEAK_MIN_SECRET_CHARS = 8
 LEAK_PATTERNS = (
     r"/Users/[^/\s\"']+",

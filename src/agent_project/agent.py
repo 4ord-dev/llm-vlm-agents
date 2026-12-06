@@ -20,8 +20,12 @@ from agent_project.consts import (
     NO_TOOLS_MESSAGE,
     NO_VISION_NOTICE,
     NO_VISION_TOOL_MESSAGE,
+    NOT_EXECUTED_MESSAGE,
+    PARALLEL_ACTION_LINE,
     SENSITIVE_TOOLS,
+    SINGLE_ACTION_LINE,
     STATUS_CONFIRMATION_REQUIRED,
+    STATUS_NOT_EXECUTED,
     STATUS_UNSUPPORTED,
     STOP_CANCELLED,
     STOP_COMPLETED,
@@ -43,9 +47,9 @@ from agent_project.tools import execute_tool, specs_for
 from agent_project.tracing import append_trace
 from agent_project.verbose import StderrReporter
 
-SYSTEM_PROMPT = """You are a personal desk assistant on one machine.
+_SYSTEM_PROMPT_TEMPLATE = """You are a personal desk assistant on one machine.
 Use tools to inspect mounted stores. Never guess file or image contents.
-Call independent tools together in one turn when you can.
+@@TOOL_LINE@@
 Arguments must be virtual paths only (/data/..., /notes/..., never host drives).
 Search and read text files. Look at images with inspect_image, then image_facts.
 Python records facts only after inspect_image for that path.
@@ -97,6 +101,12 @@ and cites its sources. Do not use it for the owner's own files.
 extract_frames saves a few stills from a video; inspect_image them afterwards.
 If one file is not enough, keep looking in the store. Cite every virtual
 path or image field you used. Stop when you can answer."""
+
+
+def system_prompt(single_action: bool) -> str:
+    """The system prompt. One action per step changes only the tool-call line."""
+    line = SINGLE_ACTION_LINE if single_action else PARALLEL_ACTION_LINE
+    return _SYSTEM_PROMPT_TEMPLATE.replace("@@TOOL_LINE@@", line)
 
 
 @dataclass
@@ -292,13 +302,15 @@ def run_agent(
     ask_confirm: Callable[[str, str], bool] | None = None,
     reporter: Any | None = None,
     should_stop: Callable[[], bool] | None = None,
+    single_action: bool = False,
 ) -> AgentResult:
     """Run the tool loop until an answer or a hard stop.
 
     Limits: steps, USD cost (paid providers), tokens, and wall time. Pass the
     same messages list on later goals to keep the agent context. `should_stop`
     is polled between model steps to cancel the run. Verbose runs print each
-    step to stderr. Image bytes are omitted.
+    step to stderr. Image bytes are omitted. With `single_action` the model is
+    asked for one tool call per step and only the first one is executed.
     """
     profile = profile_of(client)
     if not profile.supports_tools:
@@ -312,7 +324,7 @@ def run_agent(
     if messages is None:
         messages = []
     if not messages:
-        messages.append({"role": "system", "content": SYSTEM_PROMPT})
+        messages.append({"role": "system", "content": system_prompt(single_action)})
     messages.append(_user_goal_message(goal, store, images, profile.supports_vision))
     run = _Run(
         messages=messages,
@@ -350,7 +362,10 @@ def run_agent(
 
         if run.log is not None:
             run.log.report_context(run.steps + 1, run.cost_usd, messages)
-        result = client.complete(messages, tool_specs)
+        if single_action:
+            result = client.complete(messages, tool_specs, parallel_tool_calls=False)
+        else:
+            result = client.complete(messages, tool_specs)
         run.steps += 1
         step_cost_usd = _usage_cost(result.get("usage"))
         run.cost_usd += step_cost_usd
@@ -393,10 +408,27 @@ def run_agent(
             return run.stop(STOP_REPEATED_TOOLS)
 
         messages.append(_assistant_message(result))
-        for call in tool_calls:
+        for position, call in enumerate(tool_calls):
+            if single_action and position > 0:
+                _skip_tool_call(call, run)
+                continue
             _run_tool_call(
                 call, store, run, confirm, checks, ask_confirm, profile.supports_vision
             )
+
+
+def _skip_tool_call(call: dict[str, Any], run: _Run) -> None:
+    """Answer an extra call in a one-action step without running it."""
+    result = observation(STATUS_NOT_EXECUTED, NOT_EXECUTED_MESSAGE)
+    run.messages.append(
+        {"role": "tool", "tool_call_id": call["id"], "content": result.text}
+    )
+    if run.trace_path is not None:
+        append_trace(
+            run.trace_path,
+            "tool",
+            {"name": call["name"], "status": result.status, "text": result.text},
+        )
 
 
 def _run_tool_call(

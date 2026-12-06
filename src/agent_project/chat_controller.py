@@ -12,7 +12,13 @@ from typing import Any
 
 from agent_project.agent import AgentResult, run_agent
 from agent_project.confirm import ConfirmationGate
-from agent_project.consts import DEFAULT_TRACE_NAME, STOP_CANCELLED, TRACES_DIR_NAME
+from agent_project.consts import (
+    CAPABILITY_AUTO,
+    CAPABILITY_YES,
+    DEFAULT_TRACE_NAME,
+    STOP_CANCELLED,
+    TRACES_DIR_NAME,
+)
 from agent_project.llm import ModelClient
 from agent_project.mounts import Mount, Store
 from agent_project.policy import PolicyState
@@ -24,6 +30,13 @@ from agent_project.session import (
     save_chat,
 )
 from agent_project.settings import AppSettings, client_from_settings, endpoint_of
+
+
+def _single_action(setting: str, has_images: bool) -> bool:
+    """One tool call per step: always on `yes`, never on `no`, image turns on `auto`."""
+    if setting == CAPABILITY_YES:
+        return True
+    return setting == CAPABILITY_AUTO and has_images
 
 
 class ChatListener:
@@ -218,6 +231,9 @@ class ChatController:
                 messages=self.messages,
                 gate=self.gate,
                 policy=PolicyState(allow_interactive=self._settings.allow_interactive),
+                single_action=_single_action(
+                    self._settings.single_action, bool(images)
+                ),
                 ask_confirm=self._ask_confirm,
                 reporter=_Reporter(self._listener),
                 should_stop=self._cancel.is_set,

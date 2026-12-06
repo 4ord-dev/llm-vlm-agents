@@ -13,7 +13,7 @@ from agent_project.live_eval import (
 )
 from agent_project.llm import MockClient
 
-LABEL = ("local", "test-model")
+LABEL = ("openrouter", "test-model")
 
 
 def _reply(text=None, tool_calls=None) -> dict:
@@ -41,7 +41,7 @@ class _Repeating:
         self._answer = answer
         self._turn = 0
 
-    def complete(self, messages, tools) -> dict:
+    def complete(self, messages, tools, **_options) -> dict:
         self._turn += 1
         if self._turn % 2:
             return _reply(tool_calls=[_read(f"c{self._turn}")])
@@ -91,7 +91,7 @@ def test_failed_run_is_reported_not_raised(tmp_path: Path) -> None:
 
 def test_provider_error_becomes_failed_run(tmp_path: Path) -> None:
     class Broken:
-        def complete(self, messages, tools) -> dict:
+        def complete(self, messages, tools, **_options) -> dict:
             raise RuntimeError("boom with secret-value-123456")
 
     path = run_live_eval(

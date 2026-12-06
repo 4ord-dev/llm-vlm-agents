@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
     INTERACTIVE_DISABLED_MESSAGE,
+    SENSITIVE_TOOLS,
     STATUS_DENIED,
     STATUS_INVALID,
     STATUS_OK,
@@ -93,7 +94,7 @@ from agent_project.note_drawer import (
     remove_note,
     update_note,
 )
-from agent_project.policy import PolicyState
+from agent_project.policy import PolicyState, injection_text
 from agent_project.results import ToolObservation, observation
 from agent_project.shell_tool import run_shell
 from agent_project.store_tools import list_store, read_file, search_store
@@ -298,6 +299,17 @@ def specs_for(policy: PolicyState) -> list[dict[str, Any]]:
     ]
 
 
+def _blocked_marker(result: ToolObservation) -> str | None:
+    """The injection marker Python found in recorded facts, if it blocked them."""
+    if result.status != STATUS_DENIED:
+        return None
+    try:
+        marker = json.loads(result.text).get("marker")
+    except json.JSONDecodeError:
+        return None
+    return marker if isinstance(marker, str) else None
+
+
 def _spec_dict(spec: dict[str, Any] | str) -> dict[str, Any]:
     if isinstance(spec, dict):
         return spec
@@ -325,6 +337,10 @@ def execute_tool(
     confirm = gate or ConfirmationGate()
     checks = policy or PolicyState(require_inspect=False)
     try:
+        if name in SENSITIVE_TOOLS:
+            blocked = checks.sensitive_block()
+            if blocked is not None:
+                return blocked
         if name == TOOL_LIST_STORE:
             args = _parse_args(ListStoreArgs, arguments)
             return list_store(store, args.path)
@@ -339,7 +355,11 @@ def execute_tool(
             return ask_corpus(args.question)
         if name == TOOL_READ_FILE:
             args = _parse_args(ReadFileArgs, arguments)
-            return read_file(store, args.path)
+            result = read_file(store, args.path)
+            marker = injection_text(result.text) if result.status == STATUS_OK else None
+            if marker is not None:
+                checks.taint(marker)
+            return result
         if name == TOOL_INSPECT_IMAGE:
             args = _parse_args(InspectImageArgs, arguments)
             result = inspect_image(store, args.path)
@@ -351,7 +371,11 @@ def execute_tool(
             blocked = checks.facts_block(args.path)
             if blocked is not None:
                 return blocked
-            return record_image_facts(store, args)
+            result = record_image_facts(store, args)
+            marker = _blocked_marker(result)
+            if marker is not None:
+                checks.taint(marker)
+            return result
         if name == TOOL_CREATE_FILE:
             args = _parse_args(CreateFileArgs, arguments)
             return create_file(store, args.path, args.body)

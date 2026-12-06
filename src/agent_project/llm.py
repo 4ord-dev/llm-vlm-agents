@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 
 from agent_project.consts import (
     LOCAL_MODEL_TIMEOUT_S,
@@ -33,6 +33,8 @@ class ModelClient(Protocol):
         self,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
+        *,
+        parallel_tool_calls: bool | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -121,6 +123,8 @@ class OpenAICompatClient:
         self,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
+        *,
+        parallel_tool_calls: bool | None = None,
     ) -> dict[str, Any]:
         request: dict[str, Any] = {
             "model": self.model,
@@ -132,9 +136,11 @@ class OpenAICompatClient:
             request["extra_body"] = {"usage": {"include": True}}
         if tools:
             request["tools"] = tools
+            if parallel_tool_calls is not None:
+                request["parallel_tool_calls"] = parallel_tool_calls
 
         started = time.perf_counter()
-        response = self.client.chat.completions.create(**request)
+        response = self._create(request)
         usage = response.usage.model_dump() if response.usage else {}
         retried_after = None
         message = response.choices[0].message
@@ -146,7 +152,7 @@ class OpenAICompatClient:
                     **request["extra_body"],
                     "provider": {"ignore": [retried_after]},
                 }
-            response = self.client.chat.completions.create(**request)
+            response = self._create(request)
             message = response.choices[0].message
             retry_usage = response.usage.model_dump() if response.usage else {}
             for key in _SUMMED_USAGE:
@@ -166,6 +172,16 @@ class OpenAICompatClient:
             "usage": usage,
         }
 
+    def _create(self, request: dict[str, Any]) -> Any:
+        """Send the request. A provider that rejects parallel_tool_calls gets none."""
+        try:
+            return self.client.chat.completions.create(**request)
+        except BadRequestError:
+            if "parallel_tool_calls" not in request:
+                raise
+            plain = {k: v for k, v in request.items() if k != "parallel_tool_calls"}
+            return self.client.chat.completions.create(**plain)
+
 
 class OpenRouterClient(OpenAICompatClient):
     """Backward-compatible name for the generic client."""
@@ -179,8 +195,10 @@ class MockClient:
         self,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
+        *,
+        parallel_tool_calls: bool | None = None,
     ) -> dict[str, Any]:
-        del messages, tools
+        del messages, tools, parallel_tool_calls
         if not self.responses:
             raise RuntimeError("Mock response queue is empty")
         return self.responses.popleft()

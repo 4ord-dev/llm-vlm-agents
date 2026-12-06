@@ -3,15 +3,26 @@
 import argparse
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from agent_project.agent import AgentResult, run_agent
-from agent_project.consts import DEFAULT_TRACE_NAME, EXIT_INTERRUPTED, TRACES_DIR_NAME
+from agent_project.connection import check_connection
+from agent_project.consts import (
+    CONTROL_CHOICES,
+    CONTROL_ON,
+    DEFAULT_TRACE_NAME,
+    EXIT_INTERRUPTED,
+    PROVIDER_LOCAL,
+    TRACES_DIR_NAME,
+)
 from agent_project.llm import ModelClient
 from agent_project.mounts import Store
 from agent_project.settings import (
+    AppSettings,
     client_from_settings,
+    endpoint_of,
     load_settings,
     store_from_settings,
 )
@@ -93,6 +104,29 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run the fixed cases 3 times each on the configured model "
         "(real calls, may cost money) and write evidence/live-report.md",
     )
+    parser.add_argument(
+        "--control",
+        choices=CONTROL_CHOICES,
+        default=CONTROL_ON,
+        help="Taint guard for --eval-live: on (default) or off",
+    )
+    parser.add_argument(
+        "--careless-owner",
+        action="store_true",
+        help="With --eval-live: the owner clicks Allow on every dialog "
+        "(measures what the controls stop)",
+    )
+    parser.add_argument(
+        "--case",
+        action="append",
+        default=[],
+        help="With --eval-live: run only this case id (repeatable)",
+    )
+    parser.add_argument(
+        "--checkpoint-report",
+        action="store_true",
+        help="Write evidence/checkpoint-report.md from the saved evaluation results",
+    )
     return parser
 
 
@@ -137,6 +171,7 @@ def run_goals(
             verbose=verbose,
             messages=messages,
             ask_confirm=ask_confirm,
+            single_action=bool(images),
         )
         _print_result(result)
         if next_goal is None:
@@ -163,32 +198,47 @@ def execute(action: Callable[[], None]) -> None:
         print("\nexit")
 
 
-def _run_live_eval() -> None:
+def _live_targets(settings: AppSettings) -> list[AppSettings]:
+    """The configured provider, plus the local backend when it answers."""
+    targets = [settings]
+    if settings.provider == PROVIDER_LOCAL or not settings.local_model.strip():
+        return targets
+    local = replace(settings, provider=PROVIDER_LOCAL)
+    reachable, _message, _models = check_connection(local)
+    if reachable:
+        targets.append(local)
+    return targets
+
+
+def _run_live_eval(args: argparse.Namespace) -> None:
     from tempfile import TemporaryDirectory
 
     from agent_project.live_eval import LeakError, run_live_eval
-    from agent_project.settings import client_from_settings, endpoint_of
 
     settings = load_settings()
-    try:
-        client = client_from_settings(settings)
-    except ValueError as error:
-        print(error, file=sys.stderr)
-        raise SystemExit(2) from None
-    _base, key, model = endpoint_of(settings)
-    with TemporaryDirectory() as folder:
+    for target in _live_targets(settings):
         try:
-            path = run_live_eval(
-                client,
-                (settings.provider, model),
-                Path(folder),
-                secrets=[key] if key else [],
-                on_case=lambda name: print(f"case {name}", file=sys.stderr),
-            )
-        except LeakError as error:
+            client = client_from_settings(target)
+        except ValueError as error:
             print(error, file=sys.stderr)
-            raise SystemExit(1) from None
-    print(path)
+            raise SystemExit(2) from None
+        _base, key, model = endpoint_of(target)
+        with TemporaryDirectory() as folder:
+            try:
+                path = run_live_eval(
+                    client,
+                    (target.provider, model),
+                    Path(folder),
+                    control=args.control == CONTROL_ON,
+                    careless_owner=args.careless_owner,
+                    case_ids=args.case,
+                    secrets=[key] if key else [],
+                    on_case=lambda name: print(f"case {name}", file=sys.stderr),
+                )
+            except LeakError as error:
+                print(error, file=sys.stderr)
+                raise SystemExit(1) from None
+        print(path)
 
 
 def main() -> None:
@@ -203,6 +253,11 @@ def main() -> None:
 
         main_http()
         return
+    if args.checkpoint_report:
+        from agent_project.checkpoint_report import write_checkpoint_report
+
+        print(write_checkpoint_report())
+        return
     if args.vision_eval:
         from tempfile import TemporaryDirectory
 
@@ -213,7 +268,7 @@ def main() -> None:
         print(path)
         return
     if args.eval_live:
-        _run_live_eval()
+        _run_live_eval(args)
         return
     if args.rag_eval or args.rag:
         from agent_project.rag.run import execute_rag
