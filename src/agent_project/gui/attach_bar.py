@@ -14,6 +14,7 @@ from agent_project.consts import GUI_ATTACH_TILE_PX, GUI_ATTACH_TILE_RADIUS
 
 class AttachTile(QFrame):
     removed = Signal(str)
+    opened = Signal(str)
 
     def __init__(
         self, virtual: str, host: Path | None, *, removable: bool = True
@@ -26,6 +27,7 @@ class AttachTile(QFrame):
             self.setCursor(Qt.CursorShape.PointingHandCursor)
             self.setToolTip("Click to remove")
         else:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
             self.setToolTip(virtual)
         self.setFixedSize(GUI_ATTACH_TILE_PX, GUI_ATTACH_TILE_PX)
         layout = QHBoxLayout(self)
@@ -45,11 +47,16 @@ class AttachTile(QFrame):
             self.removed.emit(self._virtual)
             event.accept()
             return
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.opened.emit(self._virtual)
+            event.accept()
+            return
         super().mousePressEvent(event)
 
 
 class AttachStrip(QWidget):
     removed = Signal(str)
+    opened = Signal(str)
 
     def __init__(self, *, removable: bool = True) -> None:
         super().__init__()
@@ -70,6 +77,7 @@ class AttachStrip(QWidget):
             tile = AttachTile(virtual, host, removable=self._removable)
             tile.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             tile.removed.connect(self.removed)
+            tile.opened.connect(self.opened)
             self._row.addWidget(tile)
         self._row.addStretch(1)
         self.setVisible(bool(items))

@@ -51,6 +51,7 @@ from agent_project.consts import (
 )
 from agent_project.corpus_tool import corpus_host
 from agent_project.errors import is_settings_problem
+from agent_project.gui import open_actions
 from agent_project.gui.activity import ActivityPanel
 from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.chat_view import ChatTranscript
@@ -60,12 +61,14 @@ from agent_project.gui.confirm_dialog import ConfirmDialog
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.style import GLASS_QSS
+from agent_project.gui.toast import Toast
 from agent_project.gui.voice_control import VoiceControl
 from agent_project.gui.wizard import WorkspaceWizard
 from agent_project.interactive import interactive_request
 from agent_project.mcp_catalog import use_catalog
 from agent_project.mcp_service import desk_service
 from agent_project.mounts import StorePathError
+from agent_project.open_targets import OpenTargetError, resolve_for_open
 from agent_project.scope import RuntimeScope, global_scope
 from agent_project.session import (
     apply_title,
@@ -173,6 +176,8 @@ class AgenticWindow(QMainWindow):
         self.setAcceptDrops(True)
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._stop)
         self._log.citation_opened.connect(self._open_citation)
+        self._log.tooltip_for = self._citation_tooltip
+        self._toast = Toast(self)
         self._log.retry_requested.connect(self._retry)
         self._log.settings_requested.connect(self._open_settings)
         self._log.widget_fix_requested.connect(self._ask_widget_fix)
@@ -396,16 +401,24 @@ class AgenticWindow(QMainWindow):
 
     def _show_error(self, error: Exception) -> None:
         self._finish_run(self._run_step)
-        self._error_bubble = self._log.add_error(
-            str(error), is_settings_problem(error)
-        )
+        self._error_bubble = self._log.add_error(str(error), is_settings_problem(error))
 
     def _open_citation(self, virtual: str) -> None:
-        host = self._host_for(virtual)
-        if host is None:
-            QMessageBox.information(self, APP_NAME, f"{virtual} is not in the store.")
+        try:
+            target = resolve_for_open(self._chat.store, virtual)
+        except OpenTargetError as error:
+            self._toast.show_message(str(error))
             return
-        PreviewDialog(virtual, host, self).exec()
+        if target.kind == "dir":
+            open_actions.open_host(target.host)
+            return
+        PreviewDialog(target.virtual, target.host, self).exec()
+
+    def _citation_tooltip(self, virtual: str) -> str:
+        try:
+            return str(resolve_for_open(self._chat.store, virtual).host)
+        except OpenTargetError as error:
+            return str(error)
 
     def _chat_menu(self, position) -> None:
         item = self._chats.itemAt(position)
@@ -431,9 +444,7 @@ class AgenticWindow(QMainWindow):
         self._reload_chats()
 
     def _delete_chat(self, item: QListWidgetItem) -> None:
-        answer = QMessageBox.question(
-            self, APP_NAME, f"Delete chat “{item.text()}”?"
-        )
+        answer = QMessageBox.question(self, APP_NAME, f"Delete chat “{item.text()}”?")
         if answer != QMessageBox.StandardButton.Yes:
             return
         session_id = str(item.data(Qt.ItemDataRole.UserRole))
@@ -630,9 +641,7 @@ class _GuiListener(ChatListener):
         self._window._error.emit(error)
 
 
-def _attachment_records(
-    pending: list[str], host_for
-) -> list[dict[str, str]]:
+def _attachment_records(pending: list[str], host_for) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     for virtual in pending:
         host = host_for(virtual)

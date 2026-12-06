@@ -148,6 +148,13 @@ QLabel#attach-ext {
     color: #f4f7fb;
     font-weight: 700;
 }
+QLabel#toast {
+    background: rgba(30, 34, 44, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 14px;
+    color: #f4f7fb;
+    padding: 8px 14px;
+}
 QFrame#bubble-error {
     background: rgba(220, 70, 70, 0.22);
     border: 1px solid rgba(255, 120, 120, 0.4);

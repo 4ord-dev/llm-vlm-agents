@@ -7,14 +7,16 @@ The output folder is gitignored. Nothing here talks to a model.
 import copy
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QColor, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from agent_project.gui.chat_view import ChatTranscript  # noqa: E402
+from agent_project.gui.citations import PreviewDialog  # noqa: E402
 from agent_project.gui.style import GLASS_QSS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -68,7 +70,7 @@ def _transcript() -> ChatTranscript:
     return view
 
 
-def _save(view: ChatTranscript, folder: Path, name: str) -> None:
+def _save(view: QWidget, folder: Path, name: str) -> None:
     QApplication.processEvents()
     folder.mkdir(parents=True, exist_ok=True)
     shot = view.grab()
@@ -97,7 +99,27 @@ def phase_a(folder: Path) -> None:
     view.close()
 
 
-PHASES = {"A": phase_a}
+def phase_b(folder: Path) -> None:
+    view = _transcript()
+    view.tooltip_for = lambda virtual: f"(host path shown on hover) {virtual}"
+    view.add_agent(
+        "I found the notes in these places.",
+        cited=["/data", "/notes", "/data/inbox.md", "/corpus/intro.md"],
+    )
+    _save(view, folder, "citation-chips.png")
+    view.close()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        sample = Path(tmp) / "inbox.md"
+        sample.write_text("Hallway closet: the printer\n", encoding="utf-8")
+        dialog = PreviewDialog("/data/inbox.md", sample)
+        dialog.setStyleSheet(GLASS_QSS)
+        dialog.show()
+        _save(dialog, folder, "preview-with-reveal.png")
+        dialog.close()
+
+
+PHASES = {"A": phase_a, "B": phase_b}
 
 
 def main() -> None:

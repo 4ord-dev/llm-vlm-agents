@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
@@ -46,6 +47,7 @@ class ChatBubble(QFrame):
         outgoing: bool,
         cited: list[str] | None = None,
         fields: list[str] | None = None,
+        tooltip_for: Callable[[str], str] | None = None,
     ) -> None:
         super().__init__()
         self.setObjectName("bubble-out" if outgoing else "bubble-in")
@@ -60,7 +62,7 @@ class ChatBubble(QFrame):
         layout.addWidget(heading)
         layout.addWidget(text)
         if cited or fields:
-            bar = CitationBar(cited or [], fields or [])
+            bar = CitationBar(cited or [], fields or [], tooltip_for)
             bar.opened.connect(self.citation_opened)
             layout.addWidget(bar)
 
@@ -126,6 +128,7 @@ class ChatTranscript(QScrollArea):
 
     def __init__(self) -> None:
         super().__init__()
+        self.tooltip_for: Callable[[str], str] | None = None
         self.setObjectName("transcript")
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -169,6 +172,7 @@ class ChatTranscript(QScrollArea):
         if attachments:
             strip = AttachStrip(removable=False)
             strip.set_items(attachments)
+            strip.opened.connect(self.citation_opened)
             self._add_block(strip, outgoing=True)
         bubble = ChatBubble(GUI_CHAT_YOU_TITLE, text, outgoing=True)
         self._add_row(bubble, outgoing=True)
@@ -180,7 +184,12 @@ class ChatTranscript(QScrollArea):
         fields: list[str] | None = None,
     ) -> None:
         bubble = ChatBubble(
-            GUI_CHAT_AGENT_TITLE, text, outgoing=False, cited=cited, fields=fields
+            GUI_CHAT_AGENT_TITLE,
+            text,
+            outgoing=False,
+            cited=cited,
+            fields=fields,
+            tooltip_for=self.tooltip_for,
         )
         bubble.citation_opened.connect(self.citation_opened)
         self._add_row(bubble, outgoing=False)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
@@ -19,10 +20,13 @@ from PySide6.QtWidgets import (
 
 from agent_project.attachments import is_image_path
 from agent_project.consts import (
+    GUI_OPEN_LABEL,
     GUI_PREVIEW_HEIGHT,
     GUI_PREVIEW_MAX_CHARS,
     GUI_PREVIEW_WIDTH,
+    GUI_REVEAL_LABEL,
 )
+from agent_project.gui import open_actions
 
 
 class CitationBar(QWidget):
@@ -30,7 +34,12 @@ class CitationBar(QWidget):
 
     opened = Signal(str)
 
-    def __init__(self, cited: list[str], fields: list[str]) -> None:
+    def __init__(
+        self,
+        cited: list[str],
+        fields: list[str],
+        tooltip_for: Callable[[str], str] | None = None,
+    ) -> None:
         super().__init__()
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
@@ -40,6 +49,8 @@ class CitationBar(QWidget):
             button.setObjectName("cite")
             button.setFlat(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
+            if tooltip_for is not None:
+                button.setToolTip(tooltip_for(virtual))
             button.clicked.connect(
                 lambda _checked=False, v=virtual: self.opened.emit(v)
             )
@@ -60,9 +71,18 @@ class PreviewDialog(QDialog):
         self.resize(GUI_PREVIEW_WIDTH, GUI_PREVIEW_HEIGHT)
         layout = QVBoxLayout(self)
         layout.addWidget(_preview_widget(host))
+        buttons = QHBoxLayout()
+        open_button = QPushButton(GUI_OPEN_LABEL)
+        open_button.clicked.connect(lambda: open_actions.open_host(host))
+        reveal = QPushButton(GUI_REVEAL_LABEL)
+        reveal.clicked.connect(lambda: open_actions.reveal_host(host))
         close = QPushButton("Close")
         close.clicked.connect(self.accept)
-        layout.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
+        buttons.addWidget(open_button)
+        buttons.addWidget(reveal)
+        buttons.addStretch(1)
+        buttons.addWidget(close)
+        layout.addLayout(buttons)
 
 
 def _preview_widget(host: Path) -> QWidget:
