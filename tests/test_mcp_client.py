@@ -18,7 +18,7 @@ def _payload(observation) -> dict:
     return json.loads(observation.text)
 
 
-def test_agent_calls_a_running_mcp_server(store) -> None:
+def test_agent_calls_a_running_mcp_server(yes_gate, store) -> None:
     register_stdio_server(
         "ping",
         sys.executable,
@@ -34,6 +34,7 @@ def test_agent_calls_a_running_mcp_server(store) -> None:
             store,
             TOOL_CALL_MCP_TOOL,
             {"server": "ping", "tool": "ping", "arguments_json": "{}"},
+            gate=yes_gate,
         )
         assert _payload(called)["status"] == STATUS_OK
         assert PING_TEXT in called.text
@@ -41,7 +42,7 @@ def test_agent_calls_a_running_mcp_server(store) -> None:
         clear_stdio_servers()
 
 
-def test_agent_can_start_and_stop_desk_mcp(store) -> None:
+def test_agent_can_start_and_stop_desk_mcp(yes_gate, store) -> None:
     service = DeskMcpService(
         command=[sys.executable, "-c", "import time; time.sleep(30)"],
         ready=lambda: True,
@@ -51,11 +52,15 @@ def test_agent_can_start_and_stop_desk_mcp(store) -> None:
         idle = execute_tool(store, TOOL_DESK_MCP_STATUS, {})
         assert _payload(idle)["enabled"] is False
 
-        started = execute_tool(store, TOOL_SET_DESK_MCP, {"enabled": True})
+        started = execute_tool(
+            store, TOOL_SET_DESK_MCP, {"enabled": True}, gate=yes_gate
+        )
         assert _payload(started)["enabled"] is True
         assert service.running()
 
-        stopped = execute_tool(store, TOOL_SET_DESK_MCP, {"enabled": False})
+        stopped = execute_tool(
+            store, TOOL_SET_DESK_MCP, {"enabled": False}, gate=yes_gate
+        )
         assert _payload(stopped)["enabled"] is False
         assert not service.running()
     finally:

@@ -364,6 +364,18 @@ go to `traces/agent.jsonl` and use virtual paths only.
 
 ## Tools
 
+| Class | Tools |
+|---|---|
+| read | `list_store`, `search_store`, `read_file`, `inspect_image`, `ask_corpus`, `read_clock`, `read_calendar`, `list_notes`, `read_note`, `desk_mcp_status`, `list_mcp_servers`, `list_mcp_tools`, `check_mcp_server`, `show_widget` |
+| reversible (creates or moves, never loses data) | `create_file`, `rename_file`, `create_note`, `image_facts`, `extract_frames` |
+| sensitive (one owner grant per call) | `delete_file`, `remove_note`, `update_note`, `run_shell` (when the policy asks), `set_desk_mcp`, `call_mcp_tool`, `add_mcp_server`, `update_mcp_server`, `remove_mcp_server` |
+
+Every sensitive tool goes through the same confirmation: the tool returns
+`confirmation_required`, Python (`agent._run_tool_call`) asks the owner, the
+grant covers that one call and is consumed afterwards. The model cannot grant
+itself. Over MCP stdio there is no grant UI, so sensitive tools stay blocked.
+The class of each tool is `TOOL_SENSITIVITY` in `consts.py`.
+
 - `list_store` — list a virtual path such as `/data` (read-only)
 - `search_store` — match a query against names and text (read-only)
 - `read_file` — read a text file by virtual path (read-only)

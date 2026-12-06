@@ -9,7 +9,7 @@ import uvicorn
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
-from agent_project.confirm import ConfirmationGate
+from agent_project.confirm import ConfirmationGate, run_gated
 from agent_project.consts import (
     DEFAULT_MOUNT_VIRTUAL,
     MCP_FORBIDDEN_BIND_HOSTS,
@@ -20,6 +20,7 @@ from agent_project.consts import (
     MCP_LOCALHOST_NAME,
     STATUS_INVALID,
     STATUS_OK,
+    TOOL_UPDATE_NOTE,
 )
 from agent_project.interactive import compile_interactive
 from agent_project.interactive_input import detect_input_methods, engine_info
@@ -117,8 +118,13 @@ def make_mcp_server(
         body: str = "",
         items: list[str] | None = None,
     ) -> str:
-        """Change label or body of an existing /notes drawer note."""
-        return update_note(mounted, path, label=label, body=body, items=items).text
+        """Sensitive: change a /notes drawer note after a real Python grant."""
+        return run_gated(
+            TOOL_UPDATE_NOTE,
+            path,
+            confirm,
+            lambda: update_note(mounted, path, label=label, body=body, items=items),
+        ).text
 
     def remove_note_tool(path: str) -> str:
         """Sensitive: delete a /notes drawer note after a real Python grant."""

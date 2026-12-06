@@ -24,7 +24,9 @@ def _payload(observation) -> dict:
     return json.loads(observation.text)
 
 
-def test_agent_adds_checks_renames_and_removes_a_server(store, tmp_path, monkeypatch):
+def test_agent_adds_checks_renames_and_removes_a_server(
+    yes_gate, store, tmp_path, monkeypatch
+):
     monkeypatch.delenv("MCP_SERVERS", raising=False)
     use_catalog(tmp_path / "mcp-servers.json")
     clear_stdio_servers()
@@ -38,6 +40,7 @@ def test_agent_adds_checks_renames_and_removes_a_server(store, tmp_path, monkeyp
                 "command": sys.executable,
                 "args_json": '["-m", "agent_project.mcp_ping"]',
             },
+            gate=yes_gate,
         )
         assert _payload(added)["status"] == STATUS_OK
 
@@ -51,10 +54,13 @@ def test_agent_adds_checks_renames_and_removes_a_server(store, tmp_path, monkeyp
             store,
             TOOL_UPDATE_MCP_SERVER,
             {"name": "ping", "new_name": "pong"},
+            gate=yes_gate,
         )
         assert _payload(renamed)["status"] == STATUS_OK
 
-        removed = execute_tool(store, TOOL_REMOVE_MCP_SERVER, {"name": "pong"})
+        removed = execute_tool(
+            store, TOOL_REMOVE_MCP_SERVER, {"name": "pong"}, gate=yes_gate
+        )
         assert _payload(removed)["status"] == STATUS_OK
 
         missing = execute_tool(store, TOOL_CHECK_MCP_SERVER, {"name": "pong"})
@@ -64,14 +70,16 @@ def test_agent_adds_checks_renames_and_removes_a_server(store, tmp_path, monkeyp
         use_catalog(None)
 
 
-def test_env_server_stays_locked(store, tmp_path, monkeypatch):
+def test_env_server_stays_locked(yes_gate, store, tmp_path, monkeypatch):
     monkeypatch.setenv(
         "MCP_SERVERS",
         json.dumps([{"name": "fixed", "command": sys.executable, "args": []}]),
     )
     use_catalog(tmp_path / "mcp-servers.json")
     try:
-        removed = execute_tool(store, TOOL_REMOVE_MCP_SERVER, {"name": "fixed"})
+        removed = execute_tool(
+            store, TOOL_REMOVE_MCP_SERVER, {"name": "fixed"}, gate=yes_gate
+        )
         body = _payload(removed)
         assert body["status"] == STATUS_INVALID
         assert "cannot be changed" in body["message"]
@@ -79,7 +87,7 @@ def test_env_server_stays_locked(store, tmp_path, monkeypatch):
         use_catalog(None)
 
 
-def test_every_interface_url_is_rejected(store, tmp_path, monkeypatch):
+def test_every_interface_url_is_rejected(yes_gate, store, tmp_path, monkeypatch):
     monkeypatch.delenv("MCP_SERVERS", raising=False)
     use_catalog(tmp_path / "mcp-servers.json")
     try:
@@ -91,6 +99,7 @@ def test_every_interface_url_is_rejected(store, tmp_path, monkeypatch):
                 "transport": "http",
                 "url": "http://0.0.0.0:8765/mcp",
             },
+            gate=yes_gate,
         )
         body = _payload(added)
         assert body["status"] == STATUS_INVALID

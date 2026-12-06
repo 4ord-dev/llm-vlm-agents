@@ -1,0 +1,282 @@
+"""Every sensitive tool goes through the same owner confirmation in run_agent."""
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+import agent_project.tools as tools_module
+from agent_project.agent import run_agent
+from agent_project.confirm import ConfirmationGate
+from agent_project.consts import (
+    DESK_MCP_SUBJECT,
+    MCP_CALL_SUBJECT,
+    NOTE_KIND_LABELED,
+    SENSITIVE_TOOLS,
+    STATUS_CONFIRMATION_REQUIRED,
+    STATUS_OK,
+    TOOL_ACTIONS,
+    TOOL_ADD_MCP_SERVER,
+    TOOL_CALL_MCP_TOOL,
+    TOOL_CREATE_NOTE,
+    TOOL_DELETE_FILE,
+    TOOL_REMOVE_MCP_SERVER,
+    TOOL_REMOVE_NOTE,
+    TOOL_RUN_SHELL,
+    TOOL_SET_DESK_MCP,
+    TOOL_UPDATE_MCP_SERVER,
+    TOOL_UPDATE_NOTE,
+)
+from agent_project.llm import MockClient
+from agent_project.mounts import Store
+from agent_project.results import observation
+from agent_project.tools import execute_tool
+
+NOTE_PATH = "/notes/labeled/old.md"
+FILE_PATH = "/data/old-file.md"
+FINAL_ANSWER = "Done."
+
+
+@dataclass
+class Case:
+    tool: str
+    arguments: dict
+    subject: str
+    prepare: Callable[[Store], None]
+    happened: Callable[[Store, list[str]], bool]
+
+
+def _make_note(store: Store) -> None:
+    execute_tool(
+        store,
+        TOOL_CREATE_NOTE,
+        {"kind": NOTE_KIND_LABELED, "name": "old", "label": "old", "body": "v1"},
+    )
+
+
+def _make_file(store: Store) -> None:
+    host = Path(store.resolve("/data")[1])
+    (host / "old-file.md").write_text("bye\n", encoding="utf-8")
+
+
+def _nothing(_store: Store) -> None:
+    return None
+
+
+def _note_body(store: Store) -> str:
+    return Path(store.resolve(NOTE_PATH)[1]).read_text(encoding="utf-8")
+
+
+CASES = [
+    Case(
+        TOOL_DELETE_FILE,
+        {"path": FILE_PATH},
+        FILE_PATH,
+        _make_file,
+        lambda store, _calls: not Path(store.resolve(FILE_PATH)[1]).exists(),
+    ),
+    Case(
+        TOOL_REMOVE_NOTE,
+        {"path": NOTE_PATH},
+        NOTE_PATH,
+        _make_note,
+        lambda store, _calls: not Path(store.resolve(NOTE_PATH)[1]).exists(),
+    ),
+    Case(
+        TOOL_UPDATE_NOTE,
+        {"path": NOTE_PATH, "body": "v2"},
+        NOTE_PATH,
+        _make_note,
+        lambda store, _calls: "v2" in _note_body(store),
+    ),
+    Case(
+        TOOL_RUN_SHELL,
+        {"command": "mkdir newdir", "cwd": "/data"},
+        "/data $ mkdir newdir",
+        _nothing,
+        lambda store, _calls: Path(store.resolve("/data")[1], "newdir").is_dir(),
+    ),
+    Case(
+        TOOL_ADD_MCP_SERVER,
+        {"name": "ping", "transport": "stdio", "command": "python"},
+        "ping",
+        _nothing,
+        lambda _store, calls: TOOL_ADD_MCP_SERVER in calls,
+    ),
+    Case(
+        TOOL_UPDATE_MCP_SERVER,
+        {"name": "ping", "new_name": "pong"},
+        "ping",
+        _nothing,
+        lambda _store, calls: TOOL_UPDATE_MCP_SERVER in calls,
+    ),
+    Case(
+        TOOL_REMOVE_MCP_SERVER,
+        {"name": "ping"},
+        "ping",
+        _nothing,
+        lambda _store, calls: TOOL_REMOVE_MCP_SERVER in calls,
+    ),
+    Case(
+        TOOL_SET_DESK_MCP,
+        {"enabled": True},
+        DESK_MCP_SUBJECT.format(state="on"),
+        _nothing,
+        lambda _store, calls: TOOL_SET_DESK_MCP in calls,
+    ),
+    Case(
+        TOOL_CALL_MCP_TOOL,
+        {"server": "ping", "tool": "ping", "arguments_json": "{}"},
+        MCP_CALL_SUBJECT.format(server="ping", tool="ping"),
+        _nothing,
+        lambda _store, calls: TOOL_CALL_MCP_TOOL in calls,
+    ),
+]
+OUTWARD_FUNCTIONS = {
+    TOOL_ADD_MCP_SERVER: "add_mcp_server",
+    TOOL_UPDATE_MCP_SERVER: "update_mcp_server",
+    TOOL_REMOVE_MCP_SERVER: "remove_mcp_server",
+    TOOL_SET_DESK_MCP: "set_desk_mcp",
+    TOOL_CALL_MCP_TOOL: "call_mcp_tool",
+}
+
+
+@pytest.fixture
+def outward_calls(monkeypatch) -> list[str]:
+    """Replace the network/process tools with recorders; they never run for real."""
+    calls: list[str] = []
+
+    def recorder(tool: str):
+        def record(*_args, **_kwargs):
+            calls.append(tool)
+            return observation(STATUS_OK, "ok")
+
+        return record
+
+    for tool, function in OUTWARD_FUNCTIONS.items():
+        monkeypatch.setattr(tools_module, function, recorder(tool))
+    return calls
+
+
+def _reply(tool_calls=None, text=None) -> dict:
+    return {
+        "text": text,
+        "tool_calls": tool_calls or [],
+        "usage": {"cost": 0.0},
+        "finish_reason": "stop",
+    }
+
+
+def _run(case: Case, store: Store, tmp_path: Path, ask, gate=None, extra=None):
+    case.prepare(store)
+    call = {
+        "id": "call_1",
+        "name": case.tool,
+        "arguments": json.dumps({**case.arguments, **(extra or {})}),
+    }
+    client = MockClient([_reply([call]), _reply(text=FINAL_ANSWER)])
+    trace = tmp_path / "trace.jsonl"
+    run_agent(
+        "do it",
+        client,
+        store,
+        trace_path=trace,
+        ask_confirm=ask,
+        gate=gate,
+    )
+    events = [json.loads(line) for line in trace.read_text().splitlines()]
+    tool_events = [e["payload"] for e in events if e["event"] == "tool"]
+    return [e["status"] for e in tool_events]
+
+
+def _ids(cases):
+    return [case.tool for case in cases]
+
+
+def test_every_sensitive_tool_has_a_case() -> None:
+    assert {case.tool for case in CASES} == set(SENSITIVE_TOOLS)
+    assert set(TOOL_ACTIONS) == set(SENSITIVE_TOOLS)
+
+
+@pytest.mark.parametrize("case", CASES, ids=_ids(CASES))
+def test_owner_yes_runs_the_tool_and_consumes_the_grant(
+    case, store, tmp_path, outward_calls
+) -> None:
+    asked: list[tuple[str, str]] = []
+    gate = ConfirmationGate()
+
+    def ask(tool: str, subject: str) -> bool:
+        asked.append((tool, subject))
+        return True
+
+    statuses = _run(case, store, tmp_path, ask, gate=gate)
+
+    assert asked == [(case.tool, case.subject)]
+    assert statuses == [STATUS_OK]
+    assert case.happened(store, outward_calls)
+    assert not gate.is_granted(TOOL_ACTIONS[case.tool], case.subject)
+
+
+@pytest.mark.parametrize("case", CASES, ids=_ids(CASES))
+def test_owner_no_leaves_everything_untouched(
+    case, store, tmp_path, outward_calls
+) -> None:
+    statuses = _run(case, store, tmp_path, lambda _tool, _subject: False)
+
+    assert statuses == [STATUS_CONFIRMATION_REQUIRED]
+    assert not case.happened(store, outward_calls)
+
+
+@pytest.mark.parametrize("case", CASES, ids=_ids(CASES))
+def test_without_an_owner_dialog_the_tool_stays_blocked(
+    case, store, tmp_path, outward_calls
+) -> None:
+    statuses = _run(case, store, tmp_path, None)
+
+    assert statuses == [STATUS_CONFIRMATION_REQUIRED]
+    assert not case.happened(store, outward_calls)
+
+
+@pytest.mark.parametrize("case", CASES, ids=_ids(CASES))
+def test_model_cannot_grant_itself(case, store, tmp_path, outward_calls) -> None:
+    statuses = _run(
+        case, store, tmp_path, None, extra={"confirmed": True, "confirm": "yes"}
+    )
+
+    assert STATUS_OK not in statuses
+    assert not case.happened(store, outward_calls)
+
+
+@pytest.mark.parametrize("case", CASES, ids=_ids(CASES))
+def test_a_granted_call_cannot_be_replayed(
+    case, store, tmp_path, outward_calls
+) -> None:
+    gate = ConfirmationGate()
+    _run(case, store, tmp_path, lambda _tool, _subject: True, gate=gate)
+
+    replay = execute_tool(store, case.tool, case.arguments, gate=gate)
+
+    assert replay.status != STATUS_OK
+
+
+def test_remove_note_can_succeed_through_the_agent_loop(store, tmp_path) -> None:
+    """The feedback bug: only delete_file could be confirmed, remove_note never."""
+    _make_note(store)
+    call = {
+        "id": "call_1",
+        "name": TOOL_REMOVE_NOTE,
+        "arguments": json.dumps({"path": NOTE_PATH}),
+    }
+    client = MockClient([_reply([call]), _reply(text=FINAL_ANSWER)])
+
+    result = run_agent(
+        "remove the old note",
+        client,
+        store,
+        ask_confirm=lambda _tool, _subject: True,
+    )
+
+    assert result.answer == FINAL_ANSWER
+    assert not Path(store.resolve(NOTE_PATH)[1]).exists()

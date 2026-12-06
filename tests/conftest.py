@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from agent_project.confirm import ConfirmationGate
 from agent_project.mounts import Mount, Store
 
 
@@ -23,3 +24,15 @@ def store(tmp_path: Path) -> Store:
     notes = tmp_path / "notes"
     notes.mkdir()
     return Store([Mount("/data", host), Mount("/notes", notes)])
+
+
+class OwnerSaysYes(ConfirmationGate):
+    """A gate where the owner already allowed everything (single-tool unit tests)."""
+
+    def is_granted(self, action: str, virtual_path: str) -> bool:
+        return True
+
+
+@pytest.fixture
+def yes_gate() -> ConfirmationGate:
+    return OwnerSaysYes()

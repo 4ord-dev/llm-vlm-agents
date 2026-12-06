@@ -6,9 +6,11 @@ from typing import Any
 import openai
 from pydantic import ValidationError
 
-from agent_project.confirm import ConfirmationGate
+from agent_project.confirm import ConfirmationGate, run_gated
 from agent_project.consts import (
+    DESK_MCP_SUBJECT,
     INTERACTIVE_DISABLED_MESSAGE,
+    MCP_CALL_SUBJECT,
     SENSITIVE_TOOLS,
     STATUS_DENIED,
     STATUS_INVALID,
@@ -412,12 +414,17 @@ def execute_tool(
             )
         if name == TOOL_UPDATE_NOTE:
             args = _parse_args(UpdateNoteArgs, arguments)
-            return update_note(
-                store,
+            return run_gated(
+                name,
                 args.path,
-                label=args.label,
-                body=args.body,
-                items=args.items or None,
+                confirm,
+                lambda: update_note(
+                    store,
+                    args.path,
+                    label=args.label,
+                    body=args.body,
+                    items=args.items or None,
+                ),
             )
         if name == TOOL_REMOVE_NOTE:
             args = _parse_args(RemoveNoteArgs, arguments)
@@ -427,7 +434,13 @@ def execute_tool(
             return desk_mcp_status()
         if name == TOOL_SET_DESK_MCP:
             args = _parse_args(SetDeskMcpArgs, arguments)
-            return set_desk_mcp(args.enabled)
+            state = "on" if args.enabled else "off"
+            return run_gated(
+                name,
+                DESK_MCP_SUBJECT.format(state=state),
+                confirm,
+                lambda: set_desk_mcp(args.enabled),
+            )
         if name == TOOL_LIST_MCP_SERVERS:
             _parse_args(ListMcpServersArgs, arguments or {})
             return list_mcp_servers()
@@ -436,31 +449,48 @@ def execute_tool(
             return list_mcp_tools(args.server)
         if name == TOOL_CALL_MCP_TOOL:
             args = _parse_args(CallMcpToolArgs, arguments)
-            return call_mcp_tool(args.server, args.tool, args.arguments_json)
+            return run_gated(
+                name,
+                MCP_CALL_SUBJECT.format(server=args.server, tool=args.tool),
+                confirm,
+                lambda: call_mcp_tool(args.server, args.tool, args.arguments_json),
+            )
         if name == TOOL_ADD_MCP_SERVER:
             args = _parse_args(AddMcpServerArgs, arguments)
-            return add_mcp_server(
+            return run_gated(
+                name,
                 args.name,
-                args.transport,
-                args.command,
-                args.args_json,
-                args.cwd,
-                args.url,
+                confirm,
+                lambda: add_mcp_server(
+                    args.name,
+                    args.transport,
+                    args.command,
+                    args.args_json,
+                    args.cwd,
+                    args.url,
+                ),
             )
         if name == TOOL_UPDATE_MCP_SERVER:
             args = _parse_args(UpdateMcpServerArgs, arguments)
-            return update_mcp_server(
+            return run_gated(
+                name,
                 args.name,
-                args.new_name,
-                args.transport,
-                args.command,
-                args.args_json,
-                args.cwd,
-                args.url,
+                confirm,
+                lambda: update_mcp_server(
+                    args.name,
+                    args.new_name,
+                    args.transport,
+                    args.command,
+                    args.args_json,
+                    args.cwd,
+                    args.url,
+                ),
             )
         if name == TOOL_REMOVE_MCP_SERVER:
             args = _parse_args(RemoveMcpServerArgs, arguments)
-            return remove_mcp_server(args.name)
+            return run_gated(
+                name, args.name, confirm, lambda: remove_mcp_server(args.name)
+            )
         if name == TOOL_CHECK_MCP_SERVER:
             args = _parse_args(CheckMcpServerArgs, arguments)
             return check_mcp_server(args.name)

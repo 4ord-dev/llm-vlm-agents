@@ -24,7 +24,7 @@ def _payload(observation) -> dict:
     return json.loads(observation.text)
 
 
-def test_create_list_read_update_notes(store) -> None:
+def test_create_list_read_update_notes(yes_gate, store) -> None:
     quick = execute_tool(
         store,
         TOOL_CREATE_NOTE,
@@ -90,6 +90,7 @@ def test_create_list_read_update_notes(store) -> None:
         store,
         TOOL_UPDATE_NOTE,
         {"path": "/notes/labeled/printer.md", "body": "A3 paper"},
+        gate=yes_gate,
     )
     assert _payload(updated)["status"] == STATUS_OK
     host = Path(store.resolve("/notes/labeled/printer.md")[1])

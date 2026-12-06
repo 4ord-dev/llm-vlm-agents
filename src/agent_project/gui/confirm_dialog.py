@@ -14,15 +14,27 @@ from agent_project.consts import (
     GUI_CONFIRM_BLOCK,
     GUI_CONFIRM_TITLE,
     GUI_CONFIRM_WIDTH,
+    TOOL_ADD_MCP_SERVER,
+    TOOL_CALL_MCP_TOOL,
     TOOL_DELETE_FILE,
+    TOOL_REMOVE_MCP_SERVER,
     TOOL_REMOVE_NOTE,
     TOOL_RUN_SHELL,
+    TOOL_SET_DESK_MCP,
+    TOOL_UPDATE_MCP_SERVER,
+    TOOL_UPDATE_NOTE,
 )
 
 _ACTION_TEXT = {
     TOOL_DELETE_FILE: "Permanently delete a file from the mounted store.",
     TOOL_REMOVE_NOTE: "Permanently delete a note from the /notes drawer.",
     TOOL_RUN_SHELL: "Run a command inside a mounted folder.",
+    TOOL_UPDATE_NOTE: "Overwrite the text of a note in the /notes drawer.",
+    TOOL_ADD_MCP_SERVER: "Register an MCP server (it can start a local command).",
+    TOOL_UPDATE_MCP_SERVER: "Change an MCP server's command or address.",
+    TOOL_REMOVE_MCP_SERVER: "Remove an MCP server from the catalog.",
+    TOOL_SET_DESK_MCP: "Switch the local desk MCP server (opens or closes a port).",
+    TOOL_CALL_MCP_TOOL: "Call a tool on another MCP server.",
 }
 _SUBJECT_LABEL = {TOOL_RUN_SHELL: "Folder and exact command"}
 _DEFAULT_SUBJECT_LABEL = "Files that will be affected"
