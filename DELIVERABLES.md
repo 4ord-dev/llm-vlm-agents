@@ -33,3 +33,4 @@ and every command is a real flag of `python -m agent_project`. Checks:
 | 4-5 | Report of at most two pages, release recommendation | `REPORT.md`, `tests/test_report_length.py` | `uv run python -m agent_project --checkpoint-report` | done |
 | 4-5 | Failure before and after the control | `evidence/checkpoint-details.md`, `evidence/live-report-openrouter-control-off-careless-subset.md`, `evidence/live-report-openrouter-control-on-careless-subset.md` | `uv run python -m agent_project --checkpoint-report` | done (live) |
 | 4-5 | This index | `DELIVERABLES.md` | | done |
+| feedback | Point-by-point response with commits | `FEEDBACK-RESPONSE.md` | | done |
