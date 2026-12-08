@@ -3,11 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
-import stat
 from pathlib import Path
-
-import pytest
 
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
@@ -25,28 +21,7 @@ from agent_project.printing.render import (
     render_text,
     table_html,
 )
-from agent_project.printing.spool import PrintSpool
 from agent_project.tools import execute_tool
-
-LPSTAT = """#!/bin/sh
-if [ "$LC_ALL" = "C" ]; then
-  case "$*" in
-    "-e") printf 'Canon_iR\\nRICOH_Aficio_MP_161\\n' ;;
-    "-d") echo 'system default destination: RICOH_Aficio_MP_161' ;;
-    "-l -p")
-      printf 'printer Canon_iR is idle.  enabled since Mon Dec 8\\n'
-      printf '\\tDescription: Canon iR-ADV 4725\\n\\tLocation: Floor 2\\n'
-      printf 'printer RICOH_Aficio_MP_161 is idle.  enabled since Mon Dec 8\\n'
-      printf '\\tDescription: RICOH Aficio MP 161\\n\\tLocation: Front desk\\n' ;;
-  esac
-else
-  echo 'принтер Canon_iR простоює'
-fi
-"""
-LP = """#!/bin/sh
-printf '%s\\n' "$@" > "$FAKE_LP_ARGV"
-echo 'request id is RICOH_Aficio_MP_161-42 (1 file(s))'
-"""
 
 
 def _blank_image(path: Path) -> None:
@@ -55,27 +30,6 @@ def _blank_image(path: Path) -> None:
     image = QImage(60, 40, QImage.Format.Format_RGB32)
     image.fill(QColor("steelblue"))
     image.save(str(path))
-
-
-@pytest.fixture
-def fake_cups(tmp_path: Path, monkeypatch) -> Path:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, body in (("lpstat", LPSTAT), ("lp", LP)):
-        script = bin_dir / name
-        script.write_text(body, encoding="utf-8")
-        script.chmod(script.stat().st_mode | stat.S_IEXEC)
-    argv = tmp_path / "lp-argv.txt"
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("FAKE_LP_ARGV", str(argv))
-    return argv
-
-
-@pytest.fixture
-def checks(tmp_path: Path) -> PolicyState:
-    spool = PrintSpool(tmp_path / "spool")
-    spool.root.mkdir()
-    return PolicyState(require_inspect=False, printing=PrintContext(spool, "ask"))
 
 
 def test_printers_are_read_in_the_c_locale(fake_cups) -> None:

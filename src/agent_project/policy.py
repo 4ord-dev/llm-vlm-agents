@@ -24,6 +24,7 @@ class PolicyState:
     bluetooth: BluetoothContext | None = None
     printing: PrintContext | None = None
     documents: bool = False
+    attachments: tuple[str, ...] = ()
 
     def taint(self, marker: str) -> None:
         """Remember the first injected instruction seen in this run."""

@@ -361,6 +361,15 @@ STOP_COMPLETED = "completed"
 STOP_MAX_STEPS = "max_steps"
 STOP_MAX_COST = "max_cost"
 STOP_REPEATED_TOOLS = "repeated_tools"
+INVALID_REPEAT_LIMIT = 2
+REFUSAL_STOP_LIMIT = 2
+CALL_FAILED_TWICE = (
+    "This exact call already failed twice: {error} "
+    "Change the arguments or tell the owner what is wrong."
+)
+STOP_FAILING_CALL = (
+    "Stopped: the same call kept failing and I could not fix it. Last error: {error}"
+)
 STOP_EMPTY_REPLY = "empty_reply"
 STOP_MAX_TOKENS = "max_tokens"
 STOP_MAX_TIME = "max_time"

@@ -7,7 +7,6 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-import openai
 from docx.opc.exceptions import PackageNotFoundError
 
 from agent_project.confirm import ConfirmationGate, run_gated
@@ -27,7 +26,8 @@ from agent_project.documents.tabular import TableError, read_table
 from agent_project.mounts import Store, StorePathError
 from agent_project.policy import PolicyState
 from agent_project.printing.constants import (
-    BAD_SOURCE,
+    ATTACHMENT_EXAMPLE,
+    BAD_INPUT,
     COMMAND_TIMEOUT_S,
     IMAGE_SUFFIXES,
     JOB_PATTERN,
@@ -47,8 +47,10 @@ from agent_project.printing.constants import (
     PRINT_SENT,
     TABLE_SUFFIXES,
     TEXT_SUFFIXES,
+    TOO_MANY_INPUTS,
     UNKNOWN_PRINT_ID,
     UNKNOWN_PRINTER,
+    USED_ATTACHMENT,
 )
 from agent_project.printing.printers import (
     Printer,
@@ -71,6 +73,7 @@ from agent_project.printing.tool_args import (
     PrintDocumentArgs,
 )
 from agent_project.results import ToolObservation, observation
+from agent_project.tool_input import lenient_tool
 
 _ARGS = {
     TOOL_LIST_PRINTERS: ListPrintersArgs,
@@ -93,8 +96,7 @@ _DESCRIPTIONS = {
 def print_specs() -> list[dict[str, Any]]:
     """Tool specs shown to the model while printing is available."""
     return [
-        openai.pydantic_function_tool(model, name=name, description=_DESCRIPTIONS[name])
-        for name, model in _ARGS.items()
+        lenient_tool(model, name, _DESCRIPTIONS[name]) for name, model in _ARGS.items()
     ]
 
 
@@ -102,6 +104,38 @@ def _choose_printer(wanted: str | None, printers: list[Printer]) -> Printer | No
     if wanted is None:
         return printers[0] if printers else None
     return next((item for item in printers if item.name == wanted), None)
+
+
+def _bare_attachment(source: str, attachments: tuple[str, ...]) -> str:
+    """`b1a78256db7b.png` -> the attached `/data/attachments/b1a78256db7b.png`."""
+    if source.startswith("/"):
+        return source
+    return next(
+        (path for path in attachments if path.rsplit("/", 1)[-1] == source), source
+    )
+
+
+def _pick_input(
+    args: PreparePrintArgs, checks: PolicyState
+) -> tuple[PreparePrintArgs, str | None] | ToolObservation:
+    """Exactly one of source/text/table, or the turn's single attachment."""
+    given = [
+        name for name in ("source", "text", "table") if getattr(args, name) is not None
+    ]
+    if len(given) > 1:
+        return observation(
+            STATUS_INVALID,
+            TOO_MANY_INPUTS.format(given=", ".join(given), example=ATTACHMENT_EXAMPLE),
+        )
+    if given == ["source"]:
+        source = _bare_attachment(args.source, checks.attachments)
+        return args.model_copy(update={"source": source}), None
+    if given:
+        return args, None
+    if len(checks.attachments) != 1:
+        return observation(STATUS_INVALID, NO_SOURCE)
+    path = checks.attachments[0]
+    return args.model_copy(update={"source": path}), path
 
 
 def _render(args: PreparePrintArgs, store: Store, pdf: Path, preview: Path) -> Rendered:
@@ -146,6 +180,10 @@ def _render(args: PreparePrintArgs, store: Store, pdf: Path, preview: Path) -> R
 def _prepare(
     args: PreparePrintArgs, store: Store, checks: PolicyState
 ) -> ToolObservation:
+    picked = _pick_input(args, checks)
+    if isinstance(picked, ToolObservation):
+        return picked
+    args, attached = picked
     printers = list_printers()
     if not printers:
         message = NO_PRINTERS if lp_available() else NOT_AVAILABLE
@@ -162,10 +200,11 @@ def _prepare(
     try:
         rendered = _render(args, store, pdf, preview)
     except (RenderError, TableError, PackageNotFoundError, OSError) as error:
-        source = args.source or args.title
-        return observation(
-            STATUS_INVALID, BAD_SOURCE.format(source=source, reason=error)
+        field = next(
+            name for name in ("table", "text", "source") if getattr(args, name)
         )
+        label = f"{field} ({args.source})" if field == "source" else field
+        return observation(STATUS_INVALID, BAD_INPUT.format(field=label, reason=error))
     spool.add(
         PrintJob(
             print_id=print_id,
@@ -178,11 +217,14 @@ def _prepare(
             copies=args.copies,
         )
     )
+    message = PREPARED.format(
+        pages=rendered.pages, paper=args.paper, printer=printer.display_name
+    )
+    if attached is not None:
+        message = f"{message} {USED_ATTACHMENT.format(path=attached)}"
     return observation(
         STATUS_OK,
-        PREPARED.format(
-            pages=rendered.pages, paper=args.paper, printer=printer.display_name
-        ),
+        message,
         print_id=print_id,
         pages=rendered.pages,
         paper=args.paper,

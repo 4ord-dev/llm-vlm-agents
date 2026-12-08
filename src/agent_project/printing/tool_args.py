@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from agent_project.printing.constants import COPIES_MAX, COPIES_MIN
+from agent_project.tool_input import clean_input
 
 
 class ListPrintersArgs(BaseModel):
@@ -39,6 +40,15 @@ class PreparePrintArgs(BaseModel):
     orientation: Literal["auto", "portrait", "landscape"] = "auto"
     color: Literal["auto", "color", "mono"] = "auto"
     fit: Literal["fit", "actual"] = "fit"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_means_not_given(cls, data):
+        return clean_input(
+            data,
+            ("source", "text", "table", "sheet", "cell_range", "printer"),
+            ("paper", "orientation", "color", "fit", "copies", "title"),
+        )
 
 
 class PrintDocumentArgs(BaseModel):

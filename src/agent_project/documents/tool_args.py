@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from agent_project.documents.constants import READ_PAGE_BLOCKS, READ_PAGE_ROWS
+from agent_project.tool_input import clean_input
 
 PAPER = Literal["A4", "A3", "Letter"]
 
@@ -27,6 +28,11 @@ class Block(BaseModel):
     )
     path: str | None = Field(default=None, description="Virtual path of an image.")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_means_not_given(cls, data):
+        return clean_input(data, ("items", "rows", "path"), ())
+
 
 class CreateDocumentArgs(BaseModel):
     """Create a new .docx file from blocks. An existing file is never replaced."""
@@ -37,6 +43,11 @@ class CreateDocumentArgs(BaseModel):
     title: str | None = None
     blocks: list[Block]
 
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_means_not_given(cls, data):
+        return clean_input(data, ("title",), ())
+
 
 class ReadDocumentArgs(BaseModel):
     """Read a .docx file as numbered blocks."""
@@ -44,6 +55,11 @@ class ReadDocumentArgs(BaseModel):
     path: str
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=READ_PAGE_BLOCKS, ge=1, le=READ_PAGE_BLOCKS)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_means_not_given(cls, data):
+        return clean_input(data, (), ("offset", "limit"))
 
 
 class EditOp(BaseModel):
@@ -60,6 +76,11 @@ class EditOp(BaseModel):
     index: int | None = Field(
         default=None, ge=0, description="Block index from read_document."
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_means_not_given(cls, data):
+        return clean_input(data, ("block", "find", "heading", "index"), ("count",))
 
 
 class EditDocumentArgs(BaseModel):
@@ -93,6 +114,11 @@ class ReadSheetArgs(BaseModel):
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=READ_PAGE_ROWS, ge=1, le=READ_PAGE_ROWS)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_means_not_given(cls, data):
+        return clean_input(data, ("sheet", "cell_range"), ("offset", "limit"))
+
 
 class WriteCellsArgs(BaseModel):
     """Write rows into a sheet from a start cell. Python asks the owner first."""
@@ -115,3 +141,8 @@ class ExportPdfArgs(BaseModel):
 
     path: str
     paper: PAPER = "A4"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_means_not_given(cls, data):
+        return clean_input(data, (), ("paper",))

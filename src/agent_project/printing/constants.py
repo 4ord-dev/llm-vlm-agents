@@ -58,8 +58,17 @@ NOT_AVAILABLE = "Printing is not available on this platform: no `lp` command."
 NO_PRINTERS = "No printers are set up on this computer."
 UNKNOWN_PRINT_ID = "No such print job: {print_id}. Call prepare_print first."
 UNKNOWN_PRINTER = "No such printer: {printer}. Call list_printers first."
-NO_SOURCE = "Give a source file, text or a table."
-BAD_SOURCE = "Cannot print {source}: {reason}"
+NO_SOURCE = (
+    "Nothing to print. Give exactly one of source, text or table, "
+    "for example source=/data/attachments/<name>.png."
+)
+TOO_MANY_INPUTS = (
+    "Give exactly one of source, text or table (you sent {given}). "
+    "For an attached file, send only source={example}."
+)
+ATTACHMENT_EXAMPLE = "/data/attachments/<name>.png"
+BAD_INPUT = "Cannot prepare the print. {field}: {reason}"
+USED_ATTACHMENT = "Used the attached file {path}."
 PRINT_FAILED = "The print command failed: {reason}"
 PRINT_SENT = "Sent to {printer} \u00b7 job {job_id}"
 PREPARED = "Prepared {pages} page(s) on {paper} for {printer}. Nothing is printed yet."

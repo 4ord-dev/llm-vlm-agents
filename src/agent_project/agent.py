@@ -11,9 +11,11 @@ from agent_project.attachments import is_image_path
 from agent_project.bluetooth.constants import BT_TOOL_ACTIONS
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
+    CALL_FAILED_TWICE,
     CORPUS_VIRTUAL_ROOT,
     DEFAULT_MOUNT_VIRTUAL,
     FINISH_LENGTH,
+    INVALID_REPEAT_LIMIT,
     MAX_ATTACHED_IMAGES,
     MAX_MODEL_STEPS,
     MAX_REPEAT_TOOL_CALLS,
@@ -25,6 +27,7 @@ from agent_project.consts import (
     NO_VISION_TOOL_MESSAGE,
     NOT_EXECUTED_MESSAGE,
     PARALLEL_ACTION_LINE,
+    REFUSAL_STOP_LIMIT,
     SINGLE_ACTION_LINE,
     STATUS_CONFIRMATION_REQUIRED,
     STATUS_INVALID,
@@ -33,6 +36,7 @@ from agent_project.consts import (
     STOP_CANCELLED,
     STOP_COMPLETED,
     STOP_EMPTY_REPLY,
+    STOP_FAILING_CALL,
     STOP_MAX_COST,
     STOP_MAX_STEPS,
     STOP_MAX_TIME,
@@ -154,6 +158,9 @@ class _Run:
     notice: str = ""
     widget_invalid: int = 0
     last_invalid_spec: str | None = None
+    failed_calls: dict[tuple[str, str], int] = field(default_factory=dict)
+    last_error: str = ""
+    refusals: int = 0
 
     @property
     def total_tokens(self) -> int:
@@ -330,6 +337,7 @@ def run_agent(
     checks = policy or PolicyState()
     tool_specs = specs_for(checks)
     images = list(attached_images or [])
+    checks.attachments = tuple(images)
     if messages is None:
         messages = []
     if not messages:
@@ -436,6 +444,10 @@ def run_agent(
                 profile.supports_vision,
                 client,
                 max_steps,
+            )
+        if run.refusals >= REFUSAL_STOP_LIMIT:
+            return run.finish(
+                STOP_FAILING_CALL.format(error=run.last_error), STOP_REPEATED_TOOLS
             )
 
 
@@ -569,6 +581,35 @@ def _is_repeated_widget(call: dict[str, Any], arguments: Any, run: _Run) -> bool
     return spec_fingerprint(arguments) == run.last_invalid_spec
 
 
+def _call_key(call: dict[str, Any], arguments: Any) -> tuple[str, str]:
+    """Tool name plus canonical JSON arguments."""
+    try:
+        parsed = json.loads(arguments) if isinstance(arguments, str) else arguments
+        canonical = json.dumps(parsed, sort_keys=True)
+    except (TypeError, ValueError):
+        canonical = str(arguments)
+    return call["name"], canonical
+
+
+def _failed_twice(call: dict[str, Any], arguments: Any, run: _Run) -> bool:
+    return run.failed_calls.get(_call_key(call, arguments), 0) >= INVALID_REPEAT_LIMIT
+
+
+def _note_failure(
+    call: dict[str, Any], arguments: Any, result: ToolObservation, run: _Run
+) -> None:
+    """Count invalid results per exact call; remember the last error text."""
+    if result.status != STATUS_INVALID:
+        return
+    try:
+        message = str(json.loads(result.text).get("message", result.text))
+    except (ValueError, AttributeError):
+        message = result.text
+    run.last_error = message
+    key = _call_key(call, arguments)
+    run.failed_calls[key] = run.failed_calls.get(key, 0) + 1
+
+
 def _widget_retries_exhausted(call: dict[str, Any], run: _Run) -> bool:
     return call["name"] in WIDGET_TOOLS and run.widget_invalid >= WIDGET_MAX_INVALID
 
@@ -589,6 +630,7 @@ def _run_tool_call(
     spare_steps = max(max_steps - run.steps - 1, 0)
     arguments = call.get("arguments") or "{}"
     repeated = _is_repeated_widget(call, arguments, run)
+    refused = False
     fallback = (
         fallback_example(arguments)
         if call["name"] == TOOL_SHOW_WIDGET and _widget_retries_exhausted(call, run)
@@ -606,6 +648,11 @@ def _run_tool_call(
         )
     elif _widget_retries_exhausted(call, run):
         result = observation(STATUS_INVALID, WIDGET_RETRY_STOPPED)
+    elif refused := _failed_twice(call, arguments, run):
+        run.refusals += 1
+        result = observation(
+            STATUS_INVALID, CALL_FAILED_TWICE.format(error=run.last_error)
+        )
     elif call["name"] == "inspect_image" and not vision:
         run.notice = NO_VISION_NOTICE
         result = observation(STATUS_UNSUPPORTED, NO_VISION_TOOL_MESSAGE)
@@ -620,6 +667,8 @@ def _run_tool_call(
             model_calls=spare_steps,
         )
     _count_tool_model_calls(call["name"], result, run)
+    if not refused:
+        _note_failure(call, arguments, result, run)
     if not repeated and fallback is None:
         result = _widget_retry_hint(call, arguments, result, run)
     subject = result.confirm_subject or result.virtual_path

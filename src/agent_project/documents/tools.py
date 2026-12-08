@@ -6,7 +6,6 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-import openai
 from docx.opc.exceptions import PackageNotFoundError
 from openpyxl.utils.exceptions import InvalidFileException
 
@@ -81,6 +80,7 @@ from agent_project.printing.render import (
     render_text,
 )
 from agent_project.results import ToolObservation, observation
+from agent_project.tool_input import lenient_tool
 
 _ARGS = {
     TOOL_CREATE_DOCUMENT: CreateDocumentArgs,
@@ -127,8 +127,7 @@ _READ_ERRORS = (
 def document_specs() -> list[dict[str, Any]]:
     """Tool specs for the model."""
     return [
-        openai.pydantic_function_tool(model, name=name, description=_DESCRIPTIONS[name])
-        for name, model in _ARGS.items()
+        lenient_tool(model, name, _DESCRIPTIONS[name]) for name, model in _ARGS.items()
     ]
 
 
