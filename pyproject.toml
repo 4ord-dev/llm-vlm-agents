@@ -13,6 +13,10 @@ dependencies = [
     "pyside6-essentials>=6.7,<7",
     "python-dotenv>=1.1,<2",
     "textual>=8.2.8",
+    "keyring>=25.0",
+    "pyqt-liquidglass>=0.1; sys_platform == 'darwin'",
+    "pyobjc-framework-cocoa>=12.1; sys_platform == 'darwin'",
+    "pyobjc-framework-quartz>=12.1; sys_platform == 'darwin'",
 ]
 
 [project.optional-dependencies]
@@ -21,15 +25,6 @@ voice = [
     "sounddevice>=0.5",
 ]
 
-keychain = [
-    "keyring>=25.0",
-]
-
-glass = [
-    "pyqt-liquidglass>=0.1; sys_platform == 'darwin'",
-    "pyobjc-framework-cocoa>=12.1; sys_platform == 'darwin'",
-    "pyobjc-framework-quartz>=12.1; sys_platform == 'darwin'",
-]
 devices = [
     "websockets>=13",
     "zeroconf>=0.132",

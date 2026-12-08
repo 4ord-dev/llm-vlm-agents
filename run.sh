@@ -17,4 +17,5 @@ else
   exit 1
 fi
 
-exec "${UV}" run python -m agent_project "$@"
+# Glass, keychain and the device extras are installed on every start.
+exec "${UV}" run --extra devices --extra ports --extra bluetooth python -m agent_project "$@"

@@ -918,3 +918,24 @@ GUI_BT_ERROR = "Bluetooth: {message}"
 GUI_BT_CONNECTED = "Connected to {name}."
 GUI_BT_NOT_CONNECTED_DETAILS = "Connect to see services."
 GUI_BT_CONNECTED_STATE = "connected"
+
+# Glass status (Settings > Appearance and --diagnose)
+GLASS_STATUS_NATIVE = "Glass: native ({kind})"
+GLASS_STATUS_FALLBACK = "Glass: native (NSVisualEffectView, pyobjc fallback)"
+GLASS_STATUS_READY = "Glass: available (attaches when the window opens)"
+GLASS_STATUS_MICA = "Glass: Mica backdrop"
+GLASS_STATUS_MISSING = (
+    "Glass: unavailable \u2014 pyqt-liquidglass not installed (run uv sync)"
+)
+GLASS_STATUS_OFF_SETTING = "Glass: off \u2014 Translucency is set to Off"
+GLASS_STATUS_OFF_REDUCE = "Glass: off \u2014 Reduce transparency is on"
+GLASS_STATUS_PLATFORM = "Glass: unavailable \u2014 Qt platform is {platform}"
+GLASS_STATUS_UNSUPPORTED = "Glass: unavailable on this system"
+GLASS_STATUS_ATTACH_FAILED = (
+    "Glass: unavailable \u2014 the glass layer could not attach"
+)
+NS_VISUAL_EFFECT_UNDER_WINDOW_BACKGROUND = 21
+NS_VISUAL_EFFECT_BEHIND_WINDOW = 0
+NS_VISUAL_EFFECT_ACTIVE = 1
+NS_VIEW_SIZABLE = 18
+NS_WINDOW_BELOW = -1

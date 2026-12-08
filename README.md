@@ -198,9 +198,12 @@ clutter inside the window.
 - **Shortcuts:** New chat (Cmd/Ctrl+N), Settings (Cmd+, on macOS), Esc to stop,
   standard Edit shortcuts.
 
-**Glass.** On macOS the optional `glass` extra draws real blur behind the
-window, the chat panel and the composer (`NSGlassEffectView` on macOS 26,
-`NSVisualEffectView` before): `uv sync --extra glass`. Windows asks DWM for a
+**Glass.** On macOS the glass libraries are core dependencies (installed by a
+plain `uv sync`; `run.sh` syncs too) and draw real blur behind the window, the
+chat panel and the composer (`NSGlassEffectView` on macOS 26,
+`NSVisualEffectView` before, or a pyobjc fallback). **Settings → Appearance**
+shows a status line (`Glass: native | fallback | off — reason`);
+`python -m agent_project --diagnose` prints the same details. Windows asks DWM for a
 Mica backdrop. Anywhere else, or if anything fails, the window paints its own
 gradient with translucent panels. In **Settings → Appearance** (or
 `TRANSLUCENCY=off` in `.env`) choose **Off** for solid panels; macOS **Reduce

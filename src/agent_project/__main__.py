@@ -143,6 +143,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Rehearse meeting scenarios headless: --demo list, --demo run m2-confirm",
     )
     parser.add_argument(
+        "--diagnose",
+        action="store_true",
+        help="Print what the window can do on this machine (glass status)",
+    )
+    parser.add_argument(
         "--checkpoint-report",
         action="store_true",
         help="Write REPORT.md and evidence/checkpoint-details.md from saved results",
@@ -304,6 +309,14 @@ def main() -> None:
         from agent_project.demo import run_demo_command
 
         raise SystemExit(run_demo_command(" ".join(args.demo)))
+    if args.diagnose:
+        from PySide6.QtGui import QGuiApplication
+
+        from agent_project.gui.glass import diagnose_glass
+
+        QGuiApplication.instance() or QGuiApplication([])
+        print("\n".join(diagnose_glass(load_settings().translucency)))
+        return
     if args.checkpoint_report:
         from agent_project.checkpoint_report import write_checkpoint_report
 

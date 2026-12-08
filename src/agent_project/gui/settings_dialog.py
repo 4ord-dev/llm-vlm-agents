@@ -93,9 +93,11 @@ class SettingsDialog(QDialog):
         parent=None,
         on_intensity: Callable[[int], None] | None = None,
         known_devices: list[Device] | None = None,
+        glass_status: str = "",
     ) -> None:
         super().__init__(parent)
         self._on_intensity = on_intensity
+        self._glass_status = glass_status
         self.setWindowTitle(GUI_SETTINGS_TITLE)
         self.resize(GUI_SETTINGS_WIDTH, GUI_SETTINGS_HEIGHT)
         self._settings = copy_settings(settings)
@@ -273,6 +275,11 @@ class SettingsDialog(QDialog):
             note.setText(GUI_REDUCE_TRANSPARENCY_NOTE)
         layout.addWidget(QLabel("Translucency (applies after restart)"))
         layout.addWidget(self._translucency)
+        if self._glass_status:
+            status = HintLabel()
+            status.setText(self._glass_status)
+            self.glass_status_label = status
+            layout.addWidget(status)
         layout.addWidget(QLabel(GUI_GLASS_INTENSITY_LABEL))
         layout.addWidget(self._intensity)
         layout.addWidget(note)

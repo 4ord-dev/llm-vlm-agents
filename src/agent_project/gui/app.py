@@ -796,6 +796,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self,
             on_intensity=self._apply_glass_intensity,
             known_devices=hub.list_devices() if hub else None,
+            glass_status=self._glass.status(),
         )
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         self._refresh_mcp()
@@ -1026,6 +1027,7 @@ def _attachment_records(pending: list[str], host_for) -> list[dict[str, str]]:
 
 
 def run_gui() -> None:
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
     app = QApplication.instance() or QApplication([])
     app.setApplicationName(APP_NAME)
     app.setStyleSheet(GLASS_QSS)
