@@ -1,0 +1,52 @@
+"""Window state that survives a restart: size, panels, voice, workspace, desk MCP."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QByteArray
+
+from agent_project.mcp_service import desk_service
+from agent_project.settings_store import load_ui, save_ui
+
+UI_GEOMETRY = "geometry"
+UI_CHATS_VISIBLE = "chats_visible"
+UI_SPEAK = "speak"
+UI_WORKSPACE = "workspace_file"
+UI_DESK_MCP = "desk_mcp"
+
+
+class UiPersistence:
+    """Mixin for AgenticWindow: collect, save and restore the UI state."""
+
+    _workspace_file: Path | None = None
+
+    def _ui_snapshot(self) -> dict[str, Any]:
+        geometry = bytes(self.saveGeometry().toBase64().data()).decode("ascii")
+        return {
+            UI_GEOMETRY: geometry,
+            UI_CHATS_VISIBLE: not self._chat_list.isHidden(),
+            UI_SPEAK: self._voice.speak_action.isChecked(),
+            UI_WORKSPACE: str(self._workspace_file) if self._workspace_file else "",
+            UI_DESK_MCP: desk_service().running(),
+        }
+
+    def _save_ui(self) -> None:
+        save_ui(self._ui_snapshot(), self._chat.settings)
+
+    def _restore_ui(self) -> None:
+        ui = load_ui()
+        geometry = ui.get(UI_GEOMETRY)
+        if isinstance(geometry, str) and geometry:
+            self.restoreGeometry(QByteArray.fromBase64(geometry.encode("ascii")))
+        if isinstance(ui.get(UI_CHATS_VISIBLE), bool):
+            self._rail.set_chats_checked(ui[UI_CHATS_VISIBLE])
+        if ui.get(UI_SPEAK) is True:
+            self._voice.speak_action.setChecked(True)
+        workspace = ui.get(UI_WORKSPACE)
+        if isinstance(workspace, str) and workspace and Path(workspace).is_file():
+            self._load_workspace(Path(workspace))
+        if ui.get(UI_DESK_MCP) is True and not desk_service().running():
+            desk_service().start()
+            self._refresh_mcp()

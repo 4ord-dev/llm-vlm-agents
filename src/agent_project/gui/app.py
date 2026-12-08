@@ -105,6 +105,7 @@ from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.theme import GLASS_QSS, TOKENS
 from agent_project.gui.toast import Toast
 from agent_project.gui.topbar import TopBar
+from agent_project.gui.ui_persistence import UiPersistence
 from agent_project.gui.voice_control import VoiceControl
 from agent_project.gui.window_chrome import apply_window_flags, safe_top_margin
 from agent_project.gui.wizard import WorkspaceWizard
@@ -135,7 +136,7 @@ _ATTACH_FILTER = "All files (*.*);;Images (*.png *.jpg *.jpeg *.webp *.gif)"
 _IS_MAC = sys.platform == "darwin"
 
 
-class AgenticWindow(QWidget):
+class AgenticWindow(UiPersistence, QWidget):
     """Glass chat window. One process, one workspace at a time."""
 
     _answer = Signal(object)
@@ -184,6 +185,9 @@ class AgenticWindow(QWidget):
         self._voice.heard.connect(self._prompt.insertPlainText)
         self._voice.failed.connect(self._toast.show_message)
         self._apply_scope(self._chat.scope, reset_chat=False)
+        self._restore_ui()
+        self._voice.speak_action.toggled.connect(lambda _on: self._save_ui())
+        self._rail.chats_toggled.connect(lambda _on: self._save_ui())
 
     @property
     def actions_by_id(self) -> dict[str, Any]:
@@ -632,7 +636,7 @@ class AgenticWindow(QWidget):
             return
         self._chat.set_settings(settings)
         self._update_status()
-        self._toast.show_message(f"Using {label}.")
+        self._toast.show_message(self._chat.save_notice or f"Using {label}.")
 
     def _test_connection(self) -> None:
         self._toast.show_message(GUI_TEST_RUNNING)
@@ -657,8 +661,17 @@ class AgenticWindow(QWidget):
         turning_on = not service.running()
         ok, message = service.start() if turning_on else service.stop()
         self._refresh_mcp()
+        self._save_ui()
         if not ok:
             QMessageBox.warning(self, APP_NAME, message)
+
+    def _notify_save(self) -> None:
+        if self._chat.save_notice:
+            self._toast.show_message(self._chat.save_notice)
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        self._save_ui()
+        super().closeEvent(event)
 
     def _open_settings(self) -> None:
         dialog = SettingsDialog(self._chat.settings, self)
@@ -667,6 +680,7 @@ class AgenticWindow(QWidget):
         if not accepted:
             return
         self._chat.set_settings(dialog.saved_settings())
+        self._notify_save()
         self._apply_translucency()
         self._update_status()
 
@@ -772,7 +786,9 @@ class AgenticWindow(QWidget):
             self._load_workspace(Path(path))
 
     def _leave_workspace(self) -> None:
+        self._workspace_file = None
         self._apply_scope(global_scope())
+        self._save_ui()
 
     def _load_workspace(self, path: Path) -> None:
         try:
@@ -780,7 +796,9 @@ class AgenticWindow(QWidget):
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, APP_NAME, str(error))
             return
+        self._workspace_file = path
         self._apply_scope(scope)
+        self._save_ui()
 
     def _apply_scope(self, scope: RuntimeScope, reset_chat: bool = True) -> None:
         if reset_chat:

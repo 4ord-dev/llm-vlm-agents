@@ -15,6 +15,15 @@ def write_png(path: Path) -> None:
     path.write_bytes(b"\x89PNG\r\n\x1a\n")
 
 
+@pytest.fixture(autouse=True)
+def isolated_home(tmp_path_factory, monkeypatch):
+    """No test may write settings or chats into the real home folder."""
+    from agent_project.consts import AGENTIC_HOME_ENV
+
+    if not os.environ.get(AGENTIC_HOME_ENV):
+        monkeypatch.setenv(AGENTIC_HOME_ENV, str(tmp_path_factory.mktemp("home")))
+
+
 @pytest.fixture
 def store(tmp_path: Path) -> Store:
     host = tmp_path / "data"
@@ -65,5 +74,3 @@ def make_window(qapp, tmp_path: Path, monkeypatch):
     yield build
     for window in windows:
         window.close()
-
-

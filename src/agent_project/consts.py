@@ -629,3 +629,12 @@ DOUBLE_CLICK_NONE = "None"
 # Settings lists
 GUI_NO_MCP_SERVERS = "No servers yet. Add one below."
 GUI_NO_MOUNTS = "No mounts yet. Add one below."
+
+# Persisted settings
+SETTINGS_FILE_NAME = "settings.json"
+SETTINGS_SCHEMA = 1
+SETTINGS_UI_KEY = "ui"
+KEYCHAIN_SERVICE = "agentic"
+KEYCHAIN_MODULE = "keyring"
+KEY_SESSION_ONLY_MESSAGE = "Key kept for this session only (no system keychain)."
+SETTINGS_CORRUPT_WARNING = "settings.json is unreadable; using defaults."

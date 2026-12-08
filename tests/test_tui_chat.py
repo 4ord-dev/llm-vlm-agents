@@ -177,8 +177,25 @@ def test_settings_test_connection_button(tmp_path: Path) -> None:
                 await pilot.click("#settings-test")
                 await _until(
                     pilot,
-                    lambda: "Connected"
-                    in str(app.screen.query_one("#settings-error").render()),
+                    lambda: (
+                        "Connected"
+                        in str(app.screen.query_one("#settings-error").render())
+                    ),
                 )
 
         asyncio.run(scenario())
+
+
+def test_tui_settings_save_is_persisted(tmp_path: Path) -> None:
+    from agent_project.settings_store import settings_path
+
+    app = DeskApp(chats_root=tmp_path)
+    saved = load_settings(env_path=tmp_path / "x.env", project_root=tmp_path)
+    saved.max_tokens = 321
+
+    async def scenario() -> None:
+        async with app.run_test(size=(120, 40)):
+            app._apply_settings(saved)
+
+    asyncio.run(scenario())
+    assert '"max_tokens": 321' in settings_path().read_text(encoding="utf-8")

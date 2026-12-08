@@ -30,6 +30,7 @@ from agent_project.session import (
     save_chat,
 )
 from agent_project.settings import AppSettings, client_from_settings, endpoint_of
+from agent_project.settings_store import save_settings
 
 
 def _single_action(setting: str, has_images: bool) -> bool:
@@ -131,6 +132,7 @@ class ChatController:
         self._scope = scope
         self._store = self._build_store()
         self._busy = False
+        self.save_notice = ""
         self._cancel = threading.Event()
         self._confirm_event = threading.Event()
         self._confirm_yes = False
@@ -177,7 +179,9 @@ class ChatController:
         self._client = None
 
     def set_settings(self, settings: AppSettings) -> None:
+        """Use new settings and write them to settings.json."""
         self._settings = settings
+        self.save_notice = save_settings(settings)
         self._store = self._build_store()
         self._client = None
 

@@ -270,3 +270,29 @@ def test_empty_mcp_list_leaves_no_hole(make_window) -> None:
     assert form_top.y() - help_bottom.y() <= allowed
     assert dialog._mcp_list.count() == 1
     assert not dialog._mcp_error.isVisible()
+
+
+def test_window_state_is_restored_after_restart(make_window) -> None:
+    from agent_project.settings_store import load_ui
+
+    first = make_window()
+    first.show()
+    first.resize(777, 666)
+    QApplication.processEvents()
+    first._rail.set_chats_checked(False)
+    first.close()
+    assert load_ui()["chats_visible"] is False
+    second = make_window()
+    assert second._chat_list.isHidden()
+    assert (second.width(), second.height()) == (777, 666)
+
+
+def test_settings_dialog_save_reaches_disk(make_window) -> None:
+    from agent_project.settings import copy_settings
+    from agent_project.settings_store import settings_path
+
+    window = make_window()
+    settings = copy_settings(window._chat.settings)
+    settings.max_tokens = 4242
+    window._chat.set_settings(settings)
+    assert '"max_tokens": 4242' in settings_path().read_text(encoding="utf-8")

@@ -21,6 +21,10 @@ voice = [
     "sounddevice>=0.5",
 ]
 
+keychain = [
+    "keyring>=25.0",
+]
+
 glass = [
     "pyqt-liquidglass>=0.1; sys_platform == 'darwin'",
     "pyobjc-framework-cocoa>=12.1; sys_platform == 'darwin'",

@@ -54,6 +54,16 @@ _KEY_TOOLS = "MODEL_SUPPORTS_TOOLS"
 _KEY_INTERACTIVE = "ALLOW_INTERACTIVE"
 _KEY_SINGLE_ACTION = "SINGLE_ACTION"
 _KEY_TRANSLUCENCY = "TRANSLUCENCY"
+_OPTION_KEYS = {
+    "timeout_s": _KEY_TIMEOUT,
+    "max_tokens": _KEY_MAX_TOKENS,
+    "temperature": _KEY_TEMPERATURE,
+    "supports_vision": _KEY_VISION,
+    "supports_tools": _KEY_TOOLS,
+    "allow_interactive": _KEY_INTERACTIVE,
+    "single_action": _KEY_SINGLE_ACTION,
+    "translucency": _KEY_TRANSLUCENCY,
+}
 _LOCKED_MOUNT = "That mount is set in .env and cannot be changed."
 
 
@@ -97,6 +107,7 @@ class AppSettings:
     allow_interactive: bool = False
     single_action: str = CAPABILITY_AUTO
     translucency: str = TRANSLUCENCY_AUTO
+    env_locked: frozenset[str] = frozenset()
 
 
 def load_settings(
@@ -114,7 +125,7 @@ def load_settings(
     }
     provider = _provider(file_values.get(_KEY_PROVIDER, ""))
     mounts = _mounts_from_file(file_values.get(_KEY_MOUNTS, ""), storage)
-    return AppSettings(
+    settings = AppSettings(
         provider=provider,
         provider_locked=_KEY_PROVIDER in file_values,
         openrouter_key=file_values.get(_KEY_OPENROUTER, ""),
@@ -147,7 +158,13 @@ def load_settings(
         == CAPABILITY_YES,
         single_action=_capability(_option(file_values, _KEY_SINGLE_ACTION)),
         translucency=_translucency(_option(file_values, _KEY_TRANSLUCENCY)),
+        env_locked=frozenset(
+            name for name, key in _OPTION_KEYS.items() if _option(file_values, key)
+        ),
     )
+    from agent_project.settings_store import apply_store, read_store
+
+    return apply_store(settings, read_store(storage))
 
 
 def copy_settings(settings: AppSettings) -> AppSettings:
