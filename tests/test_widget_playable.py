@@ -98,14 +98,17 @@ def test_fourth_invalid_widget_is_refused_without_echoing_the_spec(
     tmp_path, store
 ) -> None:
     trace = tmp_path / "trace.jsonl"
-    secret = "ZZZ-SECRET"
+    secret = "ZZZ-LEAK"
     calls = [
         _reply(
             calls=[
                 _call(
                     f"c{i}",
                     "show_widget",
-                    {"title": f"T{i}", "spec": {"state": {}, "root": {"type": secret}}},
+                    {
+                        "title": f"T{i}",
+                        "spec": {"state": {}, "root": {"type": f"{secret}{i}"}},
+                    },
                 )
             ]
         )

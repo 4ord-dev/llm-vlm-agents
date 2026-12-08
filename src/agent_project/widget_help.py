@@ -254,22 +254,30 @@ def load_example(name: str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def closest_template(spec: object) -> str:
-    """The catalog name closest to a spec: by words in its title, state, and nodes."""
-    text = json.dumps(spec, default=str).lower() if spec else ""
-    rules = (
-        ("snake", ("snake", "tick", "arrowup")),
-        ("tic_tac_toe", ("tic", "tac", "noughts", "board")),
-        ("guess", ("guess", "secret", "higher")),
-        ("timer", ("timer", "stopwatch", "seconds", "countdown")),
-        ("form", ("form", "calculator", "tip", "bill", "convert")),
-    )
-    best = ("counter", 0)
-    for name, words in rules:
+_TEMPLATE_RULES = (
+    ("snake", ("snake", "tick", "arrowup")),
+    ("tic_tac_toe", ("tic", "tac", "noughts", "board")),
+    ("guess", ("guess", "secret", "higher")),
+    ("timer", ("timer", "stopwatch", "seconds", "countdown")),
+    ("form", ("form", "calculator", "tip", "bill", "convert")),
+)
+
+
+def catalog_match(spec: object, title: str = "") -> str | None:
+    """The catalog name whose words appear in a spec or title, or None."""
+    text = (json.dumps(spec, default=str) if spec else "") + f" {title}"
+    text = text.lower()
+    best: tuple[str | None, int] = (None, 0)
+    for name, words in _TEMPLATE_RULES:
         score = sum(word in text for word in words)
         if score > best[1]:
             best = (name, score)
     return best[0]
+
+
+def closest_template(spec: object) -> str:
+    """The catalog name closest to a spec: by words in its title, state, and nodes."""
+    return catalog_match(spec) or "counter"
 
 
 def retry_hint(arguments: object) -> str:

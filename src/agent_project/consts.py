@@ -966,3 +966,10 @@ NS_WINDOW_BELOW = -1
 DEBUG_LAYOUT_ENV = "AGENTIC_DEBUG_LAYOUT"
 GUI_DEBUG_SURPLUS_PX = 8
 GLASS_PROPERTY = "glass"
+WIDGET_COND_HINT = "Conditionals use {op:'if', cond, then, else}."
+WIDGET_IDENTICAL_MESSAGE = (
+    "Identical to your last invalid spec. Change it or call "
+    'show_widget(example="snake").'
+)
+WIDGET_RENDERED_EXAMPLE = "Rendered example '{name}' instead of your invalid spec."
+WIDGET_STUB_ARGUMENTS = "<invalid widget spec omitted>"

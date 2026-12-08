@@ -1,5 +1,6 @@
 """One agent loop: goal, tool, observation, next step or a cited answer."""
 
+import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -39,11 +40,12 @@ from agent_project.consts import (
     STOP_MESSAGES,
     STOP_REPEATED_TOOLS,
     TOOL_ACTIONS,
-    TOOL_SHOW_INTERACTIVE,
     TOOL_SHOW_WIDGET,
     TRUNCATED_CALL_MESSAGE,
     WIDGET_HELP_INVALID_LIMIT,
+    WIDGET_IDENTICAL_MESSAGE,
     WIDGET_MAX_INVALID,
+    WIDGET_RENDERED_EXAMPLE,
     WIDGET_RETRY_STOPPED,
 )
 from agent_project.devices.constants import DEVICE_TOOL_ACTIONS
@@ -57,6 +59,12 @@ from agent_project.tools import execute_tool, specs_for
 from agent_project.tracing import append_trace
 from agent_project.verbose import StderrReporter
 from agent_project.widget_help import retry_hint
+from agent_project.widget_retry import (
+    WIDGET_TOOLS,
+    fallback_example,
+    spec_fingerprint,
+    stub_failed_widget_calls,
+)
 
 _SYSTEM_PROMPT_TEMPLATE = """You are a personal desk assistant on one machine.
 Use tools to inspect mounted stores. Never guess file or image contents.
@@ -145,6 +153,7 @@ class _Run:
     image_fields: list[str] = field(default_factory=list)
     notice: str = ""
     widget_invalid: int = 0
+    last_invalid_spec: str | None = None
 
     @property
     def total_tokens(self) -> int:
@@ -325,6 +334,7 @@ def run_agent(
         messages = []
     if not messages:
         messages.append({"role": "system", "content": system_prompt(single_action)})
+    stub_failed_widget_calls(messages)
     messages.append(_user_goal_message(goal, store, images, profile.supports_vision))
     run = _Run(
         messages=messages,
@@ -534,9 +544,6 @@ def _skip_tool_call(call: dict[str, Any], run: _Run) -> None:
         )
 
 
-WIDGET_TOOLS = frozenset({TOOL_SHOW_WIDGET, TOOL_SHOW_INTERACTIVE})
-
-
 def _widget_retry_hint(
     call: dict[str, Any], arguments: Any, result: ToolObservation, run: _Run
 ) -> ToolObservation:
@@ -544,6 +551,7 @@ def _widget_retry_hint(
     if call["name"] not in WIDGET_TOOLS or result.status != STATUS_INVALID:
         return result
     run.widget_invalid += 1
+    run.last_invalid_spec = spec_fingerprint(arguments)
     if run.widget_invalid >= WIDGET_MAX_INVALID:
         return replace(result, text=f"{result.text}\n{WIDGET_RETRY_STOPPED}")
     if (
@@ -552,6 +560,13 @@ def _widget_retry_hint(
     ):
         return result
     return replace(result, text=f"{result.text}\n{retry_hint(arguments)}")
+
+
+def _is_repeated_widget(call: dict[str, Any], arguments: Any, run: _Run) -> bool:
+    """The same normalised spec as the last invalid one: refuse, do not count."""
+    if call["name"] != TOOL_SHOW_WIDGET or run.last_invalid_spec is None:
+        return False
+    return spec_fingerprint(arguments) == run.last_invalid_spec
 
 
 def _widget_retries_exhausted(call: dict[str, Any], run: _Run) -> bool:
@@ -573,7 +588,23 @@ def _run_tool_call(
     # Model calls a tool makes count as model steps; keep one for the final answer.
     spare_steps = max(max_steps - run.steps - 1, 0)
     arguments = call.get("arguments") or "{}"
-    if _widget_retries_exhausted(call, run):
+    repeated = _is_repeated_widget(call, arguments, run)
+    fallback = (
+        fallback_example(arguments)
+        if call["name"] == TOOL_SHOW_WIDGET and _widget_retries_exhausted(call, run)
+        else None
+    )
+    if repeated:
+        result = observation(STATUS_INVALID, WIDGET_IDENTICAL_MESSAGE)
+    elif fallback is not None:
+        name, title = fallback
+        arguments = json.dumps({"title": title, "example": name})
+        result = execute_tool(store, call["name"], arguments)
+        result = replace(
+            result,
+            text=f"{WIDGET_RENDERED_EXAMPLE.format(name=name)} {result.text}",
+        )
+    elif _widget_retries_exhausted(call, run):
         result = observation(STATUS_INVALID, WIDGET_RETRY_STOPPED)
     elif call["name"] == "inspect_image" and not vision:
         run.notice = NO_VISION_NOTICE
@@ -589,7 +620,8 @@ def _run_tool_call(
             model_calls=spare_steps,
         )
     _count_tool_model_calls(call["name"], result, run)
-    result = _widget_retry_hint(call, arguments, result, run)
+    if not repeated and fallback is None:
+        result = _widget_retry_hint(call, arguments, result, run)
     subject = result.confirm_subject or result.virtual_path
     action = (
         TOOL_ACTIONS.get(call["name"])

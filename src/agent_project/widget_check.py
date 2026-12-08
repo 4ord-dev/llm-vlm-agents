@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from agent_project.consts import (
     STATUS_OK,
     WIDGET_CELL_STYLES,
+    WIDGET_COND_HINT,
     WIDGET_DRY_RUN_SEED,
     WIDGET_MAX_REPORTED_ERRORS,
     WIDGET_NO_KEYS_HINT,
@@ -76,6 +77,15 @@ def validate_spec(raw: Any) -> tuple[WidgetSpec | None, list[str]]:
     if not errors:
         errors = _dry_run_errors(spec)
     return (None, errors) if errors else (spec, [])
+
+
+def normalisation_notes(raw: Any) -> list[str]:
+    """What `normalise_spec` rewrote in a raw spec, for the model's result text."""
+    data = _as_dict(raw)
+    notes: list[str] = []
+    if isinstance(data, dict):
+        normalise_spec(data, notes)
+    return notes
 
 
 def _json_context(error: json.JSONDecodeError) -> str:
@@ -160,6 +170,8 @@ def _field_error(
     hint = f" Did you mean '{guess}'?" if guess else ""
     label = where or "spec"
     node_kind = _kind_word(parent)
+    if field == "cond" and isinstance(parent, dict) and parent.get("op") != "if":
+        hint += f" {WIDGET_COND_HINT}"
     text = f"{label}{node_kind}: unknown field '{field}'.{hint}{help_text}"
     return _RANK_UNKNOWN * _DEPTHS + depth, text
 

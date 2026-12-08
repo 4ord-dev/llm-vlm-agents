@@ -212,7 +212,9 @@ def test_second_invalid_show_widget_points_at_the_catalog_example(store) -> None
     from agent_project.llm import MockClient
 
     def call(index: int) -> dict:
-        arguments = json.dumps({"title": "Snake", "spec": NAIVE_SNAKE_SPEC})
+        arguments = json.dumps(
+            {"title": "Snake", "spec": {**NAIVE_SNAKE_SPEC, "title": f"s{index}"}}
+        )
         return {
             "text": "",
             "tool_calls": [

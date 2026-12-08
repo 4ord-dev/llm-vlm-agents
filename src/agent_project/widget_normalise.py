@@ -54,8 +54,13 @@ def _missing_closers(text: str) -> str:
     return "".join(reversed(stack))
 
 
-def normalise_spec(data: dict[str, Any]) -> dict[str, Any]:
-    """A copy of the raw spec with quoted numbers/booleans and button text fixed."""
+def normalise_spec(
+    data: dict[str, Any], notes: list[str] | None = None
+) -> dict[str, Any]:
+    """A copy of the raw spec with quoted numbers/booleans and button text fixed.
+
+    Rewrites worth telling the model about are appended to `notes`.
+    """
     result = copy.deepcopy(data)
     state = result.get("state")
     if isinstance(state, dict):
@@ -64,11 +69,12 @@ def normalise_spec(data: dict[str, Any]) -> dict[str, Any]:
     if isinstance(root, dict) and "type" not in root and "children" in root:
         root["type"] = "column"
     _fix_tick(result)
-    _fix_nodes(result)
+    _fix_nodes(result, notes if notes is not None else [])
     return result
 
 
 _TICK_FIELDS = ("interval_ms", "running", "actions")
+_NUMERIC_FIELDS = ("rows", "cols", "interval_ms", "index", "lo", "hi")
 
 
 def _as_actions(value: Any) -> Any:
@@ -105,28 +111,45 @@ def _unquote(value: Any) -> Any:
     return value
 
 
-def _fix_nodes(node: Any) -> None:
+def _fix_nodes(node: Any, notes: list[str]) -> None:
     if isinstance(node, list):
         for item in node:
-            _fix_nodes(item)
+            _fix_nodes(item, notes)
         return
     if not isinstance(node, dict):
         return
     if node.get("type") == "button" and "label" not in node and "text" in node:
         node["label"] = node.pop("text")
-    _fix_action(node)
+    _fix_action(node, notes)
     for value in node.values():
         if isinstance(value, dict | list):
-            _fix_nodes(value)
+            _fix_nodes(value, notes)
 
 
-def _fix_action(action: dict[str, Any]) -> None:
+def _fix_action(action: dict[str, Any], notes: list[str]) -> None:
+    for field in _NUMERIC_FIELDS:
+        if isinstance(action.get(field), str):
+            action[field] = _unquote(action[field])
+    _fix_conditional(action, notes)
     op = action.get("op")
     if op == "random_int" and "value" in action and "hi" not in action:
         action.setdefault("lo", 0)
         action["hi"] = action.pop("value")
     elif op in _EXPR_OPS and "value" in action and "expr" not in action:
         action["expr"] = _as_expression(action.pop("value"))
+
+
+def _fix_conditional(action: dict[str, Any], notes: list[str]) -> None:
+    """A set/add with `cond` plus then/else is an `if` the model mislabelled."""
+    op = action.get("op")
+    if op in (None, "if") or "cond" not in action:
+        return
+    if "then" not in action and "else" not in action:
+        return
+    action["op"] = "if"
+    action.pop("key", None)
+    action.pop("expr", None)
+    notes.append(f"normalised: {op}+cond \u2192 if")
 
 
 def _as_expression(value: Any) -> str:

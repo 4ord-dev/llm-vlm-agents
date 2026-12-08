@@ -114,7 +114,11 @@ from agent_project.store_tools import list_store, read_file, search_store
 from agent_project.time_tools import read_calendar, read_clock
 from agent_project.video_tool import extract_frames
 from agent_project.vision_tools import inspect_image, record_image_facts
-from agent_project.widget_check import format_errors, validate_spec
+from agent_project.widget_check import (
+    format_errors,
+    normalisation_notes,
+    validate_spec,
+)
 from agent_project.widget_help import help_text, load_example
 from agent_project.write_tools import create_file, delete_file, rename_file
 
@@ -544,11 +548,17 @@ def execute_tool(
             _spec, errors = validate_spec(raw)
             if errors:
                 return observation(STATUS_INVALID, format_errors(errors), errors=errors)
+            notes = normalisation_notes(raw)
             controls = list(_spec.keys) if _spec is not None else []
             note = {} if controls else {"note": WIDGET_NO_KEYS_NOTE}
             return observation(
                 STATUS_OK,
-                f"Widget ready: {args.title}. The owner sees it in the chat.",
+                " ".join(
+                    [
+                        f"Widget ready: {args.title}. The owner sees it in the chat.",
+                        *notes,
+                    ]
+                ),
                 title=args.title,
                 controls=controls,
                 **note,
