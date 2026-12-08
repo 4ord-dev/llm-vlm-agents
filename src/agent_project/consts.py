@@ -618,3 +618,10 @@ TRACE_REMOVE_NOTE_GOAL = "Remove the note /notes/labeled/old-note.md."
 TRACE_DELETE_FILE_NAME = "old-file.md"
 TRACE_DELETE_FILE_GOAL = "Delete the file /data/old-file.md."
 TRACE_MAX_FILE_BYTES = 60_000
+
+# Window drag and zoom
+NO_DRAG_PROPERTY = "noDrag"
+DOUBLE_CLICK_ACTION_KEY = "AppleActionOnDoubleClick"
+DOUBLE_CLICK_MAXIMIZE = "Maximize"
+DOUBLE_CLICK_MINIMIZE = "Minimize"
+DOUBLE_CLICK_NONE = "None"

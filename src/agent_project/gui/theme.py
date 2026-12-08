@@ -62,6 +62,7 @@ class Layout:
     list_panel_width: int = 280
     column_max_width: int = 760
     topbar_height: int = 52
+    titlebar_min: int = 38
     send_button: int = 40
     shadow_blur: int = 14
     narrow_window: int = 900

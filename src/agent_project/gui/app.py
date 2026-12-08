@@ -95,6 +95,7 @@ from agent_project.gui.chat_view import ChatTranscript
 from agent_project.gui.citations import PreviewDialog
 from agent_project.gui.composer_panel import ComposerPanel
 from agent_project.gui.confirm_dialog import ConfirmDialog
+from agent_project.gui.drag_region import DragRegion
 from agent_project.gui.empty_state import EmptyState
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.glass import GlassController
@@ -225,6 +226,9 @@ class AgenticWindow(QWidget):
         self._stack.addWidget(self._log)
         self._log.empty_changed.connect(self._show_empty)
         self._lay_out()
+        self._drag = DragRegion(self)
+        for widget in (self, self._topbar, self._rail, self._empty):
+            self._drag.watch(widget)
         self._toast = Toast(self)
         self._log.citation_opened.connect(self._open_citation)
         self._log.tooltip_for = self._citation_tooltip
