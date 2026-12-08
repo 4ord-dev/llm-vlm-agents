@@ -83,6 +83,7 @@ def build_sections(
     chats_panel: QWidget,
     devices_panel: QWidget | None = None,
     ports_panel: QWidget | None = None,
+    bluetooth_panel: QWidget | None = None,
 ) -> list[RailSection]:
     """The default sections, in rail order. Chats is always on."""
     return [
@@ -119,7 +120,7 @@ def build_sections(
             GUI_RAIL_BLUETOOTH_TIP,
             3,
             "Ctrl+Alt+4",
-            lambda: EmptySection(GUI_RAIL_BLUETOOTH_TIP),
+            lambda: bluetooth_panel or EmptySection(GUI_RAIL_BLUETOOTH_TIP),
             lambda settings: settings.feature_bluetooth,
         ),
     ]

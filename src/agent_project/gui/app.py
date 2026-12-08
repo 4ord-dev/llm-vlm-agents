@@ -30,6 +30,11 @@ from agent_project.attachments import (
     import_host_file,
     resolve_typed_image,
 )
+from agent_project.bluetooth.factory import (
+    bluetooth_service,
+    is_simulated,
+    set_simulated,
+)
 from agent_project.chat_controller import ChatController, ChatListener
 from agent_project.chat_export import export_json, export_markdown
 from agent_project.connection import check_connection
@@ -95,6 +100,7 @@ from agent_project.gui.actions import (
     subset_menu,
 )
 from agent_project.gui.activity import ActivityPanel
+from agent_project.gui.bluetooth_panel import BluetoothPanel
 from agent_project.gui.chat_list import ChatListPanel
 from agent_project.gui.chat_view import ChatTranscript
 from agent_project.gui.citations import PreviewDialog
@@ -238,8 +244,14 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._chat_list = ChatListPanel()
         self._devices_panel = DevicesPanel(self._hub_or_none)
         self._ports_panel = PortsPanel(ports_backend)
+        self._bluetooth_panel = BluetoothPanel(
+            bluetooth_service, is_simulated, set_simulated
+        )
         sections = build_sections(
-            self._chat_list, self._devices_panel, self._ports_panel
+            self._chat_list,
+            self._devices_panel,
+            self._ports_panel,
+            self._bluetooth_panel,
         )
         self._dock = SideDock(sections)
         self._rail = IconRail(workspace_menu, app_menu, sections)
@@ -265,6 +277,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._toast = Toast(self)
         self._devices_panel.message.connect(self._toast.show_message)
         self._ports_panel.message.connect(self._toast.show_message)
+        self._bluetooth_panel.message.connect(self._toast.show_message)
         self._log.citation_opened.connect(self._open_citation)
         self._log.tooltip_for = self._citation_tooltip
         self._log.retry_requested.connect(self._retry)
