@@ -12,7 +12,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QtMsgType, qInstallMessageHandler  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication,
     QMenu,
     QStatusBar,
     QToolBar,
@@ -20,7 +19,6 @@ from PySide6.QtWidgets import (  # noqa: E402
 )
 
 from agent_project.consts import (  # noqa: E402
-    AGENTIC_HOME_ENV,
     GUI_ACTION_SEND,
     GUI_ACTION_STOP,
     GUI_ACTION_TOGGLE_CHATS,
@@ -38,27 +36,6 @@ from agent_project.settings import copy_settings  # noqa: E402
 
 _HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}\b")
 _WINDOW_ONLY_ACTIONS = {GUI_ACTION_SEND, GUI_ACTION_STOP, GUI_ACTION_TOGGLE_CHATS}
-
-
-@pytest.fixture
-def qapp():
-    return QApplication.instance() or QApplication([])
-
-
-@pytest.fixture
-def make_window(qapp, tmp_path: Path, monkeypatch):
-    monkeypatch.setenv(AGENTIC_HOME_ENV, str(tmp_path / "home"))
-    monkeypatch.chdir(tmp_path)
-    windows: list[AgenticWindow] = []
-
-    def build() -> AgenticWindow:
-        window = AgenticWindow()
-        windows.append(window)
-        return window
-
-    yield build
-    for window in windows:
-        window.close()
 
 
 def test_window_has_no_status_bar_or_toolbar(make_window) -> None:

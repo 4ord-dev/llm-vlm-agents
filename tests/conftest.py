@@ -1,8 +1,11 @@
 """Shared store fixtures for agent tests."""
 
+import os
 from pathlib import Path
 
 import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from agent_project.confirm import ConfirmationGate
 from agent_project.mounts import Mount, Store
@@ -36,3 +39,31 @@ class OwnerSaysYes(ConfirmationGate):
 @pytest.fixture
 def yes_gate() -> ConfirmationGate:
     return OwnerSaysYes()
+
+
+@pytest.fixture
+def qapp():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def make_window(qapp, tmp_path: Path, monkeypatch):
+    from agent_project.consts import AGENTIC_HOME_ENV
+    from agent_project.gui.app import AgenticWindow
+
+    monkeypatch.setenv(AGENTIC_HOME_ENV, str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path)
+    windows: list = []
+
+    def build():
+        window = AgenticWindow()
+        windows.append(window)
+        return window
+
+    yield build
+    for window in windows:
+        window.close()
+
+

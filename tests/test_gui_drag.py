@@ -9,7 +9,6 @@ from PySide6.QtGui import QMouseEvent, QPointingDevice  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from agent_project.gui import drag_region  # noqa: E402
-from tests.test_gui_v2 import make_window, qapp  # noqa: E402,F401
 
 
 def _mouse(kind: QEvent.Type, point: QPointF) -> QMouseEvent:
