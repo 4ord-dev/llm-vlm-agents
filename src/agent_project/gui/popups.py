@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt
 from PySide6.QtGui import QPainter, QPaintEvent, QShowEvent
-from PySide6.QtWidgets import QApplication, QLabel, QMenu, QWidget
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QMenu, QWidget
 from shiboken6 import isValid
 
 from agent_project.gui.motion import fade_window
@@ -46,6 +46,21 @@ class GlassMenu(QMenu):
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         paint_card(self)
         super().paintEvent(event)
+
+
+class GlassCombo(QComboBox):
+    """A combo box whose dropdown is a rounded translucent card like GlassMenu."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        popup = self.view().window()
+        popup.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
+        popup.setWindowFlag(Qt.WindowType.NoDropShadowWindowHint, True)
+        popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+    def showPopup(self) -> None:  # noqa: N802 - Qt naming
+        super().showPopup()
+        fade_window(self.view().window())
 
 
 class GlassToolTip(QLabel):

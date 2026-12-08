@@ -106,7 +106,6 @@ class Motion:
     slow: int = 260
     easing: str = "OutCubic"
     rise_px: int = 8
-    pop_scale: float = 0.96
     press_opacity: float = 0.7
 
 

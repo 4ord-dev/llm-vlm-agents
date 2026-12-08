@@ -171,19 +171,24 @@ class GlassController:
         return GLASS_STATUS_MISSING
 
     def prepare(self, window: QWidget) -> None:
-        """Before the first show: make the window able to show glass."""
-        if self._library is not None:
-            try:
-                self._library.prepare_window_for_glass(window, full_size_content=False)
-            except Exception:  # noqa: BLE001 - fall back to the painted look
-                self._library = None
-                self._fallback = pyobjc_available()
+        """Before the first show: make the window translucent. Never shows it."""
         if self.wanted:
             window.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+    def _prepare_native(self, window: QWidget) -> None:
+        """Set the NSWindow flags; the library calls show(), so only once shown."""
+        if self._library is None:
+            return
+        try:
+            self._library.prepare_window_for_glass(window, full_size_content=False)
+        except Exception:  # noqa: BLE001 - fall back to the painted look
+            self._library = None
+            self._fallback = pyobjc_available()
 
     def activate(self, window: QWidget, window_radius: float) -> None:
         """After the first show: apply glass to the window and the panels."""
         self._activated = True
+        self._prepare_native(window)
         if self._library is None:
             if self._fallback:
                 self.window_active = self._apply_fallback(window)

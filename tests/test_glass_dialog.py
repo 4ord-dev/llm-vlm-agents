@@ -21,10 +21,12 @@ def test_dialogs_prepare_and_activate_the_library(qapp, monkeypatch) -> None:
     library = FakeGlassLibrary()
     _fake_native(monkeypatch, library)
     dialog = ConfirmDialog("write", "a.txt", "goal")
-    assert library.prepared == 1
+    assert library.prepared == 0
+    assert not dialog.isVisible()
     assert dialog.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
     assert dialog.property(GLASS_PROPERTY) is True
     dialog.show()
+    assert library.prepared == 1
     assert dialog in library.applied
     dialog.close()
 

@@ -54,9 +54,11 @@ def test_controller_prepares_and_activates_a_fake_library(qapp, monkeypatch) -> 
     controller = _controller(monkeypatch, library)
     window = QWidget()
     controller.prepare(window)
-    assert library.prepared == 1
+    assert library.prepared == 0
+    assert not window.isVisible()
     assert window.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
     controller.activate(window, 16)
+    assert library.prepared == 1
     assert controller.window_active
     assert controller.status().startswith("Glass: native")
 

@@ -16,7 +16,6 @@ from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
     QObject,
-    QRect,
     Qt,
     QVariantAnimation,
 )
@@ -203,26 +202,11 @@ def slide_panel(widget: QWidget, show: bool) -> None:
 
 
 def pop(widget: QWidget) -> None:
-    """Dialogs and menus: scale up from 0.96 while fading in."""
+    """Dialogs and menus fade in. A window is never resized per frame."""
     if not widget.isWindow():
         fade_in(widget)
         return
-    if is_still():
-        return
-    final = QRect(widget.geometry())
-    scale = TOKENS.motion.pop_scale
-    widget.setWindowOpacity(0.0)
-
-    def step(value: float) -> None:
-        widget.setWindowOpacity(value)
-        grow = scale + (1 - scale) * value
-        smaller = QRect(0, 0, round(final.width() * grow), round(final.height() * grow))
-        smaller.moveCenter(final.center())
-        widget.setGeometry(smaller)
-
-    animate(
-        widget, 0.0, 1.0, step, TOKENS.motion.base, lambda: widget.setGeometry(final)
-    )
+    fade_window(widget)
 
 
 def fade_window(window: QWidget) -> None:

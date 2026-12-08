@@ -61,7 +61,7 @@ from agent_project.gui.form_helpers import (
 from agent_project.gui.glass import reduce_transparency
 from agent_project.gui.glass_dialog import GlassDialog
 from agent_project.gui.mcp_exposure import ExposedToolsBox
-from agent_project.gui.motion import pop
+from agent_project.gui.popups import GlassCombo
 from agent_project.gui.theme import TOKENS
 from agent_project.mcp_catalog import find_record, parse_args, records
 from agent_project.mcp_client import (
@@ -130,10 +130,6 @@ class SettingsDialog(GlassDialog):
         self._refresh_desk_mcp()
         self._fill_mcp()
 
-    def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
-        super().showEvent(event)
-        pop(self)
-
     def saved_settings(self) -> AppSettings:
         return self._settings
 
@@ -150,7 +146,7 @@ class SettingsDialog(GlassDialog):
         )
         self._mcp_toggle = QPushButton()
         self._mcp_toggle.clicked.connect(self._toggle_desk_mcp)
-        self._provider = QComboBox()
+        self._provider = GlassCombo()
         self._provider.addItem("OpenRouter", PROVIDER_OPENROUTER)
         self._provider.addItem("Custom", PROVIDER_CUSTOM)
         self._provider.addItem("Local", PROVIDER_LOCAL)
@@ -251,7 +247,7 @@ class SettingsDialog(GlassDialog):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setSpacing(TOKENS.spacing.md)
-        self._translucency = QComboBox()
+        self._translucency = GlassCombo()
         self._translucency.addItem("Auto (glass when available)", TRANSLUCENCY_AUTO)
         self._translucency.addItem("Off (solid)", TRANSLUCENCY_OFF)
         self._translucency.setCurrentIndex(
@@ -306,7 +302,7 @@ class SettingsDialog(GlassDialog):
         style_card_list(self._mcp_list)
         self._mcp_list.itemClicked.connect(self._pick_mcp)
         self._mcp_name = QLineEdit()
-        self._mcp_transport = QComboBox()
+        self._mcp_transport = GlassCombo()
         self._mcp_transport.addItem("stdio", MCP_TRANSPORT_STDIO)
         self._mcp_transport.addItem("http", MCP_TRANSPORT_HTTP)
         self._mcp_command = QLineEdit()
