@@ -16,17 +16,24 @@ from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
     QObject,
+    QPointF,
+    QRectF,
     Qt,
     QVariantAnimation,
 )
-from PySide6.QtWidgets import QAbstractButton, QGraphicsOpacityEffect, QWidget
+from PySide6.QtGui import QPainter
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QGraphicsEffect,
+    QGraphicsOpacityEffect,
+    QWidget,
+)
 
 from agent_project.consts import GUI_PRESS_PULSE_MS, GUI_PULSES_PROPERTY
+from agent_project.gui import fps_meter
 from agent_project.gui.theme import TOKENS
 
-QWIDGETSIZE_MAX = 16777215
 HOVER_PROPERTY = "hoverLevel"
-SLIDE_WIDTH_PROPERTY = "slideWidth"
 _HALF = 0.5
 OPACITY_KEY = "opacity"
 HOVER_KEY = "hover"
@@ -88,6 +95,11 @@ def animate(
         if on_done is not None:
             on_done()
         return None
+    finish_report = None
+    if fps_meter.enabled():
+        setter, finish_report = fps_meter.measured(
+            f"{type(owner).__name__}:{key or 'anim'}", setter
+        )
     animation = QVariantAnimation(owner)
     animation.setStartValue(float(start))
     animation.setEndValue(float(end))
@@ -96,6 +108,8 @@ def animate(
     animation.valueChanged.connect(lambda value: setter(float(value)))
     if on_done is not None:
         animation.finished.connect(on_done)
+    if finish_report is not None:
+        animation.finished.connect(finish_report)
     if key is not None:
         slot = (id(owner), key)
         _live[slot] = animation
@@ -169,38 +183,6 @@ def fade_out(
     )
 
 
-def slide_panel(widget: QWidget, show: bool) -> None:
-    """Open or close a side panel by animating its maximum width."""
-    if show:
-        target = int(widget.property(SLIDE_WIDTH_PROPERTY) or widget.sizeHint().width())
-        widget.setMaximumWidth(0 if not is_still() else QWIDGETSIZE_MAX)
-        widget.show()
-        animate(
-            widget,
-            0,
-            target,
-            lambda value: widget.setMaximumWidth(round(value)),
-            TOKENS.motion.base,
-            lambda: widget.setMaximumWidth(QWIDGETSIZE_MAX),
-        )
-        return
-    if widget.isVisible():
-        widget.setProperty(SLIDE_WIDTH_PROPERTY, widget.width())
-
-    def finish() -> None:
-        widget.hide()
-        widget.setMaximumWidth(QWIDGETSIZE_MAX)
-
-    animate(
-        widget,
-        widget.width(),
-        0,
-        lambda value: widget.setMaximumWidth(round(value)),
-        TOKENS.motion.base,
-        finish,
-    )
-
-
 def pop(widget: QWidget) -> None:
     """Dialogs and menus fade in. A window is never resized per frame."""
     if not widget.isWindow():
@@ -271,32 +253,50 @@ def install_press_pulse(app: QObject) -> None:
     app.installEventFilter(_pulse_filter[0])
 
 
+class RiseEffect(QGraphicsEffect):
+    """Fade in and rise by a few pixels, painted: the layout never moves."""
+
+    def __init__(self, parent: QObject, rise: float) -> None:
+        super().__init__(parent)
+        self._rise = rise
+        self._opacity = 0.0
+        self._rise_now = rise
+
+    def set_progress(self, value: float) -> None:
+        """0 = just born (low and clear), 1 = at rest."""
+        self._opacity = value
+        self._rise_now = self._rise * (1 - value)
+        self.update()
+
+    def boundingRectFor(self, rect: QRectF) -> QRectF:  # noqa: N802 - Qt naming
+        return rect.adjusted(0, 0, 0, self._rise)
+
+    def draw(self, painter: QPainter) -> None:
+        system = Qt.CoordinateSystem.LogicalCoordinates
+        pixmap = self.sourcePixmap(system)
+        origin = self.sourceBoundingRect(system).topLeft()
+        painter.setOpacity(self._opacity)
+        painter.drawPixmap(origin + QPointF(0, self._rise_now), pixmap)
+
+
 def message_appear(row: QWidget) -> None:
     """Chat rows: fade in and rise by a few pixels."""
     row.show()
-    layout = row.layout()
-    if is_still() or layout is None:
+    if is_still():
         return
-    margins = layout.contentsMargins()
-    rise = TOKENS.motion.rise_px
-
-    def lift(value: float) -> None:
-        layout.setContentsMargins(
-            margins.left(),
-            round(margins.top() + value),
-            margins.right(),
-            margins.bottom(),
-        )
-
+    _stop_previous(row, OPACITY_KEY)
+    effect = RiseEffect(row, TOKENS.motion.rise_px)
+    effect.set_progress(0.0)
+    row.setGraphicsEffect(effect)
     animate(
         row,
-        rise,
-        0,
-        lift,
+        0.0,
+        1.0,
+        effect.set_progress,
         TOKENS.motion.base,
-        lambda: layout.setContentsMargins(margins),
+        lambda: _clear_effect(row),
+        OPACITY_KEY,
     )
-    fade_in(row)
 
 
 RESET_EVENTS = (

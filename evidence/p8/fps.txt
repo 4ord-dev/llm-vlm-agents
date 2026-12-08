@@ -1,0 +1,10 @@
+# before (1c13f58, offscreen)
+side panel close 15 frames 62 fps worst 21.3 ms
+side panel open 15 frames 62 fps worst 20.5 ms
+new message rise 26 frames 62 fps worst 18.9 ms
+settings open 25 frames 61 fps worst 20.3 ms
+# after (HEAD, offscreen)
+side panel close               15 frames    62 fps worst   16.7 ms  >25ms: 0
+side panel open                15 frames    61 fps worst   20.6 ms  >25ms: 0
+new message rise               13 frames    61 fps worst   19.9 ms  >25ms: 0
+settings open                  21 frames    60 fps worst   20.8 ms  >25ms: 0

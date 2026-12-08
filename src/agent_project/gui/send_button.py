@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -14,11 +14,11 @@ from agent_project.consts import (
     GUI_SEND_RING_PERIOD_MS,
 )
 from agent_project.gui.animated_button import AnimatedButton
+from agent_project.gui.frame_clock import frame_clock
 from agent_project.gui.motion import animate, hover_level
 from agent_project.gui.theme import TOKENS, qt_color
 
 BUSY_KEY = "send-busy"
-RING_TICK_MS = 33
 _MS_PER_S = 1000
 
 
@@ -37,9 +37,7 @@ class SendButton(AnimatedButton):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__()
         self._busy_level = 0.0
-        self._ring = QTimer(self)
-        self._ring.setInterval(RING_TICK_MS)
-        self._ring.timeout.connect(self.update)
+        self._ringing = False
 
     def busy_level(self) -> float:
         return self._busy_level
@@ -47,16 +45,26 @@ class SendButton(AnimatedButton):
     def set_busy_state(self, busy: bool) -> None:
         """Fade the fill to red (or back) and run the ring only while busy."""
         if busy:
-            self._ring.start()
+            self._set_ringing(True)
         animate(
             self,
             self._busy_level,
             1.0 if busy else 0.0,
             self._set_level,
             GUI_SEND_BUSY_FADE_MS,
-            on_done=None if busy else self._ring.stop,
+            on_done=None if busy else lambda: self._set_ringing(False),
             key=BUSY_KEY,
         )
+
+    def _set_ringing(self, ringing: bool) -> None:
+        if ringing == self._ringing:
+            return
+        self._ringing = ringing
+        clock = frame_clock()
+        if ringing:
+            clock.subscribe(self.update)
+            return
+        clock.unsubscribe(self.update)
 
     def _set_level(self, level: float) -> None:
         self._busy_level = level

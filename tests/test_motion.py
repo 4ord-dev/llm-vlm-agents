@@ -63,17 +63,6 @@ def test_fade_out_hides_and_restores_opacity(qapp, moving) -> None:
     assert widget.graphicsEffect() is None
 
 
-def test_slide_panel_opens_and_closes(qapp, moving) -> None:
-    widget = _widget(qapp)
-    widget.setProperty(motion.SLIDE_WIDTH_PROPERTY, 200)
-    motion.slide_panel(widget, False)
-    _wait_until(lambda: not widget.isVisible())
-    assert widget.maximumWidth() == motion.QWIDGETSIZE_MAX
-    motion.slide_panel(widget, True)
-    _wait_until(lambda: widget.maximumWidth() == motion.QWIDGETSIZE_MAX)
-    assert widget.isVisible()
-
-
 def test_pop_ends_at_the_original_geometry(qapp, moving) -> None:
     window = _widget(qapp)
     final = window.geometry()

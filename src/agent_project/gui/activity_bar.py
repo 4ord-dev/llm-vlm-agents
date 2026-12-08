@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPaintEvent
 from PySide6.QtWidgets import QWidget
 
 from agent_project.consts import (
     GUI_ACTIVITY_BAR_FADE_MS,
     GUI_ACTIVITY_BAR_HEIGHT,
-    GUI_ACTIVITY_SHIMMER_MS,
     GUI_ACTIVITY_SHIMMER_SHARE,
     GUI_ACTIVITY_SHIMMER_STEP,
 )
+from agent_project.gui.frame_clock import frame_clock
 from agent_project.gui.motion import animate
 from agent_project.gui.theme import TOKENS, qt_color
 
@@ -29,9 +29,7 @@ class ActivityBar(QWidget):
         self._level = 0.0
         self._phase = 0.0
         self._active = False
-        self._timer = QTimer(self)
-        self._timer.setInterval(GUI_ACTIVITY_SHIMMER_MS)
-        self._timer.timeout.connect(self._advance)
+        self._running = False
         self.setFixedHeight(0)
         self.hide()
 
@@ -46,7 +44,7 @@ class ActivityBar(QWidget):
     def start(self) -> None:
         self._active = True
         self.show()
-        self._timer.start()
+        self._run_shimmer(True)
         animate(
             self,
             self._level,
@@ -71,8 +69,18 @@ class ActivityBar(QWidget):
     def _finish(self) -> None:
         if self._active:
             return
-        self._timer.stop()
+        self._run_shimmer(False)
         self.hide()
+
+    def _run_shimmer(self, run: bool) -> None:
+        if run == self._running:
+            return
+        self._running = run
+        clock = frame_clock()
+        if run:
+            clock.subscribe(self._advance)
+            return
+        clock.unsubscribe(self._advance)
 
     def _set_level(self, level: float) -> None:
         self._level = level
