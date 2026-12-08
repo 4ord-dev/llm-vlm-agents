@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPlainTextEdit,
-    QProgressBar,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -50,6 +49,7 @@ from agent_project.devices.constants import (
 )
 from agent_project.devices.hub import DeviceHub
 from agent_project.devices.models import Device
+from agent_project.gui.activity_bar import ActivityBar
 from agent_project.gui.background import run_in_background
 from agent_project.gui.theme import TOKENS
 
@@ -91,9 +91,7 @@ class DevicesPanel(QWidget):
         top.addWidget(self.discover_button)
         top.addStretch(1)
         outer.addLayout(top)
-        self.spinner = QProgressBar()
-        self.spinner.setRange(0, 0)
-        self.spinner.hide()
+        self.spinner = ActivityBar()
         outer.addWidget(self.spinner)
         self._notice = QLabel(GUI_DEVICES_EXTRA_MISSING)
         self._notice.setObjectName("hint")
@@ -213,7 +211,7 @@ class DevicesPanel(QWidget):
 
     def _run(self, work, after=None) -> None:
         def done(_result, error: str) -> None:
-            self.spinner.hide()
+            self.spinner.stop()
             self.discover_button.setText(GUI_DISCOVER_LABEL)
             if error:
                 self.message.emit(GUI_DEVICE_ERROR.format(message=error))
@@ -221,7 +219,7 @@ class DevicesPanel(QWidget):
             if after is not None and not error:
                 after()
 
-        self.spinner.show()
+        self.spinner.start()
         run_in_background(work, done)
 
     def discover(self) -> None:

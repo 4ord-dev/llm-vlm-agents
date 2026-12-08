@@ -38,10 +38,12 @@ from agent_project.consts import (
     GUI_PORTS_VOLUME_GROUP,
     GUI_SIM_BADGE,
 )
+from agent_project.gui.activity_bar import ActivityBar
 from agent_project.gui.background import run_in_background
 from agent_project.gui.theme import TOKENS
 from agent_project.ports.backends.base import PortsBackend
 from agent_project.ports.constants import (
+    COMMAND_TIMEOUT_S,
     KIND_NETWORK,
     KIND_PHONE,
     KIND_STORAGE,
@@ -55,6 +57,7 @@ from agent_project.ports.models import (
     Volume,
 )
 
+PORTS_TIMEOUT_S = COMMAND_TIMEOUT_S * 4
 PortItem = UsbDevice | Display | Volume | NetworkInterface
 
 
@@ -117,6 +120,8 @@ class PortsPanel(QWidget):
         top.addWidget(self.refresh_button)
         top.addStretch(1)
         outer.addLayout(top)
+        self.spinner = ActivityBar()
+        outer.addWidget(self.spinner)
         self._rows = QVBoxLayout()
         self._rows.setSpacing(TOKENS.spacing.sm)
         holder = QWidget()
@@ -146,16 +151,18 @@ class PortsPanel(QWidget):
         if self._busy:
             return
         self._busy = True
+        self.spinner.start()
         backend = self._backend_provider()
 
         def done(snapshot: PortsSnapshot | None, error: str) -> None:
             self._busy = False
+            self.spinner.stop()
             if error:
                 self.message.emit(GUI_PORTS_ERROR.format(message=error))
                 return
             self._draw(snapshot)
 
-        run_in_background(lambda: backend.snapshot(force=force), done)
+        run_in_background(lambda: backend.snapshot(force=force), done, PORTS_TIMEOUT_S)
 
     def _clear(self) -> None:
         while self._rows.count():

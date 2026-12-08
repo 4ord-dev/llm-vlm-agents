@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+UNNAMED_LABEL = "(unnamed)"
+
 
 @dataclass(frozen=True)
 class Characteristic:
@@ -34,11 +36,15 @@ class BleDevice:
     simulated: bool = False
     connected: bool = False
 
+    @property
+    def named(self) -> bool:
+        return bool(self.name)
+
     def public(self) -> dict[str, object]:
         """Fields safe for the model and the panel."""
         return {
             "id": self.id,
-            "name": self.name,
+            "name": self.name or UNNAMED_LABEL,
             "rssi": self.rssi,
             "connected": self.connected,
             "simulated": self.simulated,
@@ -52,3 +58,6 @@ class ClassicDevice:
     name: str
     kind: str
     connected: bool
+    vendor_id: str = ""
+    product_id: str = ""
+    battery: int | None = None

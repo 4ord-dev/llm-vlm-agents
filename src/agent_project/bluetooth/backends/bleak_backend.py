@@ -27,6 +27,7 @@ from agent_project.bluetooth.models import BleDevice, Characteristic, Service
 
 T = TypeVar("T")
 LOOP_JOIN_S = 2.0
+SCAN_POLL_S = 0.1
 
 
 def _bleak() -> Any:
@@ -44,6 +45,7 @@ class BleakBackend:
         self._thread: threading.Thread | None = None
         self._clients: dict[str, Any] = {}
         self._lock = threading.Lock()
+        self._stop_scan = threading.Event()
 
     def _run(self, work: Coroutine[Any, Any, T], timeout_s: float) -> T:
         with self._lock:
@@ -64,14 +66,27 @@ class BleakBackend:
     def scan(self, timeout_s: float) -> list[BleDevice]:
         module = _bleak()
 
+        self._stop_scan.clear()
+
         async def work() -> list[BleDevice]:
-            found = await module.BleakScanner.discover(
-                timeout=timeout_s, return_adv=True
-            )
+            found: dict[str, tuple[Any, Any]] = {}
+
+            def heard(device: Any, advert: Any) -> None:
+                found[device.address] = (device, advert)
+
+            scanner = module.BleakScanner(detection_callback=heard)
+            await scanner.start()
+            try:
+                waited = 0.0
+                while waited < timeout_s and not self._stop_scan.is_set():
+                    await asyncio.sleep(SCAN_POLL_S)
+                    waited += SCAN_POLL_S
+            finally:
+                await scanner.stop()
             return [
                 BleDevice(
                     device_id(address),
-                    device.name or advert.local_name or "Unknown",
+                    device.name or advert.local_name or "",
                     advert.rssi,
                     address,
                     connected=address in self._clients,
@@ -80,6 +95,9 @@ class BleakBackend:
             ]
 
         return self._run(work(), timeout_s)
+
+    def stop_scan(self) -> None:
+        self._stop_scan.set()
 
     def connect(self, device: BleDevice) -> list[Service]:
         module = _bleak()

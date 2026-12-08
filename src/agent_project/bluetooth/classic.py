@@ -13,6 +13,19 @@ TIMEOUT_S = 8.0
 CONNECTED_KEY = "device_connected"
 NOT_CONNECTED_KEY = "device_not_connected"
 MINOR_TYPE_KEY = "device_minorType"
+VENDOR_KEY = "device_vendorID"
+PRODUCT_KEY = "device_productID"
+BATTERY_PREFIX = "device_batteryLevel"
+
+
+def _battery(info: dict[str, Any]) -> int | None:
+    """The lowest `device_batteryLevel*` percentage, when the device reports any."""
+    levels: list[int] = []
+    for key, value in info.items():
+        digits = str(value).strip().rstrip("%")
+        if key.startswith(BATTERY_PREFIX) and digits.isdigit():
+            levels.append(int(digits))
+    return min(levels) if levels else None
 
 
 def parse_classic(profile: dict[str, Any]) -> list[ClassicDevice]:
@@ -23,7 +36,14 @@ def parse_classic(profile: dict[str, Any]) -> list[ClassicDevice]:
             for entry in controller.get(key, []):
                 for name, info in entry.items():
                     devices.append(
-                        ClassicDevice(name, info.get(MINOR_TYPE_KEY, ""), connected)
+                        ClassicDevice(
+                            name,
+                            info.get(MINOR_TYPE_KEY, ""),
+                            connected,
+                            str(info.get(VENDOR_KEY, "")).lower(),
+                            str(info.get(PRODUCT_KEY, "")).lower(),
+                            _battery(info),
+                        )
                     )
     return devices
 

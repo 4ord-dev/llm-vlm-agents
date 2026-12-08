@@ -74,6 +74,9 @@ class MockBleBackend:
             return []
         return list(self._devices)
 
+    def stop_scan(self) -> None:
+        return None
+
     def connect(self, device: BleDevice) -> list[Service]:
         self.connected.add(device.address)
         return self._trees[device.address]

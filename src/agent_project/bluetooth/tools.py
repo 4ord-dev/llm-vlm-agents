@@ -69,7 +69,12 @@ _CLASSES = {
 }
 _DESCRIPTIONS = {
     TOOL_BT_SCAN: "Listen for nearby Bluetooth LE devices (virtual ids, RSSI).",
-    TOOL_BT_LIST_KNOWN: "List known LE devices and paired classic devices.",
+    TOOL_BT_LIST_KNOWN: (
+        "List Bluetooth devices in groups connected / known / nearby (LE and "
+        "classic merged). `system_connected` is the operating system's state "
+        "(headphones playing audio count); `app_link` only means this app holds "
+        "a GATT connection. Treat a device as connected if either is true."
+    ),
     TOOL_BT_CONNECT: "Connect to a device from the last scan. Python may ask first.",
     TOOL_BT_READ: "Read one characteristic of a connected device.",
     TOOL_BT_WRITE: "Write hex bytes to one characteristic. Python asks the owner.",
@@ -133,11 +138,14 @@ def _run(name: str, args: Any, checks: PolicyState) -> ToolObservation:
             hint=hint,
         )
     if name == TOOL_BT_LIST_KNOWN:
+        view = service.view()
         return observation(
             STATUS_OK,
-            "Known devices.",
-            devices=[device.public() for device in service.known()],
-            classic=[asdict(device) for device in service.classic()],
+            "Bluetooth devices.",
+            connected=[device.public() for device in view.connected],
+            known=[device.public() for device in view.known],
+            nearby=[device.public() for device in view.nearby],
+            unnamed_nearby=len(view.unnamed),
             note=CLASSIC_NOTE,
         )
     if name == TOOL_BT_CONNECT:

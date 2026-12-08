@@ -18,6 +18,10 @@ class BleBackend(Protocol):
         """Peripherals heard within `timeout_s`."""
         ...
 
+    def stop_scan(self) -> None:
+        """End a running scan early; the devices heard so far are returned."""
+        ...
+
     def connect(self, device: BleDevice) -> list[Service]:
         """Open a connection and return the GATT tree."""
         ...

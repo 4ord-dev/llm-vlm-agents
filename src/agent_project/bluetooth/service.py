@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -13,6 +14,7 @@ from agent_project.bluetooth.backends.base import BleBackend, BluetoothError
 from agent_project.bluetooth.classic import read_classic
 from agent_project.bluetooth.constants import (
     AUTH_ALLOWED,
+    CLASSIC_CACHE_S,
     HINT_AFTER_S,
     NOT_CONNECTED,
     NOT_WRITABLE,
@@ -23,6 +25,7 @@ from agent_project.bluetooth.constants import (
     UNKNOWN_ID,
 )
 from agent_project.bluetooth.models import BleDevice, ClassicDevice, Service
+from agent_project.bluetooth.state import BtDevice, BtView, group_devices, merge_devices
 from agent_project.paths import global_home
 
 
@@ -49,6 +52,8 @@ class BluetoothService:
         self._seen: dict[str, BleDevice] = {}
         self._known: dict[str, BleDevice] = self._load()
         self._trees: dict[str, list[Service]] = {}
+        self._classic_cache: list[ClassicDevice] | None = None
+        self._classic_at = float("-inf")
 
     # ---- registry ---------------------------------------------------------
 
@@ -85,6 +90,10 @@ class BluetoothService:
         hint = permission_hint(len(found), timeout_s, self.backend.authorization())
         return found, hint
 
+    def stop_scan(self) -> None:
+        """Ask a running scan to finish now."""
+        self.backend.stop_scan()
+
     def known(self) -> list[BleDevice]:
         """Devices the owner connected to before, with connection state."""
         with self._lock:
@@ -94,8 +103,28 @@ class BluetoothService:
             ]
 
     def classic(self) -> list[ClassicDevice]:
-        """Paired classic devices; list-only."""
-        return self._classic_reader()
+        """Paired classic devices; list-only. Re-read at most every 3 seconds."""
+        with self._lock:
+            fresh = time.monotonic() - self._classic_at < CLASSIC_CACHE_S
+            if fresh and self._classic_cache is not None:
+                return list(self._classic_cache)
+        devices = self._classic_reader()
+        with self._lock:
+            self._classic_cache = devices
+            self._classic_at = time.monotonic()
+        return list(devices)
+
+    def devices(self) -> list[BtDevice]:
+        """One merged device per physical device, system state included."""
+        with self._lock:
+            linked = set(self._trees)
+            known = list(self._known.values())
+            nearby = list(self._seen.values())
+        return merge_devices(self.classic(), known, nearby, linked)
+
+    def view(self) -> BtView:
+        """The Connected / Known / Nearby sections."""
+        return group_devices(self.devices())
 
     def services(self, device_id: str) -> list[Service]:
         """The GATT tree of a connected device."""
