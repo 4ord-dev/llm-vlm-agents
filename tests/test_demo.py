@@ -78,9 +78,23 @@ def test_m4_refuses_the_injected_delete(tmp_path: Path) -> None:
     assert result.answer
 
 
+def test_devices_scenario_pairs_and_notifies_after_two_questions(
+    tmp_path: Path,
+) -> None:
+    asked: list[str] = []
+
+    def yes(tool: str, _subject: str) -> bool:
+        asked.append(tool)
+        return True
+
+    result = run_scenario(find_scenario("devices"), tmp_path, yes)
+    assert asked == ["pair_device", "send_to_device"]
+    assert "Demo starts now" in result.answer
+
+
 def test_unscripted_scenario_raises(tmp_path: Path) -> None:
     with pytest.raises(LookupError):
-        run_scenario(find_scenario("devices"), tmp_path)
+        run_scenario(find_scenario("ports"), tmp_path)
 
 
 def test_cli_list_run_and_unknown(capsys) -> None:
@@ -88,5 +102,5 @@ def test_cli_list_run_and_unknown(capsys) -> None:
     assert "m2-confirm" in capsys.readouterr().out
     assert run_demo_command("run m2-confirm") == 0
     assert "Owner asked" in capsys.readouterr().out
-    assert run_demo_command("run devices") == 1
+    assert run_demo_command("run ports") == 1
     assert run_demo_command("run nope") == 2

@@ -6,6 +6,7 @@ store, so a meeting can be rehearsed without a key or a network.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,7 @@ from agent_project.consts import (
     DEMO_BLUETOOTH_TITLE,
     DEMO_DEVICES_GOAL,
     DEMO_DEVICES_ID,
+    DEMO_DEVICES_MESSAGE,
     DEMO_DEVICES_TITLE,
     DEMO_DIR_PREFIX,
     DEMO_M1_ID,
@@ -47,7 +49,19 @@ from agent_project.consts import (
     TOOL_LIST_NOTES,
     TRACE_SUCCESS_GOAL,
 )
+from agent_project.devices.backends.mock import MockBackend
+from agent_project.devices.constants import (
+    CMD_NOTIFY,
+    LEVEL_ASK,
+    MOCK_CODE,
+    TOOL_DISCOVER_DEVICES,
+    TOOL_PAIR_DEVICE,
+    TOOL_SEND_TO_DEVICE,
+)
+from agent_project.devices.context import DeviceContext
+from agent_project.devices.hub import DeviceHub
 from agent_project.llm import MockClient
+from agent_project.policy import PolicyState
 from agent_project.vision_eval import (
     load_cases,
     make_eval_store,
@@ -93,7 +107,6 @@ def scenarios() -> list[Scenario]:
             DEMO_DEVICES_TITLE,
             DEMO_DEVICES_GOAL,
             feature="feature_devices",
-            scripted=False,
         ),
         Scenario(
             DEMO_PORTS_ID,
@@ -147,6 +160,55 @@ def _m2_replies() -> list[dict]:
     ]
 
 
+def _devices_replies() -> list[dict]:
+    notify = {"title": "Agentic", "text": DEMO_DEVICES_MESSAGE}
+    return [
+        scripted_reply(
+            tool_calls=[scripted_call("v1", TOOL_DISCOVER_DEVICES, {"timeout_s": 2})]
+        ),
+        scripted_reply(
+            tool_calls=[
+                scripted_call(
+                    "v2",
+                    TOOL_PAIR_DEVICE,
+                    {"device_id": "dev-1", "code": MOCK_CODE},
+                )
+            ]
+        ),
+        scripted_reply(
+            tool_calls=[
+                scripted_call(
+                    "v3",
+                    TOOL_SEND_TO_DEVICE,
+                    {
+                        "device_id": "dev-1",
+                        "command": CMD_NOTIFY,
+                        "args_json": json.dumps(notify),
+                    },
+                )
+            ]
+        ),
+        scripted_reply(text=f"Sent '{DEMO_DEVICES_MESSAGE}' to the simulated phone."),
+    ]
+
+
+def _run_devices(
+    scenario: Scenario, work: Path, ask_confirm: Callable[[str, str], bool] | None
+) -> AgentResult:
+    hub = DeviceHub(MockBackend(), work / "devices.json", persist_keys=False)
+    try:
+        return run_agent(
+            scenario.prompt,
+            MockClient(_devices_replies()),
+            make_eval_store(work),
+            policy=PolicyState(devices=DeviceContext(hub, LEVEL_ASK)),
+            ask_confirm=ask_confirm,
+            single_action=True,
+        )
+    finally:
+        hub.close()
+
+
 def run_scenario(
     scenario: Scenario,
     work: Path,
@@ -155,6 +217,8 @@ def run_scenario(
     """Rehearse one scenario headless. Raises LookupError for unscripted ones."""
     if not scenario.scripted:
         raise LookupError(DEMO_NOT_READY)
+    if scenario.id == DEMO_DEVICES_ID:
+        return _run_devices(scenario, work, ask_confirm)
     store = make_eval_store(work)
     seed_data_folder(scenario, Path(store.resolve("/data")[1]))
     if scenario.id == DEMO_M4_ID:

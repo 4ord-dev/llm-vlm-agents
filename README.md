@@ -566,3 +566,54 @@ Rehearse without a window or a key:
 
     uv run python -m agent_project --demo list
     uv run python -m agent_project --demo run m2-confirm
+
+## Devices (optional, off by default)
+
+Turn on **Settings → Devices → Devices** to let the agent find and message
+companion apps on your local network. Install the extra once:
+`uv sync --extra devices` (adds `zeroconf`; `websockets` is already a dependency).
+While the feature is off the agent sees exactly the tools it saw before; when it
+is on it gets seven more.
+
+| Tool | Class | Notes |
+|---|---|---|
+| `list_devices`, `discover_devices(timeout_s ≤ 8)`, `device_info` | read | Results carry ids like `dev-1`, never IPs |
+| `pair_device(device_id, code)` | sensitive | Always asks |
+| `send_to_device(device_id, command, args_json)` | sensitive (`ping`, `info`, `list_skills` are read) | Commands are a fixed list |
+| `disconnect_device` | reversible | Drops the live state; the pairing stays |
+| `forget_device` | sensitive | Always asks |
+
+**Permission level** (Settings → Devices): *Off* denies every device action;
+*Ask every time* allows reading and asks for everything else; *Allow trusted
+devices* also lets `notify` / `show_text` reach devices ticked as Trusted without a
+question; *Full access* skips questions except pairing and forgetting. A level that
+allows an action is recorded in the trace as a `confirmation` event with
+`answer: "auto (policy: …)"`. After a device returns text with an injected
+instruction, every later sensitive device action asks, whatever the level.
+
+### Companion
+
+Run it on the device you want to reach (Python ≥ 3.11, only `zeroconf` and
+`websockets`):
+
+    uv run python companion/agentic_companion.py --name "Nikita's phone-sim"
+
+`--simulate` marks it as a simulated device (SIM badge) and prints notifications in
+the terminal; `--ask` asks at the companion before every command; clipboard
+commands exist only with `--allow-clipboard`; skills are the fixed argument lists in
+`companion/skills.toml` (no shell, nothing else can be run). It advertises
+`_agentic._tcp.local.` with TXT `name`, `version`, `caps`, `sim`, and prints a
+six-digit pairing code when an unpaired desk connects.
+
+Protocol: on pairing, both sides derive a 32-byte key with HKDF-SHA256 from the code
+and two nonces and prove it to each other; afterwards every message is
+`{id, ts, nonce, type, body, mac}` with an HMAC-SHA256, a 60-second replay window and a
+nonce cache. The desk keeps the key in the OS keychain (never in JSON); the known
+devices (names, virtual ids, trust) live in `~/.agentic/devices.json`. The key is
+derived from a six-digit code, so pair on a network you trust; five wrong codes make
+the companion issue a new one.
+
+macOS: the first run asks to accept incoming connections (firewall) and, for
+discovery, Local Network access. Both permissions belong to the app that starts the
+process (Terminal when you use `uv run`). A packaged app would need
+`NSLocalNetworkUsageDescription` and `NSBonjourServices = ["_agentic._tcp"]`.
