@@ -137,6 +137,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="With --eval-live: run only this case id (repeatable)",
     )
     parser.add_argument(
+        "--demo",
+        nargs="+",
+        metavar=("list|run", "ID"),
+        help="Rehearse meeting scenarios headless: --demo list, --demo run m2-confirm",
+    )
+    parser.add_argument(
         "--checkpoint-report",
         action="store_true",
         help="Write REPORT.md and evidence/checkpoint-details.md from saved results",
@@ -294,6 +300,10 @@ def main() -> None:
 
         main_http()
         return
+    if args.demo:
+        from agent_project.demo import run_demo_command
+
+        raise SystemExit(run_demo_command(" ".join(args.demo)))
     if args.checkpoint_report:
         from agent_project.checkpoint_report import write_checkpoint_report
 
