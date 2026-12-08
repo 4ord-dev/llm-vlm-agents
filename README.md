@@ -399,13 +399,35 @@ Example Cursor MCP config:
 }
 ```
 
-Exposed tools: `list_store`, `search_store`, `read_file`, `create_file`,
-`rename_file`, `delete_file`, `read_clock`, `read_calendar`, `list_notes`,
-`read_note`, `create_note`, `update_note`, `remove_note`,
-`show_interactive`, `interactive_engine`. `delete_file` and `remove_note` return `confirmation_required`
-until Python grants them; the TUI/CLI `y/n` prompt is that grant. A raw MCP
-host has no grant UI, so deletes stay blocked there. MCP calls are not the
-TUI session cache.
+### Exposed tools (whitelist)
+
+Our MCP server lists only the tools you tick in **Settings → MCP servers →
+Exposed tools (our MCP server)**. The choice is saved as `mcp_exposed_tools` in
+`settings.json` (settings schema 3; older files get the default). The list is
+read when the server starts; the desk MCP restarts on Save while it is on.
+A tool that is not ticked is not registered, so `list_tools` hides it, and its
+handler also refuses a direct call.
+
+Groups: Files, Notes, Time, Widgets, Devices, Ports, Bluetooth, Print,
+Documents. Presets: **Read-only only** (the default), Select all, Select none.
+
+On by default (read-only): `list_store`, `search_store`, `read_file`,
+`list_notes`, `read_note`, `read_clock`, `read_calendar`, `show_widget`,
+`list_devices`, `list_port_devices`, `describe_port_device`, `list_displays`,
+`list_network_interfaces`, `bt_list_known`, `list_printers`, `read_document`,
+`read_sheet`.
+
+Off by default: `create_file`, `rename_file`, `delete_file`, `run_shell`,
+`create_note`, `update_note`, `remove_note`, `show_interactive` and
+`interactive_engine` (also need `ALLOW_INTERACTIVE`), `eject_volume`,
+`prepare_print`, `print_document`, `create_document`, `edit_document`,
+`create_spreadsheet`, `write_cells`, `add_sheet`, `export_pdf`.
+
+External agents always run at the Ask level and have no grant UI, so
+`delete_file`, `remove_note`, `update_note`, shell writes, `eject_volume`,
+`print_document`, `edit_document`, `write_cells` and `add_sheet` stay
+`confirmation_required` even when ticked. Bluetooth and device actions
+(connect, pair, send) are not exposed over MCP at all.
 
 A run stops on an answer, after the step or USD 0.10 limit, if the same tool
 call repeats without progress, or if the model returns an empty reply. Traces
@@ -415,9 +437,9 @@ go to `traces/agent.jsonl` and use virtual paths only.
 
 | Class | Tools |
 |---|---|
-| read | `list_store`, `search_store`, `read_file`, `inspect_image`, `ask_corpus`, `read_clock`, `read_calendar`, `list_notes`, `read_note`, `desk_mcp_status`, `list_mcp_servers`, `list_mcp_tools`, `check_mcp_server`, `show_widget`, `widget_help` |
-| reversible (creates or moves, never loses data) | `create_file`, `rename_file`, `create_note`, `image_facts`, `extract_frames` |
-| sensitive (one owner grant per call) | `delete_file`, `remove_note`, `update_note`, `run_shell` (when the policy asks), `set_desk_mcp`, `call_mcp_tool`, `add_mcp_server`, `update_mcp_server`, `remove_mcp_server` |
+| read | `read_document`, `read_sheet`, `list_printers`, `list_store`, `search_store`, `read_file`, `inspect_image`, `ask_corpus`, `read_clock`, `read_calendar`, `list_notes`, `read_note`, `desk_mcp_status`, `list_mcp_servers`, `list_mcp_tools`, `check_mcp_server`, `show_widget`, `widget_help` |
+| reversible (creates or moves, never loses data) | `create_document`, `create_spreadsheet`, `export_pdf`, `prepare_print`, `create_file`, `rename_file`, `create_note`, `image_facts`, `extract_frames` |
+| sensitive (one owner grant per call) | `print_document`, `edit_document`, `write_cells`, `add_sheet`, `delete_file`, `remove_note`, `update_note`, `run_shell` (when the policy asks), `set_desk_mcp`, `call_mcp_tool`, `add_mcp_server`, `update_mcp_server`, `remove_mcp_server` |
 
 Every sensitive tool goes through the same confirmation: the tool returns
 `confirmation_required`, Python (`agent._run_tool_call`) asks the owner, the
@@ -689,3 +711,42 @@ access is not confirmed shows this hint.
 
 Without a BLE peripheral use the simulated switch, or run `bless` on a second
 machine as a GATT server.
+
+## Printing (macOS and Linux with CUPS)
+
+Settings → Devices → **Printing**: *Ask every time* (default), *Allow printing*
+(a 3-second Cancel countdown on the card) or *Never* (print tools are denied).
+
+| Tool | Class | Notes |
+|---|---|---|
+| `list_printers` | read | queues from `lpstat` (C locale, argv lists, no shell); default first |
+| `prepare_print(source \| text \| table, printer?, copies, paper, ...)` | reversible | renders a PDF and a PNG preview in `~/.agentic/spool`; prints nothing |
+| `print_document(print_id)` | asks always | runs `lp -d queue -n copies -o media=paper -o fit-to-page file.pdf` only after the owner pressed Allow on the print card |
+
+Sources: image, PDF, `.docx`, text, markdown, CSV, XLSX range, or inline text or
+table. The GUI shows a **Print request** card (thumbnail, pages, printer,
+copies, paper, Cancel, Allow this time); the TUI shows a text preview and a
+y/N prompt. Only copies, paper and fit-to-page reach `lp`; orientation, colour
+and fit are accepted and used for rendering only. A PDF source has a preview on
+macOS only (`sips`). Without `lp` (Windows) the tools answer "not available on
+this platform". Tests use fake `lp` and `lpstat` scripts, never the real ones.
+
+## Documents and spreadsheets
+
+Sandboxed by the mounts like every file tool. A new file is a normal write;
+changing an existing file asks the owner (`overwrite` grant, one per call).
+
+| Tool | Class | Notes |
+|---|---|---|
+| `create_document(path, title?, blocks[])` | reversible | `.docx`; blocks: heading, paragraph (bold/italic), bullets, numbered, table, page_break, image; never replaces a file |
+| `read_document(path, offset?, limit?)` | read | numbered blocks and text, 50 per page |
+| `edit_document(path, ops[])` | asks | `append`, `replace_text(find, replace, count?)`, `insert_after_heading`, `delete_paragraph(index)` |
+| `create_spreadsheet(path, sheets[], header?)` | reversible | `.xlsx`; `"=SUM(B2:B3)"` stays a formula, numeric text becomes a number |
+| `read_sheet(path, sheet?, cell_range?, offset?)` | read | `.xlsx` and `.csv` (`;` or tab delimiter, UTF-8 BOM); 100 rows per page |
+| `write_cells(path, sheet, start_cell, rows[][])` | asks | formulas allowed |
+| `add_sheet(path, name)` | asks | |
+| `export_pdf(path, paper?)` | reversible | `.docx`, `.xlsx`, `.csv`, `.md`, `.txt` to a PDF next to it; feed it to `prepare_print` |
+
+The GUI shows a small file card (kind, name, what was done, Open) for every file
+the agent writes. Document tools are offered in the app chat; `odt/ods` and
+spreadsheet charts are not supported.
