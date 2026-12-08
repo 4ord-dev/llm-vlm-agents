@@ -69,6 +69,7 @@ class Layout:
     list_frame: int = 2
     composer_button: int = 36
     icon_size: int = 20
+    badge: int = 10
     hairline: int = 1
     tooltip_offset: int = 18
     tooltip_max_width: int = 320
@@ -454,6 +455,7 @@ QLabel#group-header {{
     font-weight: 600;
     padding: 0 {s.xs}px;
 }}
+QFrame#rail-divider {{ background: {c["text_muted"]}; border: none; }}
 QLabel#dot-on {{ background: {c["success"]}; border-radius: {lay.dot // 2}px; }}
 QLabel#dot-off {{ background: {c["text_muted"]}; border-radius: {lay.dot // 2}px; }}
 QFrame#drop-active {{ border: 2px dashed {c["accent"]}; border-radius: {r.composer}px; }}

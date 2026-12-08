@@ -53,7 +53,15 @@ _STRING_FIELDS = frozenset(
     {"openrouter_model", "custom_base", "custom_model", "local_base", "local_model"}
 )
 _CAPABILITY_FIELDS = frozenset({"supports_vision", "supports_tools", "single_action"})
-_BOOL_FIELDS = frozenset({"allow_interactive", "reduce_motion"})
+_BOOL_FIELDS = frozenset(
+    {
+        "allow_interactive",
+        "reduce_motion",
+        "feature_devices",
+        "feature_ports",
+        "feature_bluetooth",
+    }
+)
 _INTENSITY_RANGE = range(GLASS_INTENSITY_MIN, GLASS_INTENSITY_MAX + 1)
 _NUMBER_FIELDS = {"timeout_s": float, "max_tokens": int, "temperature": float}
 TRANSLUCENCY_CHOICES = (TRANSLUCENCY_AUTO, TRANSLUCENCY_OFF)

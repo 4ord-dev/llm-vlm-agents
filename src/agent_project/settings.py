@@ -110,6 +110,9 @@ class AppSettings:
     translucency: str = TRANSLUCENCY_AUTO
     glass_intensity: int = GLASS_INTENSITY_DEFAULT
     reduce_motion: bool = False
+    feature_devices: bool = False
+    feature_ports: bool = False
+    feature_bluetooth: bool = False
     env_locked: frozenset[str] = frozenset()
 
 

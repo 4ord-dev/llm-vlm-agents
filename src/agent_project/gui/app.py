@@ -74,6 +74,8 @@ from agent_project.consts import (
     GUI_WINDOW_MIN_WIDTH,
     NEW_CHAT_TITLE,
     PROVIDERS,
+    SECTION_CHATS,
+    SECTION_NONE,
     TOOL_SHOW_INTERACTIVE,
     TOOL_SHOW_WIDGET,
     TRANSLUCENCY_OFF,
@@ -104,7 +106,9 @@ from agent_project.gui.icon_rail import IconRail
 from agent_project.gui.motion import set_reduce_motion, slide_panel
 from agent_project.gui.panels import paint_backdrop
 from agent_project.gui.popups import GlassMenu, install_tooltips
+from agent_project.gui.rail_sections import build_sections
 from agent_project.gui.settings_dialog import SettingsDialog
+from agent_project.gui.side_dock import SideDock
 from agent_project.gui.theme import (
     GLASS_QSS,
     TOKENS,
@@ -172,6 +176,7 @@ class AgenticWindow(UiPersistence, QWidget):
         self._run_cost = 0.0
         self._error_bubble: ErrorBubble | None = None
         self._narrow = False
+        self._last_section = SECTION_CHATS
         self._glass_started = False
         self._timer = QTimer(self)
         self._timer.setInterval(GUI_STEPS_TICK_MS)
@@ -196,7 +201,7 @@ class AgenticWindow(UiPersistence, QWidget):
         self._apply_scope(self._chat.scope, reset_chat=False)
         self._restore_ui()
         self._voice.speak_action.toggled.connect(lambda _on: self._save_ui())
-        self._rail.chats_toggled.connect(lambda _on: self._save_ui())
+        self._rail.section_changed.connect(lambda _id: self._save_ui())
 
     @property
     def actions_by_id(self) -> dict[str, Any]:
@@ -223,16 +228,17 @@ class AgenticWindow(UiPersistence, QWidget):
         self._build_pill()
         workspace_menu = subset_menu(self, self._actions, WORKSPACE_ACTIONS)
         app_menu = None if _IS_MAC else self._app_menu()
-        self._rail = IconRail(workspace_menu, app_menu)
+        self._chat_list = ChatListPanel()
+        sections = build_sections(self._chat_list)
+        self._dock = SideDock(sections)
+        self._rail = IconRail(workspace_menu, app_menu, sections)
         self._rail.new_chat.connect(self._new_chat)
         self._rail.settings.connect(self._open_settings)
-        self._chat_list = ChatListPanel()
+        self._dock.settings_requested.connect(self._open_settings)
         self._chat_list.opened.connect(self._open_chat)
         self._chat_list.rename_requested.connect(self._rename_chat)
         self._chat_list.delete_requested.connect(self._delete_chat)
-        self._rail.chats_toggled.connect(
-            lambda shown: slide_panel(self._chat_list, shown)
-        )
+        self._rail.section_changed.connect(self._show_section)
         self._log = ChatTranscript()
         self._empty = EmptyState()
         self._empty.suggested.connect(self._suggest)
@@ -250,7 +256,7 @@ class AgenticWindow(UiPersistence, QWidget):
         self._log.retry_requested.connect(self._retry)
         self._log.settings_requested.connect(self._open_settings)
         self._log.widget_fix_requested.connect(self._ask_widget_fix)
-        self._glass.attach(self._chat_list, TOKENS.radii.panel)
+        self._glass.attach(self._dock, TOKENS.radii.panel)
         self._menubar = self._global_menu_bar() if _IS_MAC else None
         self._apply_appearance()
         self._update_status()
@@ -279,7 +285,7 @@ class AgenticWindow(UiPersistence, QWidget):
         panels.setContentsMargins(0, 0, 0, 0)
         panels.setSpacing(gap)
         panels.addWidget(self._rail)
-        panels.addWidget(self._chat_list)
+        panels.addWidget(self._dock)
         left = QVBoxLayout()
         left.setContentsMargins(0, 0, 0, 0)
         left.setSpacing(0)
@@ -336,13 +342,15 @@ class AgenticWindow(UiPersistence, QWidget):
     # ---- glass and chrome -------------------------------------------------
 
     def _panels(self) -> list:
-        return [self._rail, self._chat_list, self._composer]
+        return [self._rail, self._dock, self._composer]
 
     def _apply_appearance(self) -> None:
         """Everything the Appearance tab controls, from the saved settings."""
         settings = self._chat.settings
         set_reduce_motion(settings.reduce_motion or system_reduce_motion())
         self._apply_glass_intensity(settings.glass_intensity)
+        self._rail.set_features(settings)
+        self._dock.refresh(settings)
 
     def _apply_glass_intensity(self, intensity: int) -> None:
         """Live: recolour the glass tokens, the style sheet and native glass."""
@@ -375,7 +383,7 @@ class AgenticWindow(UiPersistence, QWidget):
             handle.screenChanged.connect(lambda _screen: self._update_safe_area())
         self._glass.activate(self, TOKENS.radii.window)
         self._glass.set_alpha(self, native_alpha(self._chat.settings.glass_intensity))
-        for panel in (self._chat_list,):
+        for panel in (self._dock,):
             panel.set_native_glass(self._glass.panel_active.get(id(panel), False))
 
     def paintEvent(self, _event) -> None:  # noqa: N802
@@ -390,7 +398,9 @@ class AgenticWindow(UiPersistence, QWidget):
         if narrow == self._narrow:
             return
         self._narrow = narrow
-        self._rail.set_chats_checked(not narrow)
+        self._rail.select_section(
+            SECTION_NONE if narrow else self._last_section or SECTION_CHATS
+        )
 
     def _update_safe_area(self) -> None:
         """The top bar is the title-bar row; only the rail starts below the lights."""
@@ -399,7 +409,17 @@ class AgenticWindow(UiPersistence, QWidget):
         self._rail_inset.setFixedHeight(max(safe, TOKENS.spacing.md))
 
     def _toggle_chats(self) -> None:
-        self._rail.set_chats_checked(not self._chat_list.isVisible())
+        current = self._rail.current_section()
+        self._rail.select_section(
+            SECTION_NONE if current else self._last_section or SECTION_CHATS
+        )
+
+    def _show_section(self, section_id: str) -> None:
+        """Open a section's page, or slide the whole side panel away."""
+        if section_id:
+            self._last_section = section_id
+            self._dock.show_section(section_id, self._chat.settings)
+        slide_panel(self._dock, bool(section_id))
 
     def _show_empty(self, empty: bool) -> None:
         self._stack.setCurrentWidget(self._empty if empty else self._log)

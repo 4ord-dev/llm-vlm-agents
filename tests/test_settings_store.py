@@ -43,6 +43,9 @@ CHANGED = {
     "translucency": TRANSLUCENCY_OFF,
     "glass_intensity": 40,
     "reduce_motion": True,
+    "feature_devices": True,
+    "feature_ports": True,
+    "feature_bluetooth": True,
 }
 ENV_NAMES = (
     "API_PROVIDER MODEL_NAME CUSTOM_API_BASE CUSTOM_MODEL LOCAL_API_BASE LOCAL_MODEL "

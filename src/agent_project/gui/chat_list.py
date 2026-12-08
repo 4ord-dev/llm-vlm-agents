@@ -1,4 +1,4 @@
-"""Collapsible glass panel: search field and chats grouped by day."""
+"""Chats page of the side dock: search field and chats grouped by day."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMenu,
     QVBoxLayout,
+    QWidget,
 )
 
 from agent_project.consts import (
@@ -19,7 +20,6 @@ from agent_project.consts import (
     NEW_CHAT_TITLE,
 )
 from agent_project.gui.chat_groups import group_chats
-from agent_project.gui.panels import GlassPanel
 from agent_project.gui.popups import GlassMenu
 from agent_project.gui.theme import TOKENS
 
@@ -27,14 +27,13 @@ from agent_project.gui.theme import TOKENS
 ITEM_PAD = 2 * TOKENS.spacing.sm + TOKENS.spacing.xs
 
 
-class ChatListPanel(GlassPanel):
+class ChatListPanel(QWidget):
     opened = Signal(str)
     rename_requested = Signal(str)
     delete_requested = Signal(str)
 
     def __init__(self) -> None:
-        super().__init__(TOKENS.radii.panel)
-        self.setFixedWidth(TOKENS.layout.list_panel_width)
+        super().__init__()
         self._chats: list[dict[str, str]] = []
         self._current_id = ""
         self._search = QLineEdit()

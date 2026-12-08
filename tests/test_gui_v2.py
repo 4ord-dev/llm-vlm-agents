@@ -279,11 +279,11 @@ def test_window_state_is_restored_after_restart(make_window) -> None:
     first.show()
     first.resize(777, 666)
     QApplication.processEvents()
-    first._rail.set_chats_checked(False)
+    first._rail.select_section("")
     first.close()
     assert load_ui()["chats_visible"] is False
     second = make_window()
-    assert second._chat_list.isHidden()
+    assert second._dock.isHidden()
     assert (second.width(), second.height()) == (777, 666)
 
 

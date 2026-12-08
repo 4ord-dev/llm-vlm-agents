@@ -31,6 +31,11 @@ from agent_project.connection import check_connection
 from agent_project.consts import (
     GUI_APPEARANCE_TAB,
     GUI_COMBO_POPUP_MIN_WIDTH,
+    GUI_DEVICES_TAB,
+    GUI_FEATURE_BLUETOOTH_LABEL,
+    GUI_FEATURE_DEVICES_LABEL,
+    GUI_FEATURE_PORTS_LABEL,
+    GUI_FEATURES_HINT,
     GUI_GLASS_INTENSITY_LABEL,
     GUI_INPUT_MIN_WIDTH,
     GUI_LOCKED_PLACEHOLDER,
@@ -101,6 +106,7 @@ class SettingsDialog(QDialog):
         tabs.addTab(_scrolled(self._general_page()), "General")
         tabs.addTab(_scrolled(self._mcp_page()), "MCP servers")
         tabs.addTab(_scrolled(self._appearance_page()), GUI_APPEARANCE_TAB)
+        tabs.addTab(_scrolled(self._devices_page()), GUI_DEVICES_TAB)
         save = QPushButton("Save")
         close = QPushButton("Close")
         self._test = QPushButton("Test connection")
@@ -271,6 +277,24 @@ class SettingsDialog(QDialog):
         layout.addWidget(self._intensity)
         layout.addWidget(note)
         layout.addWidget(self._reduce_motion)
+        layout.addStretch(1)
+        return page
+
+    def _devices_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setSpacing(TOKENS.spacing.md)
+        hint = HintLabel()
+        hint.setText(GUI_FEATURES_HINT)
+        self._feature_boxes = {
+            "feature_devices": QCheckBox(GUI_FEATURE_DEVICES_LABEL),
+            "feature_ports": QCheckBox(GUI_FEATURE_PORTS_LABEL),
+            "feature_bluetooth": QCheckBox(GUI_FEATURE_BLUETOOTH_LABEL),
+        }
+        layout.addWidget(hint)
+        for name, box in self._feature_boxes.items():
+            box.setChecked(getattr(self._settings, name))
+            layout.addWidget(box)
         layout.addStretch(1)
         return page
 
@@ -552,6 +576,8 @@ class SettingsDialog(QDialog):
         self._settings.translucency = str(self._translucency.currentData())
         self._settings.glass_intensity = self._intensity.value()
         self._settings.reduce_motion = self._reduce_motion.isChecked()
+        for name, box in self._feature_boxes.items():
+            setattr(self._settings, name, box.isChecked())
         if not self._settings.provider_locked:
             self._settings.provider = str(self._provider.currentData())
         self._settings.openrouter_key = _read_secret(
