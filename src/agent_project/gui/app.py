@@ -99,11 +99,19 @@ from agent_project.gui.drag_region import DragRegion
 from agent_project.gui.empty_state import EmptyState
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.glass import GlassController
+from agent_project.gui.glass import reduce_motion as system_reduce_motion
 from agent_project.gui.icon_rail import IconRail
+from agent_project.gui.motion import set_reduce_motion, slide_panel
 from agent_project.gui.panels import paint_backdrop
 from agent_project.gui.popups import GlassMenu, install_tooltips
 from agent_project.gui.settings_dialog import SettingsDialog
-from agent_project.gui.theme import GLASS_QSS, TOKENS
+from agent_project.gui.theme import (
+    GLASS_QSS,
+    TOKENS,
+    apply_glass_intensity,
+    build_qss,
+    native_alpha,
+)
 from agent_project.gui.toast import Toast
 from agent_project.gui.topbar import TopBar
 from agent_project.gui.ui_persistence import UiPersistence
@@ -222,7 +230,9 @@ class AgenticWindow(UiPersistence, QWidget):
         self._chat_list.opened.connect(self._open_chat)
         self._chat_list.rename_requested.connect(self._rename_chat)
         self._chat_list.delete_requested.connect(self._delete_chat)
-        self._rail.chats_toggled.connect(self._chat_list.setVisible)
+        self._rail.chats_toggled.connect(
+            lambda shown: slide_panel(self._chat_list, shown)
+        )
         self._log = ChatTranscript()
         self._empty = EmptyState()
         self._empty.suggested.connect(self._suggest)
@@ -242,7 +252,7 @@ class AgenticWindow(UiPersistence, QWidget):
         self._log.widget_fix_requested.connect(self._ask_widget_fix)
         self._glass.attach(self._chat_list, TOKENS.radii.panel)
         self._menubar = self._global_menu_bar() if _IS_MAC else None
-        self._apply_translucency()
+        self._apply_appearance()
         self._update_status()
 
     def _lay_out(self) -> None:
@@ -328,8 +338,28 @@ class AgenticWindow(UiPersistence, QWidget):
     def _panels(self) -> list:
         return [self._rail, self._chat_list, self._composer]
 
-    def _apply_translucency(self) -> None:
-        self._solid = self._chat.settings.translucency == TRANSLUCENCY_OFF
+    def _apply_appearance(self) -> None:
+        """Everything the Appearance tab controls, from the saved settings."""
+        settings = self._chat.settings
+        set_reduce_motion(settings.reduce_motion or system_reduce_motion())
+        self._apply_glass_intensity(settings.glass_intensity)
+
+    def _apply_glass_intensity(self, intensity: int) -> None:
+        """Live: recolour the glass tokens, the style sheet and native glass."""
+        apply_glass_intensity(intensity)
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(build_qss(TOKENS))
+        self._apply_translucency(intensity)
+        self._glass.set_alpha(self, native_alpha(intensity))
+
+    def _apply_translucency(self, intensity: int | None = None) -> None:
+        if intensity is None:
+            intensity = self._chat.settings.glass_intensity
+        self._solid_look = intensity <= TOKENS.glass.minimum
+        self._solid = (
+            self._chat.settings.translucency == TRANSLUCENCY_OFF or self._solid_look
+        )
         for panel in self._panels():
             panel.set_solid(self._solid)
         self.update()
@@ -344,11 +374,12 @@ class AgenticWindow(UiPersistence, QWidget):
         if handle is not None:
             handle.screenChanged.connect(lambda _screen: self._update_safe_area())
         self._glass.activate(self, TOKENS.radii.window)
+        self._glass.set_alpha(self, native_alpha(self._chat.settings.glass_intensity))
         for panel in (self._chat_list,):
             panel.set_native_glass(self._glass.panel_active.get(id(panel), False))
 
     def paintEvent(self, _event) -> None:  # noqa: N802
-        if self._glass.window_active:
+        if self._glass.window_active and not self._solid_look:
             return
         paint_backdrop(self, self._solid)
 
@@ -674,14 +705,17 @@ class AgenticWindow(UiPersistence, QWidget):
         super().closeEvent(event)
 
     def _open_settings(self) -> None:
-        dialog = SettingsDialog(self._chat.settings, self)
+        dialog = SettingsDialog(
+            self._chat.settings, self, on_intensity=self._apply_glass_intensity
+        )
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         self._refresh_mcp()
         if not accepted:
+            self._apply_glass_intensity(self._chat.settings.glass_intensity)
             return
         self._chat.set_settings(dialog.saved_settings())
         self._notify_save()
-        self._apply_translucency()
+        self._apply_appearance()
         self._update_status()
 
     # ---- chats ------------------------------------------------------------

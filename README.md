@@ -202,9 +202,16 @@ clutter inside the window.
 window, the chat panel and the composer (`NSGlassEffectView` on macOS 26,
 `NSVisualEffectView` before): `uv sync --extra glass`. Windows asks DWM for a
 Mica backdrop. Anywhere else, or if anything fails, the window paints its own
-gradient with translucent panels. In **Settings → Translucency** (or
+gradient with translucent panels. In **Settings → Appearance** (or
 `TRANSLUCENCY=off` in `.env`) choose **Off** for solid panels; macOS **Reduce
 transparency** is honoured. Native glass changes apply after a restart.
+
+**Glass intensity and motion.** **Settings → Appearance** has a *Glass intensity*
+slider (0 solid, 100 clearest) that updates the open window live and is saved in
+`settings.json`. macOS has no public blur-radius API, so the slider changes the
+panel fill and stroke alpha and the `alphaValue` of the native glass views. It is
+disabled while macOS Reduce transparency is on. *Reduce motion* (or the macOS
+setting) makes every animation jump to its end state.
 
 All colours, radii, spacing and font sizes live in
 `src/agent_project/gui/theme.py`; the style sheet is generated from them.

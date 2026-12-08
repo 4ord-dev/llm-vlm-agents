@@ -15,6 +15,7 @@ from agent_project.consts import (
     DEFAULT_MOUNT_HOST_NAME,
     DEFAULT_MOUNT_VIRTUAL,
     ENV_FILE_NAME,
+    GLASS_INTENSITY_DEFAULT,
     LOCAL_DEFAULT_BASE,
     LOCAL_EMPTY_API_KEY,
     LOCAL_MODEL_TIMEOUT_S,
@@ -107,6 +108,8 @@ class AppSettings:
     allow_interactive: bool = False
     single_action: str = CAPABILITY_AUTO
     translucency: str = TRANSLUCENCY_AUTO
+    glass_intensity: int = GLASS_INTENSITY_DEFAULT
+    reduce_motion: bool = False
     env_locked: frozenset[str] = frozenset()
 
 

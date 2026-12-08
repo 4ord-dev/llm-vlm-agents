@@ -24,6 +24,7 @@ from agent_project.consts import (
     TOOL_UPDATE_MCP_SERVER,
     TOOL_UPDATE_NOTE,
 )
+from agent_project.gui.motion import pop
 
 _ACTION_TEXT = {
     TOOL_DELETE_FILE: "Permanently delete a file from the mounted store.",
@@ -60,6 +61,10 @@ class ConfirmDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(body)
         layout.addLayout(buttons)
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        super().showEvent(event)
+        pop(self)
 
 
 def _message(action: str, path: str, goal: str) -> str:

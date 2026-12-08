@@ -7,10 +7,11 @@ a rounded card themselves, so the corners show the glass behind.
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt
-from PySide6.QtGui import QPainter, QPaintEvent
+from PySide6.QtGui import QPainter, QPaintEvent, QShowEvent
 from PySide6.QtWidgets import QApplication, QLabel, QMenu, QWidget
 from shiboken6 import isValid
 
+from agent_project.gui.motion import fade_window
 from agent_project.gui.theme import TOKENS, qt_color
 
 
@@ -37,6 +38,10 @@ class GlassMenu(QMenu):
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         self.setWindowFlag(Qt.WindowType.NoDropShadowWindowHint, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
+        super().showEvent(event)
+        fade_window(self)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         paint_card(self)
@@ -67,8 +72,11 @@ class GlassToolTip(QLabel):
         self.setText(text)
         self.adjustSize()
         self.move(global_pos + QPoint(0, TOKENS.layout.tooltip_offset))
+        was_hidden = not self.isVisible()
         self.show()
         self.raise_()
+        if was_hidden:
+            fade_window(self)
 
 
 class TooltipFilter(QObject):

@@ -24,6 +24,8 @@ from agent_project.consts import (
 )
 
 _REDUCE_TRANSPARENCY_METHOD = "accessibilityDisplayShouldReduceTransparency"
+_REDUCE_MOTION_METHOD = "accessibilityDisplayShouldReduceMotion"
+_EFFECT_VIEW_MARK = "EffectView"
 
 
 def _load_library() -> Any | None:
@@ -34,16 +36,36 @@ def _load_library() -> Any | None:
         return None
 
 
-def reduce_transparency() -> bool:
-    """True when macOS 'Reduce transparency' is on. False when it cannot be read."""
+def _accessibility_flag(method: str) -> bool:
+    """A macOS accessibility switch. False elsewhere or when it cannot be read."""
     if sys.platform != "darwin":
         return False
     try:
         appkit = importlib.import_module("AppKit")
         workspace = appkit.NSWorkspace.sharedWorkspace()
-        return bool(getattr(workspace, _REDUCE_TRANSPARENCY_METHOD)())
+        return bool(getattr(workspace, method)())
     except Exception:  # noqa: BLE001 - pyobjc is optional
         return False
+
+
+def reduce_transparency() -> bool:
+    """True when macOS 'Reduce transparency' is on."""
+    return _accessibility_flag(_REDUCE_TRANSPARENCY_METHOD)
+
+
+def reduce_motion() -> bool:
+    """True when macOS 'Reduce motion' is on."""
+    return _accessibility_flag(_REDUCE_MOTION_METHOD)
+
+
+def effect_views(root: Any) -> list[Any]:
+    """Glass and vibrancy views below `root` (NSVisualEffectView and kin)."""
+    found: list[Any] = []
+    for view in root.subviews():
+        if _EFFECT_VIEW_MARK in type(view).__name__:
+            found.append(view)
+        found.extend(effect_views(view))
+    return found
 
 
 def native_glass_possible(setting: str) -> bool:
@@ -123,6 +145,20 @@ class GlassController:
             return
         for widget, radius in self._panels:
             self.panel_active[id(widget)] = self._apply_panel(widget, options, radius)
+
+    def set_alpha(self, window: QWidget, alpha: float) -> bool:
+        """Set alphaValue on the native glass views; False when none were reached."""
+        if not self.window_active or sys.platform != "darwin":
+            return False
+        try:
+            objc = importlib.import_module("objc")
+            view = objc.objc_object(c_void_p=int(window.winId()))
+            views = effect_views(view.window().contentView())
+            for item in views:
+                item.setAlphaValue_(alpha)
+        except Exception:  # noqa: BLE001 - glass stays as it was
+            return False
+        return bool(views)
 
     def _apply_panel(self, widget: QWidget, options: Any, radius: float) -> bool:
         try:

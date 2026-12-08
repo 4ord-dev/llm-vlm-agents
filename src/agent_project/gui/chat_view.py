@@ -34,6 +34,7 @@ from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.citations import CitationBar
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.legacy_widget import LegacyWidgetCard
+from agent_project.gui.motion import message_appear
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.widget_view import WidgetCard
 
@@ -173,6 +174,7 @@ class ChatTranscript(QScrollArea):
         self._layout.addStretch(1)
         self.setWidget(self._host)
         self._follow = True
+        self._replaying = False
         bar = self.verticalScrollBar()
         bar.rangeChanged.connect(self._range_changed)
         bar.actionTriggered.connect(self._user_scrolled)
@@ -271,6 +273,13 @@ class ChatTranscript(QScrollArea):
         return self._layout.count() <= 1
 
     def replay(self, turns: list[dict], messages: list[dict]) -> None:
+        self._replaying = True
+        try:
+            self._replay(turns, messages)
+        finally:
+            self._replaying = False
+
+    def _replay(self, turns: list[dict], messages: list[dict]) -> None:
         self.clear_messages()
         if turns:
             for turn in turns:
@@ -337,6 +346,8 @@ class ChatTranscript(QScrollArea):
     def _insert(self, row: QWidget) -> None:
         was_empty = self.is_empty()
         self._layout.insertWidget(self._layout.count() - 1, row)
+        if not self._replaying:
+            message_appear(row)
         if was_empty:
             self.empty_changed.emit(False)
         if self._follow:

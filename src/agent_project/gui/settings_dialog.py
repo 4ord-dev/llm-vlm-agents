@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSlider,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -26,11 +29,15 @@ from PySide6.QtWidgets import (
 
 from agent_project.connection import check_connection
 from agent_project.consts import (
+    GUI_APPEARANCE_TAB,
     GUI_COMBO_POPUP_MIN_WIDTH,
+    GUI_GLASS_INTENSITY_LABEL,
     GUI_INPUT_MIN_WIDTH,
     GUI_LOCKED_PLACEHOLDER,
     GUI_NO_MCP_SERVERS,
     GUI_NO_MOUNTS,
+    GUI_REDUCE_MOTION_LABEL,
+    GUI_REDUCE_TRANSPARENCY_NOTE,
     GUI_SETTINGS_HEIGHT,
     GUI_SETTINGS_TITLE,
     GUI_SETTINGS_WIDTH,
@@ -49,6 +56,8 @@ from agent_project.gui.form_helpers import (
     fit_list,
     style_card_list,
 )
+from agent_project.gui.glass import reduce_transparency
+from agent_project.gui.motion import pop
 from agent_project.gui.theme import TOKENS
 from agent_project.mcp_catalog import find_record, parse_args, records
 from agent_project.mcp_client import (
@@ -75,8 +84,14 @@ _LOCAL_HELP = (
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, settings: AppSettings, parent=None) -> None:
+    def __init__(
+        self,
+        settings: AppSettings,
+        parent=None,
+        on_intensity: Callable[[int], None] | None = None,
+    ) -> None:
         super().__init__(parent)
+        self._on_intensity = on_intensity
         self.setWindowTitle(GUI_SETTINGS_TITLE)
         self.resize(GUI_SETTINGS_WIDTH, GUI_SETTINGS_HEIGHT)
         self._settings = copy_settings(settings)
@@ -85,6 +100,7 @@ class SettingsDialog(QDialog):
         tabs = self._tabs = QTabWidget()
         tabs.addTab(_scrolled(self._general_page()), "General")
         tabs.addTab(_scrolled(self._mcp_page()), "MCP servers")
+        tabs.addTab(_scrolled(self._appearance_page()), GUI_APPEARANCE_TAB)
         save = QPushButton("Save")
         close = QPushButton("Close")
         self._test = QPushButton("Test connection")
@@ -104,6 +120,10 @@ class SettingsDialog(QDialog):
         self._fill_mounts()
         self._refresh_desk_mcp()
         self._fill_mcp()
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        super().showEvent(event)
+        pop(self)
 
     def saved_settings(self) -> AppSettings:
         return self._settings
@@ -129,12 +149,6 @@ class SettingsDialog(QDialog):
         self._provider.setCurrentIndex(max(0, index))
         self._provider.setDisabled(self._settings.provider_locked)
         self._provider.currentIndexChanged.connect(self._provider_changed)
-        self._translucency = QComboBox()
-        self._translucency.addItem("Auto (glass when available)", TRANSLUCENCY_AUTO)
-        self._translucency.addItem("Off (solid)", TRANSLUCENCY_OFF)
-        self._translucency.setCurrentIndex(
-            max(0, self._translucency.findData(self._settings.translucency))
-        )
         self._or_fields = QWidget()
         self._custom_fields = QWidget()
         self._local_fields = QWidget()
@@ -211,8 +225,6 @@ class SettingsDialog(QDialog):
         layout.addWidget(self._or_fields)
         layout.addWidget(self._custom_fields)
         layout.addWidget(self._local_fields)
-        layout.addWidget(QLabel("Translucency (applies after restart)"))
-        layout.addWidget(self._translucency)
         layout.addWidget(QLabel("Mounts"))
         layout.addWidget(
             QLabel("Rows from .env stay fixed. Others can be added or removed.")
@@ -225,6 +237,46 @@ class SettingsDialog(QDialog):
         layout.addLayout(mount_buttons)
         layout.addStretch(1)
         return page
+
+    def _appearance_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setSpacing(TOKENS.spacing.md)
+        self._translucency = QComboBox()
+        self._translucency.addItem("Auto (glass when available)", TRANSLUCENCY_AUTO)
+        self._translucency.addItem("Off (solid)", TRANSLUCENCY_OFF)
+        self._translucency.setCurrentIndex(
+            max(0, self._translucency.findData(self._settings.translucency))
+        )
+        scale = TOKENS.glass
+        self._intensity = QSlider(Qt.Orientation.Horizontal)
+        self._intensity.setRange(scale.minimum, scale.maximum)
+        self._intensity.setValue(self._settings.glass_intensity)
+        self._intensity_timer = QTimer(self)
+        self._intensity_timer.setSingleShot(True)
+        self._intensity_timer.setInterval(scale.debounce_ms)
+        self._intensity_timer.timeout.connect(self._push_intensity)
+        self._intensity.valueChanged.connect(
+            lambda _value: self._intensity_timer.start()
+        )
+        self._reduce_motion = QCheckBox(GUI_REDUCE_MOTION_LABEL)
+        self._reduce_motion.setChecked(self._settings.reduce_motion)
+        note = HintLabel()
+        if reduce_transparency():
+            self._intensity.setEnabled(False)
+            note.setText(GUI_REDUCE_TRANSPARENCY_NOTE)
+        layout.addWidget(QLabel("Translucency (applies after restart)"))
+        layout.addWidget(self._translucency)
+        layout.addWidget(QLabel(GUI_GLASS_INTENSITY_LABEL))
+        layout.addWidget(self._intensity)
+        layout.addWidget(note)
+        layout.addWidget(self._reduce_motion)
+        layout.addStretch(1)
+        return page
+
+    def _push_intensity(self) -> None:
+        if self._on_intensity is not None:
+            self._on_intensity(self._intensity.value())
 
     def _mcp_page(self) -> QWidget:
         page = QWidget()
@@ -498,6 +550,8 @@ class SettingsDialog(QDialog):
 
     def _read_fields(self) -> None:
         self._settings.translucency = str(self._translucency.currentData())
+        self._settings.glass_intensity = self._intensity.value()
+        self._settings.reduce_motion = self._reduce_motion.isChecked()
         if not self._settings.provider_locked:
             self._settings.provider = str(self._provider.currentData())
         self._settings.openrouter_key = _read_secret(

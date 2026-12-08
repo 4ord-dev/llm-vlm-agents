@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from agent_project.consts import GUI_GREETING, GUI_GREETING_SUB, GUI_SUGGESTIONS
+from agent_project.gui.motion import fade_in
 from agent_project.gui.theme import TOKENS
 
 
@@ -41,3 +42,7 @@ class EmptyState(QWidget):
             row.addStretch(1)
             layout.addLayout(row)
         layout.addStretch(2)
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        super().showEvent(event)
+        fade_in(self)

@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 from PySide6.QtGui import QColor
 
+from agent_project.consts import GLASS_INTENSITY_MAX, GLASS_INTENSITY_MIN
+
 Rgba = tuple[int, int, int, int]
 
 
@@ -67,6 +69,7 @@ class Layout:
     list_frame: int = 2
     composer_button: int = 36
     icon_size: int = 20
+    hairline: int = 1
     tooltip_offset: int = 18
     tooltip_max_width: int = 320
     popup_margin: int = 6
@@ -83,6 +86,31 @@ class Layout:
 
 
 @dataclass(frozen=True)
+class Motion:
+    """Animation timings in milliseconds and distances in pixels."""
+
+    fast: int = 120
+    base: int = 180
+    slow: int = 260
+    easing: str = "OutCubic"
+    rise_px: int = 8
+    pop_scale: float = 0.96
+    press_opacity: float = 0.7
+
+
+@dataclass(frozen=True)
+class GlassScale:
+    """How the intensity slider maps to fills, strokes and native glass."""
+
+    minimum: int = GLASS_INTENSITY_MIN
+    maximum: int = GLASS_INTENSITY_MAX
+    debounce_ms: int = 30
+    fill_curve: float = 2.0
+    stroke_boost: float = 1.6
+    native_alpha_min: float = 0.35
+
+
+@dataclass
 class Tokens:
     bg_top: Rgba = (24, 28, 40, 255)
     bg_bottom: Rgba = (10, 12, 18, 255)
@@ -114,9 +142,46 @@ class Tokens:
     spacing: Spacing = Spacing()
     fonts: FontSizes = FontSizes()
     layout: Layout = Layout()
+    motion: Motion = Motion()
+    glass: GlassScale = GlassScale()
 
 
 TOKENS = Tokens()
+
+
+def _mix(solid: Rgba, glass: Rgba, weight: float) -> Rgba:
+    """Blend two colours component by component; weight 1 is all `glass`."""
+    red, green, blue, alpha = (
+        round(a + (b - a) * weight) for a, b in zip(solid, glass, strict=True)
+    )
+    return red, green, blue, alpha
+
+
+def apply_glass_intensity(intensity: int, tokens: Tokens = TOKENS) -> None:
+    """Recompute the glass colours in place: 0 is solid, 100 the clearest glass."""
+    scale = tokens.glass
+    level = min(max(intensity, scale.minimum), scale.maximum) / scale.maximum
+    weight = level**scale.fill_curve
+    base = Tokens()
+    tokens.glass_fill = _mix(base.glass_fill_solid, base.glass_fill, weight)
+    tokens.glass_fill_strong = _mix(
+        base.glass_fill_solid, base.glass_fill_strong, weight
+    )
+    boost = 1 + (scale.stroke_boost - 1) * (1 - level)
+    tokens.glass_stroke = _scaled_alpha(base.glass_stroke, boost)
+    tokens.glass_stroke_soft = _scaled_alpha(base.glass_stroke_soft, boost)
+
+
+def native_alpha(intensity: int, tokens: Tokens = TOKENS) -> float:
+    """alphaValue for the native glass views: weaker glass at low intensity."""
+    scale = tokens.glass
+    level = min(max(intensity, scale.minimum), scale.maximum) / scale.maximum
+    return scale.native_alpha_min + (1 - scale.native_alpha_min) * level
+
+
+def _scaled_alpha(color: Rgba, factor: float) -> Rgba:
+    red, green, blue, alpha = color
+    return red, green, blue, min(round(alpha * factor), 255)
 
 
 def pill_radius(height: int, tokens: Tokens = TOKENS) -> int:
@@ -185,32 +250,30 @@ QPushButton#pill {{
 QPushButton#pill::menu-indicator {{ image: none; width: 0; }}
 QPushButton#icon-button {{
     background: transparent;
-    border: 1px solid transparent;
+    border: {lay.hairline}px solid transparent;
     border-radius: {pill_radius(lay.rail_button)}px;
     padding: 0;
-    min-width: {lay.rail_button}px;
-    max-width: {lay.rail_button}px;
-    min-height: {lay.rail_button}px;
-    max-height: {lay.rail_button}px;
+    min-width: {lay.rail_button - 2 * lay.hairline}px;
+    max-width: {lay.rail_button - 2 * lay.hairline}px;
+    min-height: {lay.rail_button - 2 * lay.hairline}px;
+    max-height: {lay.rail_button - 2 * lay.hairline}px;
 }}
 QPushButton#icon-button::menu-indicator {{ image: none; width: 0; }}
-QPushButton#icon-button:hover {{ background: {c["hover_fill"]}; }}
 QPushButton#icon-button:checked {{
     background: {c["glass_fill_strong"]};
     border: 1px solid {c["glass_stroke"]};
 }}
 QPushButton#composer-button {{
     background: transparent;
-    border: 1px solid transparent;
+    border: {lay.hairline}px solid transparent;
     border-radius: {pill_radius(lay.composer_button)}px;
     padding: 0;
-    min-width: {lay.composer_button}px;
-    max-width: {lay.composer_button}px;
-    min-height: {lay.composer_button}px;
-    max-height: {lay.composer_button}px;
+    min-width: {lay.composer_button - 2 * lay.hairline}px;
+    max-width: {lay.composer_button - 2 * lay.hairline}px;
+    min-height: {lay.composer_button - 2 * lay.hairline}px;
+    max-height: {lay.composer_button - 2 * lay.hairline}px;
 }}
 QPushButton#composer-button::menu-indicator {{ image: none; width: 0; }}
-QPushButton#composer-button:hover {{ background: {c["hover_fill"]}; }}
 QPushButton#send {{
     background: {c["text_primary"]};
     border: none;

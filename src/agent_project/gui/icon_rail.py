@@ -14,13 +14,14 @@ from agent_project.consts import (
     GUI_RAIL_SETTINGS_TIP,
     GUI_RAIL_WORKSPACE_TIP,
 )
+from agent_project.gui.animated_button import AnimatedButton
 from agent_project.gui.icons import set_button_icon
 from agent_project.gui.panels import GlassPanel
 from agent_project.gui.theme import TOKENS
 
 
 def _button(icon_name: str, tip: str, *, checkable: bool = False) -> QPushButton:
-    button = QPushButton()
+    button = AnimatedButton()
     set_button_icon(button, icon_name)
     button.setObjectName("icon-button")
     button.setToolTip(tip)

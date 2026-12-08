@@ -6,12 +6,12 @@ import threading
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QPushButton
 
 from agent_project.consts import (
     GUI_MIC_TIP,
     VOICE_LISTEN_SECONDS,
 )
+from agent_project.gui.animated_button import AnimatedButton
 from agent_project.gui.icons import set_button_icon
 from agent_project.voice import (
     Listener,
@@ -39,7 +39,7 @@ class VoiceControl(QObject):
         self.speak_action = QAction(_SPEAK_LABEL, self)
         self.speak_action.setCheckable(True)
         self.speak_action.toggled.connect(self._speak_toggled)
-        self.mic_button = QPushButton()
+        self.mic_button = AnimatedButton()
         set_button_icon(self.mic_button, "mic")
         self.mic_button.setToolTip(GUI_MIC_TIP)
         self.mic_button.setAccessibleName(GUI_MIC_TIP)

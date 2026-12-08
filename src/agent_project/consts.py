@@ -541,6 +541,16 @@ GUI_SEND_LABEL = "Send"
 GUI_PASTED_IMAGE_NAME = "pasted-image.png"
 
 # Liquid Glass window (gui/theme.py holds the visual tokens)
+GUI_APPEARANCE_TAB = "Appearance"
+GUI_GLASS_INTENSITY_LABEL = "Glass intensity (0 solid, 100 clearest)"
+GUI_REDUCE_MOTION_LABEL = "Reduce motion"
+GUI_REDUCE_TRANSPARENCY_NOTE = (
+    "macOS Reduce transparency is on, so glass is fixed. Turn it off in "
+    "System Settings > Accessibility > Display to use this slider."
+)
+GLASS_INTENSITY_DEFAULT = 100
+GLASS_INTENSITY_MIN = 0
+GLASS_INTENSITY_MAX = 100
 TRANSLUCENCY_AUTO = "auto"
 TRANSLUCENCY_OFF = "off"
 TRANSLUCENCY_CHOICES = (TRANSLUCENCY_AUTO, TRANSLUCENCY_OFF)

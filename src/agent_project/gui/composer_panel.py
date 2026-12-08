@@ -12,9 +12,11 @@ from agent_project.consts import (
     GUI_SEND_LABEL,
     GUI_STOP_LABEL,
 )
+from agent_project.gui.animated_button import AnimatedButton
 from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.composer import Composer
 from agent_project.gui.icons import set_button_icon
+from agent_project.gui.motion import press
 from agent_project.gui.panels import GlassPanel
 from agent_project.gui.popups import GlassMenu
 from agent_project.gui.theme import TOKENS
@@ -36,7 +38,7 @@ class ComposerPanel(GlassPanel):
         self.prompt = Composer()
         self.prompt.setObjectName("composer-input")
         self.prompt.setPlaceholderText(GUI_PROMPT_PLACEHOLDER)
-        self.plus = QPushButton()
+        self.plus = AnimatedButton()
         set_button_icon(self.plus, "plus")
         self.plus.setObjectName("composer-button")
         self.plus.setToolTip(GUI_ATTACH_FILE_ACTION)
@@ -71,6 +73,8 @@ class ComposerPanel(GlassPanel):
         outer.addLayout(row)
 
     def set_busy(self, busy: bool) -> None:
+        if busy != bool(self.send_button.property("busy")):
+            press(self.send_button)
         self.prompt.setEnabled(not busy)
         label = GUI_STOP_LABEL if busy else GUI_SEND_LABEL
         set_button_icon(

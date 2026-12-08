@@ -15,6 +15,8 @@ from typing import Any
 
 from agent_project.consts import (
     CAPABILITY_CHOICES,
+    GLASS_INTENSITY_MAX,
+    GLASS_INTENSITY_MIN,
     KEY_SESSION_ONLY_MESSAGE,
     PROVIDERS,
     SETTINGS_CORRUPT_WARNING,
@@ -51,7 +53,8 @@ _STRING_FIELDS = frozenset(
     {"openrouter_model", "custom_base", "custom_model", "local_base", "local_model"}
 )
 _CAPABILITY_FIELDS = frozenset({"supports_vision", "supports_tools", "single_action"})
-_BOOL_FIELDS = frozenset({"allow_interactive"})
+_BOOL_FIELDS = frozenset({"allow_interactive", "reduce_motion"})
+_INTENSITY_RANGE = range(GLASS_INTENSITY_MIN, GLASS_INTENSITY_MAX + 1)
 _NUMBER_FIELDS = {"timeout_s": float, "max_tokens": int, "temperature": float}
 TRANSLUCENCY_CHOICES = (TRANSLUCENCY_AUTO, TRANSLUCENCY_OFF)
 
@@ -95,6 +98,9 @@ def _coerce(name: str, value: Any, current: Any) -> Any:
         return value if value in PROVIDERS else current
     if name == "translucency":
         return value if value in TRANSLUCENCY_CHOICES else current
+    if name == "glass_intensity":
+        ok = isinstance(value, int) and not isinstance(value, bool)
+        return value if ok and value in _INTENSITY_RANGE else current
     if name in _STRING_FIELDS:
         return value if isinstance(value, str) else current
     if name in _CAPABILITY_FIELDS:

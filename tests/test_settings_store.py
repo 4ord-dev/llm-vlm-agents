@@ -41,6 +41,8 @@ CHANGED = {
     "allow_interactive": True,
     "single_action": CAPABILITY_YES,
     "translucency": TRANSLUCENCY_OFF,
+    "glass_intensity": 40,
+    "reduce_motion": True,
 }
 ENV_NAMES = (
     "API_PROVIDER MODEL_NAME CUSTOM_API_BASE CUSTOM_MODEL LOCAL_API_BASE LOCAL_MODEL "
@@ -180,3 +182,15 @@ def test_write_is_atomic(root: Path, monkeypatch) -> None:
     save_settings(settings, root=root)
     assert not settings_path(root).with_name("settings.json.tmp").exists()
     assert settings_store.read_store(root)["schema"] == 1
+
+
+@pytest.mark.parametrize("bad", [-1, 101, "50", True, 12.5])
+def test_out_of_range_intensity_is_ignored(root: Path, bad) -> None:
+    from agent_project.consts import GLASS_INTENSITY_DEFAULT
+    from agent_project.settings_store import settings_path
+
+    root.mkdir(exist_ok=True)
+    settings_path(root).write_text(
+        json.dumps({"settings": {"glass_intensity": bad}}), encoding="utf-8"
+    )
+    assert _load(root).glass_intensity == GLASS_INTENSITY_DEFAULT
