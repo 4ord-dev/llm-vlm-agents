@@ -38,7 +38,9 @@ EOT
 IFCONFIG = """#!/bin/sh
 echo "$1: flags=8863<UP>"
 echo "	ether aa:bb:cc:dd:ee:ff"
-if [ "$1" = "en7" ]; then echo "	status: active"; else echo "	status: inactive"; fi
+state=inactive
+[ "$1" = "en7" ] && state=active
+echo "	status: $state"
 """
 IPCONFIG = """#!/bin/sh
 [ "$2" = "en7" ] && echo 192.168.1.42 && exit 0
