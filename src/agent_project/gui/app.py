@@ -846,12 +846,24 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         if not accepted:
             self._apply_glass_intensity(self._chat.settings.glass_intensity)
             return
+        exposed_before = self._chat.settings.mcp_exposed_tools
         self._chat.set_settings(dialog.saved_settings())
         if hub is not None:
             dialog.devices_page.apply_to(hub)
         self._notify_save()
+        if exposed_before != self._chat.settings.mcp_exposed_tools:
+            self._restart_desk_mcp()
         self._apply_appearance()
         self._update_status()
+
+    def _restart_desk_mcp(self) -> None:
+        """Re-read the exposed tools: the server reads them at start."""
+        service = desk_service()
+        if not service.running():
+            return
+        service.stop()
+        service.start()
+        self._refresh_mcp()
 
     # ---- chats ------------------------------------------------------------
 

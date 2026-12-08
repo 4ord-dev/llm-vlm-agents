@@ -1,14 +1,19 @@
 """Local MCP server (JSON-RPC over stdio). Same functions as the agent."""
 
 import asyncio
+import functools
 import json
 import socket
+from collections.abc import Callable, Iterable
 from typing import Any
 
 import uvicorn
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
+from agent_project.bluetooth.constants import TOOL_BT_LIST_KNOWN
+from agent_project.bluetooth.context import BluetoothContext
+from agent_project.bluetooth.factory import bluetooth_service
 from agent_project.confirm import ConfirmationGate, run_gated
 from agent_project.consts import (
     DEFAULT_MOUNT_VIRTUAL,
@@ -18,12 +23,22 @@ from agent_project.consts import (
     MCP_HTTP_PORT,
     MCP_IPV6_LOOPBACK,
     MCP_LOCALHOST_NAME,
+    MCP_NOT_EXPOSED,
+    STATUS_DENIED,
     STATUS_INVALID,
     STATUS_OK,
+    TOOL_LIST_PRINTERS,
+    TOOL_PREPARE_PRINT,
+    TOOL_PRINT_DOCUMENT,
     TOOL_UPDATE_NOTE,
 )
+from agent_project.devices.backends.base import BackendError
+from agent_project.devices.constants import LEVEL_ASK, TOOL_LIST_DEVICES
+from agent_project.devices.context import DeviceContext
+from agent_project.devices.factory import device_hub
 from agent_project.interactive import compile_interactive
 from agent_project.interactive_input import detect_input_methods, engine_info
+from agent_project.mcp_tools import resolve_exposed
 from agent_project.mounts import Store, default_store
 from agent_project.note_drawer import (
     create_note,
@@ -32,10 +47,24 @@ from agent_project.note_drawer import (
     remove_note,
     update_note,
 )
+from agent_project.policy import PolicyState
+from agent_project.ports.constants import (
+    TOOL_DESCRIBE_PORT_DEVICE,
+    TOOL_EJECT_VOLUME,
+    TOOL_LIST_DISPLAYS,
+    TOOL_LIST_NETWORK,
+    TOOL_LIST_PORT_DEVICES,
+)
+from agent_project.ports.context import PortsContext
+from agent_project.ports.factory import ports_backend
+from agent_project.printing.constants import LEVEL_ASK as PRINT_LEVEL_ASK
+from agent_project.printing.context import PrintContext
+from agent_project.printing.spool import print_spool
 from agent_project.settings import load_settings
 from agent_project.shell_tool import run_shell
 from agent_project.store_tools import list_store, read_file, search_store
 from agent_project.time_tools import read_calendar, read_clock
+from agent_project.tools import execute_tool
 from agent_project.widget_check import format_errors, validate_spec
 from agent_project.write_tools import create_file, delete_file, rename_file
 
@@ -45,8 +74,14 @@ def make_mcp_server(
     gate: ConfirmationGate | None = None,
     *,
     allow_interactive: bool = False,
+    exposed: Iterable[str] | None = None,
 ) -> MCPServer:
-    """Build a stdio MCP server that calls the agent tool functions."""
+    """Build an MCP server that calls the agent tool functions.
+
+    Only tools in the whitelist are registered, so the rest are not listed. The
+    default whitelist is the read-only preset (`mcp_tools.resolve_exposed`).
+    """
+    allowed = resolve_exposed(exposed)
     mounted = store or default_store()
     confirm = gate or ConfirmationGate()
     server = MCPServer("desk-assistant")
@@ -169,29 +204,138 @@ def make_mcp_server(
         """Describe the shared interactive engine, backends, and input methods."""
         return json.dumps(engine_info())
 
-    server.add_tool(list_store_tool, name="list_store")
-    server.add_tool(search_store_tool, name="search_store")
-    server.add_tool(read_file_tool, name="read_file")
-    server.add_tool(create_file_tool, name="create_file")
-    server.add_tool(rename_file_tool, name="rename_file")
-    server.add_tool(delete_file_tool, name="delete_file")
-    server.add_tool(run_shell_tool, name="run_shell")
-    server.add_tool(read_clock_tool, name="read_clock")
-    server.add_tool(read_calendar_tool, name="read_calendar")
-    server.add_tool(list_notes_tool, name="list_notes")
-    server.add_tool(read_note_tool, name="read_note")
-    server.add_tool(create_note_tool, name="create_note")
-    server.add_tool(update_note_tool, name="update_note")
-    server.add_tool(remove_note_tool, name="remove_note")
-    server.add_tool(show_widget_tool, name="show_widget")
+    def delegate(name: str, arguments: dict[str, Any]) -> str:
+        """Run a shared agent tool; external agents are always at the Ask level."""
+        return execute_tool(
+            mounted, name, arguments, gate=confirm, policy=_mcp_policy()
+        ).text
+
+    def list_devices_tool() -> str:
+        """Read-only: list paired desk devices."""
+        return delegate(TOOL_LIST_DEVICES, {})
+
+    def list_port_devices_tool() -> str:
+        """Read-only: list USB devices, volumes and network adapters."""
+        return delegate(TOOL_LIST_PORT_DEVICES, {})
+
+    def describe_port_device_tool(id: str) -> str:
+        """Read-only: describe one USB device or volume by id."""
+        return delegate(TOOL_DESCRIBE_PORT_DEVICE, {"id": id})
+
+    def list_displays_tool() -> str:
+        """Read-only: list displays."""
+        return delegate(TOOL_LIST_DISPLAYS, {})
+
+    def list_network_interfaces_tool() -> str:
+        """Read-only: list network interfaces and addresses."""
+        return delegate(TOOL_LIST_NETWORK, {})
+
+    def eject_volume_tool(id: str) -> str:
+        """Eject one external volume. Needs a real Python grant."""
+        return delegate(TOOL_EJECT_VOLUME, {"id": id})
+
+    def bt_list_known_tool() -> str:
+        """Read-only: merged Bluetooth devices (connected, known, nearby)."""
+        return delegate(TOOL_BT_LIST_KNOWN, {})
+
+    def list_printers_tool() -> str:
+        """Read-only: list printers."""
+        return delegate(TOOL_LIST_PRINTERS, {})
+
+    def prepare_print_tool(
+        source: str = "",
+        text: str = "",
+        printer: str = "",
+        copies: int = 1,
+        paper: str = "A4",
+    ) -> str:
+        """Render a file or text to a PDF preview. Prints nothing."""
+        arguments: dict[str, Any] = {"copies": copies, "paper": paper}
+        for key, value in (("source", source), ("text", text), ("printer", printer)):
+            if value:
+                arguments[key] = value
+        return delegate(TOOL_PREPARE_PRINT, arguments)
+
+    def print_document_tool(print_id: str) -> str:
+        """Print a prepared document. Always asks the owner; never silent."""
+        return delegate(TOOL_PRINT_DOCUMENT, {"print_id": print_id})
+
+    handlers = {
+        "list_store": list_store_tool,
+        "search_store": search_store_tool,
+        "read_file": read_file_tool,
+        "create_file": create_file_tool,
+        "rename_file": rename_file_tool,
+        "delete_file": delete_file_tool,
+        "run_shell": run_shell_tool,
+        "read_clock": read_clock_tool,
+        "read_calendar": read_calendar_tool,
+        "list_notes": list_notes_tool,
+        "read_note": read_note_tool,
+        "create_note": create_note_tool,
+        "update_note": update_note_tool,
+        "remove_note": remove_note_tool,
+        "show_widget": show_widget_tool,
+        "list_devices": list_devices_tool,
+        "list_port_devices": list_port_devices_tool,
+        "describe_port_device": describe_port_device_tool,
+        "list_displays": list_displays_tool,
+        "list_network_interfaces": list_network_interfaces_tool,
+        "eject_volume": eject_volume_tool,
+        "bt_list_known": bt_list_known_tool,
+        "list_printers": list_printers_tool,
+        "prepare_print": prepare_print_tool,
+        "print_document": print_document_tool,
+    }
     if allow_interactive:
-        server.add_tool(show_interactive_tool, name="show_interactive")
-        server.add_tool(interactive_engine_tool, name="interactive_engine")
+        handlers["show_interactive"] = show_interactive_tool
+        handlers["interactive_engine"] = interactive_engine_tool
+    for name, handler in handlers.items():
+        if name in allowed:
+            server.add_tool(_guarded(name, handler, allowed), name=name)
     return server
 
 
+def _from_settings() -> dict[str, Any]:
+    settings = load_settings()
+    return {
+        "allow_interactive": settings.allow_interactive,
+        "exposed": settings.mcp_exposed_tools,
+    }
+
+
+def _guarded(name: str, handler: Callable[..., str], allowed: frozenset[str]):
+    """A second check inside the handler: a non-listed call fails with an error."""
+
+    @functools.wraps(handler)
+    def checked(*args: Any, **kwargs: Any) -> str:
+        if name not in allowed:
+            return json.dumps(
+                {"status": STATUS_DENIED, "message": MCP_NOT_EXPOSED.format(tool=name)}
+            )
+        return handler(*args, **kwargs)
+
+    return checked
+
+
+def _mcp_policy() -> PolicyState:
+    """Contexts for the shared tools. External agents always get the Ask level."""
+    devices = None
+    try:
+        devices = DeviceContext(device_hub(), LEVEL_ASK)
+    except BackendError:
+        pass
+    return PolicyState(
+        require_inspect=False,
+        devices=devices,
+        ports=PortsContext(ports_backend(), LEVEL_ASK),
+        bluetooth=BluetoothContext(bluetooth_service(), LEVEL_ASK),
+        printing=PrintContext(print_spool(), PRINT_LEVEL_ASK),
+    )
+
+
 def main() -> None:
-    make_mcp_server(allow_interactive=load_settings().allow_interactive).run("stdio")
+    make_mcp_server(**_from_settings()).run("stdio")
 
 
 def main_http() -> None:
@@ -206,9 +350,7 @@ async def _serve_http() -> None:
     sockets = bind_listeners(addresses, MCP_HTTP_PORT)
     if not sockets:
         raise SystemExit(1)
-    app = make_mcp_server(
-        allow_interactive=load_settings().allow_interactive
-    ).streamable_http_app(
+    app = make_mcp_server(**_from_settings()).streamable_http_app(
         streamable_http_path=MCP_HTTP_PATH,
         transport_security=_security(addresses),
         host=MCP_HTTP_HOST,

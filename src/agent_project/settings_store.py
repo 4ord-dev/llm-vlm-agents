@@ -24,11 +24,13 @@ from agent_project.consts import (
     SETTINGS_FILE_NAME,
     SETTINGS_SCHEMA,
     SETTINGS_UI_KEY,
+    TOKENS_SCHEMA,
     TRANSLUCENCY_AUTO,
     TRANSLUCENCY_OFF,
 )
 from agent_project.devices.constants import LEVELS
 from agent_project.keychain import read_secret, write_secret
+from agent_project.mcp_tools import ALL_TOOL_NAMES
 from agent_project.paths import global_home
 from agent_project.printing.constants import LEVELS as PRINT_LEVELS
 from agent_project.settings import AppSettings, MountEntry
@@ -107,6 +109,11 @@ def _coerce(name: str, value: Any, current: Any) -> Any:
     """The stored value if it is valid for the field, otherwise the current one."""
     if name == "provider":
         return value if value in PROVIDERS else current
+    if name == "mcp_exposed_tools":
+        listed = isinstance(value, list) and all(
+            isinstance(item, str) for item in value
+        )
+        return sorted(set(value) & ALL_TOOL_NAMES) if listed else current
     if name == "print_permission":
         return value if value in PRINT_LEVELS else current
     if name == "device_permission":
@@ -169,7 +176,7 @@ def apply_store(settings: AppSettings, stored: dict[str, Any]) -> AppSettings:
 
 def _is_old_default(name: str, value: Any, schema: Any) -> bool:
     """Schema 1 saved the old 1024-token default; it moves to the new default."""
-    old_schema = isinstance(schema, int) and schema < SETTINGS_SCHEMA
+    old_schema = isinstance(schema, int) and schema < TOKENS_SCHEMA
     return name == "max_tokens" and old_schema and value == OLD_MODEL_MAX_TOKENS
 
 

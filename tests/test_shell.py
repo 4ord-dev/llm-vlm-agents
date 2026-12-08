@@ -20,6 +20,7 @@ from agent_project.consts import (
 )
 from agent_project.llm import MockClient
 from agent_project.mcp_server import make_mcp_server
+from agent_project.mcp_tools import ALL_TOOL_NAMES
 from agent_project.shell_tool import run_shell
 
 SECRET = "TOP-SECRET-OUTSIDE"
@@ -225,7 +226,7 @@ def test_file_text_cannot_grant_confirmation(store) -> None:
 def test_mcp_run_shell_requires_confirmation(store) -> None:
     import asyncio
 
-    server = make_mcp_server(store)
+    server = make_mcp_server(store, exposed=ALL_TOOL_NAMES)
     names = {tool.name for tool in asyncio.run(server.list_tools())}
     assert TOOL_RUN_SHELL in names
     out = asyncio.run(server.call_tool(TOOL_RUN_SHELL, {"command": "mkdir newdir"}))

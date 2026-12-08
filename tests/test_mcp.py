@@ -16,10 +16,11 @@ from agent_project.consts import (
     TOOL_UPDATE_NOTE,
 )
 from agent_project.mcp_server import make_mcp_server
+from agent_project.mcp_tools import ALL_TOOL_NAMES
 
 
 def test_mcp_exposes_the_same_domain_tools(store) -> None:
-    server = make_mcp_server(store)
+    server = make_mcp_server(store, exposed=ALL_TOOL_NAMES)
     tools = asyncio.run(server.list_tools())
     names = {tool.name for tool in tools}
     assert {

@@ -117,6 +117,7 @@ class AppSettings:
     feature_ports: bool = False
     feature_bluetooth: bool = False
     print_permission: str = PRINT_LEVEL_DEFAULT
+    mcp_exposed_tools: list[str] | None = None
     env_locked: frozenset[str] = frozenset()
 
 
@@ -178,7 +179,12 @@ def load_settings(
 
 
 def copy_settings(settings: AppSettings) -> AppSettings:
-    return replace(settings, mounts=[replace(item) for item in settings.mounts])
+    exposed = settings.mcp_exposed_tools
+    return replace(
+        settings,
+        mounts=[replace(item) for item in settings.mounts],
+        mcp_exposed_tools=None if exposed is None else list(exposed),
+    )
 
 
 def validate_settings(settings: AppSettings) -> str | None:

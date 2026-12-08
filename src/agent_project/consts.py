@@ -719,7 +719,8 @@ GUI_NO_MOUNTS = "No mounts yet. Add one below."
 
 # Persisted settings
 SETTINGS_FILE_NAME = "settings.json"
-SETTINGS_SCHEMA = 2
+SETTINGS_SCHEMA = 3
+TOKENS_SCHEMA = 2  # schemas below this stored the old 1024-token default
 SETTINGS_UI_KEY = "ui"
 KEYCHAIN_SERVICE = "agentic"
 KEYCHAIN_MODULE = "keyring"
@@ -1026,3 +1027,4 @@ GUI_PRINT_THUMB_PX = 160
 GUI_PRINT_ZOOM_PX = 720
 GUI_PRINT_TICK_MS = 1000
 PRINT_SUBJECT_PREFIX = "print:"
+MCP_NOT_EXPOSED = "The tool {tool} is not exposed by this server."

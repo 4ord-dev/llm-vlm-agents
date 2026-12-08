@@ -60,6 +60,7 @@ from agent_project.gui.form_helpers import (
 )
 from agent_project.gui.glass import reduce_transparency
 from agent_project.gui.glass_dialog import GlassDialog
+from agent_project.gui.mcp_exposure import ExposedToolsBox
 from agent_project.gui.motion import pop
 from agent_project.gui.theme import TOKENS
 from agent_project.mcp_catalog import find_record, parse_args, records
@@ -342,6 +343,8 @@ class SettingsDialog(GlassDialog):
         layout.addLayout(form)
         layout.addWidget(self._mcp_result)
         layout.addLayout(row)
+        self.exposed_tools = ExposedToolsBox(self._settings.mcp_exposed_tools)
+        layout.addWidget(self.exposed_tools)
         layout.addStretch(1)
         return page
 
@@ -566,6 +569,7 @@ class SettingsDialog(GlassDialog):
         self._settings.glass_intensity = self._intensity.value()
         self._settings.reduce_motion = self._reduce_motion.isChecked()
         self.devices_page.read_into(self._settings)
+        self._settings.mcp_exposed_tools = self.exposed_tools.selected()
         if not self._settings.provider_locked:
             self._settings.provider = str(self._provider.currentData())
         self._settings.openrouter_key = _read_secret(
