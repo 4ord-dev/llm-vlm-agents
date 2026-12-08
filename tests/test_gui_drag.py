@@ -87,4 +87,4 @@ def test_topbar_is_the_titlebar_row(make_window, monkeypatch) -> None:
     bar = window._topbar
     assert bar.height() == max(52, TOKENS.layout.titlebar_min)
     assert bar.mapTo(window, bar.rect().topLeft()).y() == 0
-    assert window._rail_inset.height() == 52
+    assert window._rail.y() == 52

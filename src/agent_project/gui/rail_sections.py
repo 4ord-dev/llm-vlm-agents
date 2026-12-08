@@ -43,14 +43,11 @@ class EmptySection(QWidget):
 
     def __init__(self, title: str) -> None:
         super().__init__()
-        heading = QLabel(title)
-        heading.setObjectName("greeting-sub")
         note = QLabel(GUI_SECTION_EMPTY)
         note.setObjectName("hint")
         layout = QVBoxLayout(self)
         margin = TOKENS.spacing.md
         layout.setContentsMargins(margin, margin, margin, margin)
-        layout.addWidget(heading)
         layout.addWidget(note)
         layout.addStretch(1)
 
@@ -62,8 +59,6 @@ class LockedSection(QWidget):
 
     def __init__(self, title: str) -> None:
         super().__init__()
-        heading = QLabel(title)
-        heading.setObjectName("greeting-sub")
         hint = QLabel(GUI_LOCKED_HINT)
         hint.setObjectName("hint")
         hint.setWordWrap(True)
@@ -73,7 +68,6 @@ class LockedSection(QWidget):
         margin = TOKENS.spacing.md
         layout.setContentsMargins(margin, margin, margin, margin)
         layout.setSpacing(TOKENS.spacing.md)
-        layout.addWidget(heading)
         layout.addWidget(hint)
         layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addStretch(1)

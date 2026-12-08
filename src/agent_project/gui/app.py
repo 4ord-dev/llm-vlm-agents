@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
-    QHBoxLayout,
     QInputDialog,
     QLineEdit,
     QMenu,
@@ -24,7 +23,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QStackedLayout,
     QTextEdit,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -123,13 +121,13 @@ from agent_project.gui.icon_rail import IconRail
 from agent_project.gui.motion import (
     install_press_pulse,
     set_reduce_motion,
-    slide_panel,
 )
 from agent_project.gui.panels import paint_backdrop
 from agent_project.gui.popups import GlassMenu, install_tooltips
 from agent_project.gui.ports_panel import PortsPanel
 from agent_project.gui.rail_sections import build_sections
 from agent_project.gui.settings_dialog import SettingsDialog
+from agent_project.gui.shell_layout import ShellLayout
 from agent_project.gui.side_dock import SideDock
 from agent_project.gui.theme import (
     GLASS_QSS,
@@ -303,7 +301,6 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._log.focus_released.connect(self._prompt.setFocus)
         QApplication.instance().installEventFilter(self)
         install_press_pulse(QApplication.instance())
-        self._glass.attach(self._dock, TOKENS.radii.panel)
         self._menubar = self._global_menu_bar() if _IS_MAC else None
         self._apply_appearance()
         self._init_demo()
@@ -316,28 +313,13 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             return None
 
     def _lay_out(self) -> None:
-        gap = TOKENS.spacing.md
-        self._root = QHBoxLayout(self)
-        self._root.setContentsMargins(gap, 0, gap, gap)
-        self._root.setSpacing(gap)
         self._column = ChatColumn(self._body, self._topbar, self._composer)
         self._column.resized.connect(self._composer.fit_to)
         self._column.insets_changed.connect(self._log.set_insets)
         self._column.insets_changed.connect(self._empty.set_insets)
-        self._rail_inset = QWidget()
-        self._rail_inset.setFixedHeight(gap)
-        panels = QHBoxLayout()
-        panels.setContentsMargins(0, 0, 0, 0)
-        panels.setSpacing(gap)
-        panels.addWidget(self._rail)
-        panels.addWidget(self._dock)
-        left = QVBoxLayout()
-        left.setContentsMargins(0, 0, 0, 0)
-        left.setSpacing(0)
-        left.addWidget(self._rail_inset)
-        left.addLayout(panels, 1)
-        self._root.addLayout(left)
-        self._root.addWidget(self._column, 1)
+        self._column.setParent(self)
+        self._rail.setParent(self)
+        self._shell = ShellLayout(self, self._rail, self._dock, self._column)
 
     def _build_pill(self) -> None:
         pill = self._topbar.model_pill
@@ -428,8 +410,6 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             handle.screenChanged.connect(lambda _screen: self._update_safe_area())
         self._glass.activate(self, TOKENS.radii.window)
         self._glass.set_alpha(self, native_alpha(self._chat.settings.glass_intensity))
-        for panel in (self._dock,):
-            panel.set_native_glass(self._glass.panel_active.get(id(panel), False))
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         if self._glass.window_active and not self._solid_look:
@@ -438,6 +418,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
+        self._shell.relayout()
         self._update_safe_area()
         self._hud.place()
         narrow = self.width() <= TOKENS.layout.narrow_window
@@ -453,7 +434,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         safe = safe_top_margin(self)
         self._topbar.set_height(max(safe, TOKENS.layout.titlebar_min))
         self._column.relayout()
-        self._rail_inset.setFixedHeight(max(safe, TOKENS.spacing.md))
+        self._shell.set_top_inset(max(safe, TOKENS.spacing.md))
 
     def _toggle_chats(self) -> None:
         current = self._rail.current_section()
@@ -466,7 +447,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         if section_id:
             self._last_section = section_id
             self._dock.show_section(section_id, self._chat.settings)
-        slide_panel(self._dock, bool(section_id))
+        self._shell.set_open(bool(section_id))
 
     def _show_empty(self, empty: bool) -> None:
         self._stack.setCurrentWidget(self._empty if empty else self._log)
@@ -534,6 +515,9 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     def _stop(self) -> None:
         if self._chat.busy:
             self._chat.cancel()
+            return
+        if self._rail.current_section():
+            self._rail.select_section(SECTION_NONE)
 
     def _send(self) -> None:
         typed = self._prompt.text()

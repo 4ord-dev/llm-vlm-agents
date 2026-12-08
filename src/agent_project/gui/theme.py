@@ -375,6 +375,8 @@ QHeaderView::section {{
     padding: {s.xs + 2}px;
 }}
 QLabel#hint {{ color: {c["text_secondary"]}; }}
+QLabel#page-title {{ font-size: {f.title}px; font-weight: 600; padding: {s.xs}px {s.xs}px {s.sm}px; }}
+QLabel#section-title {{ font-size: {f.section}px; font-weight: 600; }}
 QLabel#greeting {{ font-size: {f.title}px; font-weight: 600; }}
 QLabel#greeting-sub {{ color: {c["text_secondary"]}; font-size: {f.body + 1}px; }}
 QComboBox {{
