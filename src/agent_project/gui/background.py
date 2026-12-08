@@ -8,6 +8,7 @@ from typing import Any
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
 from agent_project.devices.backends.base import BackendError
+from agent_project.ports.backends.base import PortsError
 
 
 class _Done(QObject):
@@ -23,7 +24,7 @@ class _Job(QRunnable):
     def run(self) -> None:
         try:
             result = self._work()
-        except BackendError as error:
+        except (BackendError, PortsError) as error:
             self._done.finished.emit(None, str(error))
             return
         self._done.finished.emit(result, "")

@@ -80,7 +80,9 @@ class LockedSection(QWidget):
 
 
 def build_sections(
-    chats_panel: QWidget, devices_panel: QWidget | None = None
+    chats_panel: QWidget,
+    devices_panel: QWidget | None = None,
+    ports_panel: QWidget | None = None,
 ) -> list[RailSection]:
     """The default sections, in rail order. Chats is always on."""
     return [
@@ -108,7 +110,7 @@ def build_sections(
             GUI_RAIL_PORTS_TIP,
             2,
             "Ctrl+Alt+3",
-            lambda: EmptySection(GUI_RAIL_PORTS_TIP),
+            lambda: ports_panel or EmptySection(GUI_RAIL_PORTS_TIP),
             lambda settings: settings.feature_ports,
         ),
         RailSection(

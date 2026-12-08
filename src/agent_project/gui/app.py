@@ -111,6 +111,7 @@ from agent_project.gui.icon_rail import IconRail
 from agent_project.gui.motion import set_reduce_motion, slide_panel
 from agent_project.gui.panels import paint_backdrop
 from agent_project.gui.popups import GlassMenu, install_tooltips
+from agent_project.gui.ports_panel import PortsPanel
 from agent_project.gui.rail_sections import build_sections
 from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.side_dock import SideDock
@@ -132,6 +133,7 @@ from agent_project.mcp_catalog import use_catalog
 from agent_project.mcp_service import desk_service
 from agent_project.mounts import StorePathError
 from agent_project.open_targets import OpenTargetError, resolve_for_open
+from agent_project.ports.factory import ports_backend
 from agent_project.scope import RuntimeScope, global_scope
 from agent_project.session import (
     apply_title,
@@ -235,7 +237,10 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         app_menu = None if _IS_MAC else self._app_menu()
         self._chat_list = ChatListPanel()
         self._devices_panel = DevicesPanel(self._hub_or_none)
-        sections = build_sections(self._chat_list, self._devices_panel)
+        self._ports_panel = PortsPanel(ports_backend)
+        sections = build_sections(
+            self._chat_list, self._devices_panel, self._ports_panel
+        )
         self._dock = SideDock(sections)
         self._rail = IconRail(workspace_menu, app_menu, sections)
         self._rail.new_chat.connect(self._new_chat)
@@ -259,6 +264,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._drag.watch(widget)
         self._toast = Toast(self)
         self._devices_panel.message.connect(self._toast.show_message)
+        self._ports_panel.message.connect(self._toast.show_message)
         self._log.citation_opened.connect(self._open_citation)
         self._log.tooltip_for = self._citation_tooltip
         self._log.retry_requested.connect(self._retry)
