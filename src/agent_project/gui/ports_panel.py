@@ -40,6 +40,7 @@ from agent_project.consts import (
 )
 from agent_project.gui.activity_bar import ActivityBar
 from agent_project.gui.background import run_in_background
+from agent_project.gui.flow_layout import FlowLayout
 from agent_project.gui.theme import TOKENS
 from agent_project.ports.backends.base import PortsBackend
 from agent_project.ports.constants import (
@@ -206,7 +207,7 @@ class PortsPanel(QWidget):
         details.setWordWrap(True)
         details.hide()
         layout.addWidget(details)
-        actions = QHBoxLayout()
+        actions = FlowLayout(spacing=TOKENS.spacing.sm)
         toggle = QPushButton(GUI_PORTS_DETAILS_LABEL)
         toggle.clicked.connect(lambda: details.setVisible(not details.isVisible()))
         actions.addWidget(toggle)
@@ -215,7 +216,6 @@ class PortsPanel(QWidget):
             eject.clicked.connect(lambda _c=False, volume=item: self.eject(volume))
             self.eject_buttons[item.id] = eject
             actions.addWidget(eject)
-        actions.addStretch(1)
         layout.addLayout(actions)
         return card
 

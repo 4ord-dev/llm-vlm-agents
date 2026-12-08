@@ -51,6 +51,7 @@ from agent_project.devices.hub import DeviceHub
 from agent_project.devices.models import Device
 from agent_project.gui.activity_bar import ActivityBar
 from agent_project.gui.background import run_in_background
+from agent_project.gui.flow_layout import FlowLayout
 from agent_project.gui.theme import TOKENS
 
 ACTIVITY_LINES = 6
@@ -184,7 +185,7 @@ class DevicesPanel(QWidget):
         state.setObjectName("hint")
         layout.addWidget(state)
         buttons: dict[str, QPushButton] = {}
-        actions = QHBoxLayout()
+        actions = FlowLayout(spacing=TOKENS.spacing.sm)
         if device.paired:
             wanted = (
                 ("ping", GUI_PING_LABEL, self.ping),

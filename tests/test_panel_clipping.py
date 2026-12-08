@@ -1,0 +1,84 @@
+"""Side-panel buttons wrap inside their card; nothing is clipped or scrolls."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import QThreadPool
+from PySide6.QtWidgets import QApplication, QFrame, QPushButton
+
+from agent_project import keychain
+from agent_project.devices.backends.mock import MockBackend
+from agent_project.devices.constants import MOCK_CODE
+from agent_project.devices.hub import DeviceHub
+from agent_project.gui.devices_panel import DevicesPanel
+from agent_project.gui.ports_panel import PortsPanel
+from agent_project.gui.theme import GLASS_QSS
+from agent_project.ports.backends.mock import MockPortsBackend
+
+FIXTURE = Path(__file__).parent / "fixtures" / "ports" / "hub_keyboard_ssd.json"
+_WIDTHS = (220, 280, 360)
+_HEIGHT = 700
+_PAIRED_BUTTONS = 3
+
+
+@pytest.fixture(autouse=True)
+def no_keychain(monkeypatch):
+    monkeypatch.setattr(keychain, "_backend", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def styled(qapp):
+    qapp.setStyleSheet(GLASS_QSS)
+    yield
+    qapp.setStyleSheet("")
+
+
+def _settle() -> None:
+    QThreadPool.globalInstance().waitForDone()
+    for _ in range(4):
+        QApplication.processEvents()
+
+
+def _assert_buttons_inside_cards(panel) -> None:
+    cards = [
+        card for card in panel.findChildren(QFrame) if card.objectName() == "why-card"
+    ]
+    assert cards
+    for card in cards:
+        for button in card.findChildren(QPushButton):
+            inside = card.rect().contains(button.mapTo(card, button.rect().topLeft()))
+            right = button.mapTo(card, button.rect().bottomRight())
+            assert inside and card.rect().contains(right), button.text()
+            assert button.width() >= button.sizeHint().width(), button.text()
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+def test_device_card_buttons_fit_the_card(qapp, tmp_path, width) -> None:
+    backend = MockBackend()
+    hub = DeviceHub(backend, tmp_path / "devices.json")
+    panel = DevicesPanel(lambda: hub)
+    panel.setFixedSize(width, _HEIGHT)
+    panel.show()
+    panel.discover_button.click()
+    _settle()
+    paired = hub.list_devices()[0]
+    hub.pair(paired.id, MOCK_CODE)
+    panel.refresh()
+    _settle()
+    assert len(panel.row_buttons[paired.id]) == _PAIRED_BUTTONS
+    _assert_buttons_inside_cards(panel)
+    hub.close()
+    panel.close()
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+def test_ports_card_buttons_fit_the_card(qapp, width) -> None:
+    panel = PortsPanel(lambda: MockPortsBackend(FIXTURE))
+    panel.setFixedSize(width, _HEIGHT)
+    panel.show()
+    panel.refresh()
+    _settle()
+    _assert_buttons_inside_cards(panel)
+    panel.close()
