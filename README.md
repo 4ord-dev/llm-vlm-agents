@@ -647,3 +647,36 @@ connector. The app shows the bus and speed, and writes "USB-C / Thunderbolt" onl
 when the device sits on a USB 4 or Thunderbolt bus. Serial numbers are never
 read. Mirror/extend control is not available (it needs CoreGraphics); use
 `open_display_settings`.
+
+## Bluetooth LE (optional, off by default)
+
+Turn on **Settings → Devices → Bluetooth** and install the extra:
+`uv sync --extra bluetooth` (adds `bleak`). The Bluetooth page in the rail has a
+Scan button, signal bars, Connect / Disconnect, a Details view with services and
+characteristic flags (read, notify, write), paired classic devices (list only)
+and a **Simulated device** switch for demos; simulated devices carry a `[SIM]`
+badge and `"simulated": true` in tool results and traces.
+
+Agent tools (the permission level from the Devices tab applies):
+
+| Tool | Class | Notes |
+|---|---|---|
+| `bt_scan(timeout_s ≤ 10)` | read | virtual ids (`bt-xxxxxx`), RSSI, never addresses |
+| `bt_list_known` | read | LE devices you connected to, plus paired classic devices |
+| `bt_connect(id)` | asks | reversible |
+| `bt_read(id, characteristic)` | read | hex, printable text, heart-rate BPM when 0x2A37 |
+| `bt_write(id, characteristic, value)` | asks | 1 to 20 bytes of hex; only writable characteristics |
+| `bt_disconnect(id)` | asks | reversible |
+| `bt_forget(id)` | asks always | local registry only (`~/.agentic/bluetooth.json`) |
+
+macOS facts: bleak returns UUIDs, not MAC addresses; there is no programmatic
+pairing (macOS pairs when an encrypted characteristic is accessed), so Connect
+means "connect and access". Headphones and other classic devices are read-only
+(`system_profiler -json SPBluetoothDataType`; addresses are dropped). When the
+app runs from Terminal, Terminal needs Bluetooth access (System Settings →
+Privacy & Security → Bluetooth); a packaged app needs
+`NSBluetoothAlwaysUsageDescription`. A five-second scan that finds nothing while
+access is not confirmed shows this hint.
+
+Without a BLE peripheral use the simulated switch, or run `bless` on a second
+machine as a GATT server.

@@ -736,6 +736,9 @@ DEMO_PORTS_ANSWER = (
     "Listed the USB devices, displays and external volumes the computer reports."
 )
 DEMO_PORTS_GOAL = "What is plugged into this computer right now?"
+DEMO_BLUETOOTH_ANSWER = (
+    "Found two simulated Bluetooth LE devices: a heart strap and an LED lamp."
+)
 DEMO_BLUETOOTH_GOAL = "Scan for nearby Bluetooth LE devices and list what you find."
 DEMO_M1_NOTE_LABEL = "printer paper"
 DEMO_M1_NOTE_BODY = "Buy A4 printer paper, two reams."
@@ -874,3 +877,21 @@ GUI_PORTS_MIRRORED = "mirrored"
 GUI_PORTS_NOT_MOUNTED = "not mounted"
 GUI_PORTS_ERROR = "Ports: {message}"
 GUI_PORTS_EJECTED = "{name} ejected."
+
+# Bluetooth panel
+GUI_BT_SCAN_LABEL = "Scan"
+GUI_BT_SCANNING_LABEL = "Scanning\u2026"
+GUI_BT_SIMULATED_LABEL = "Simulated device"
+GUI_BT_NEARBY_GROUP = "Nearby"
+GUI_BT_KNOWN_GROUP = "Known"
+GUI_BT_CLASSIC_GROUP = "Paired classic (list only)"
+GUI_BT_NONE = "Nothing found."
+GUI_BT_CONNECT_LABEL = "Connect"
+GUI_BT_DISCONNECT_LABEL = "Disconnect"
+GUI_BT_DETAILS_LABEL = "Details"
+GUI_BT_RSSI = "{rssi} dBm"
+GUI_BT_UNKNOWN_RSSI = "no signal data"
+GUI_BT_ERROR = "Bluetooth: {message}"
+GUI_BT_CONNECTED = "Connected to {name}."
+GUI_BT_NOT_CONNECTED_DETAILS = "Connect to see services."
+GUI_BT_CONNECTED_STATE = "connected"

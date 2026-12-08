@@ -13,9 +13,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from agent_project.agent import AgentResult, run_agent
+from agent_project.bluetooth.backends.mock import MockBleBackend
+from agent_project.bluetooth.constants import TOOL_BT_SCAN
+from agent_project.bluetooth.context import BluetoothContext
+from agent_project.bluetooth.service import BluetoothService
 from agent_project.board_image import write_desk_images
 from agent_project.consts import (
     DEMO_ASKED_LINE,
+    DEMO_BLUETOOTH_ANSWER,
     DEMO_BLUETOOTH_GOAL,
     DEMO_BLUETOOTH_ID,
     DEMO_BLUETOOTH_TITLE,
@@ -123,7 +128,6 @@ def scenarios() -> list[Scenario]:
             DEMO_BLUETOOTH_TITLE,
             DEMO_BLUETOOTH_GOAL,
             feature="feature_bluetooth",
-            scripted=False,
         ),
     ]
 
@@ -230,6 +234,26 @@ def _run_ports(scenario: Scenario, work: Path) -> AgentResult:
     )
 
 
+def _bluetooth_replies() -> list[dict]:
+    return [
+        scripted_reply(
+            tool_calls=[scripted_call("b1", TOOL_BT_SCAN, {"timeout_s": 2})]
+        ),
+        scripted_reply(text=DEMO_BLUETOOTH_ANSWER),
+    ]
+
+
+def _run_bluetooth(scenario: Scenario, work: Path) -> AgentResult:
+    service = BluetoothService(MockBleBackend(), work / "bluetooth.json", lambda: [])
+    return run_agent(
+        scenario.prompt,
+        MockClient(_bluetooth_replies()),
+        make_eval_store(work),
+        policy=PolicyState(bluetooth=BluetoothContext(service, LEVEL_ASK)),
+        single_action=True,
+    )
+
+
 def run_scenario(
     scenario: Scenario,
     work: Path,
@@ -242,6 +266,8 @@ def run_scenario(
         return _run_devices(scenario, work, ask_confirm)
     if scenario.id == DEMO_PORTS_ID:
         return _run_ports(scenario, work)
+    if scenario.id == DEMO_BLUETOOTH_ID:
+        return _run_bluetooth(scenario, work)
     store = make_eval_store(work)
     seed_data_folder(scenario, Path(store.resolve("/data")[1]))
     if scenario.id == DEMO_M4_ID:
