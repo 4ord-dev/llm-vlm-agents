@@ -25,6 +25,18 @@ def paint_backdrop(widget: QWidget, solid: bool) -> None:
     painter.end()
 
 
+def paint_glass_base(widget: QWidget) -> None:
+    """A faint dark veil over native glass, so a re-shown window never flashes black.
+
+    Without it the translucent window has no pixels until the first real paint.
+    """
+    painter = QPainter(widget)
+    veil = qt_color(TOKENS.bg_bottom)
+    veil.setAlpha(TOKENS.glass.glass_base_alpha)
+    painter.fillRect(widget.rect(), veil)
+    painter.end()
+
+
 class GlassPanel(QFrame):
     """Rounded translucent panel with a 1px light stroke and an optional soft shadow.
 

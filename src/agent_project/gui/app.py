@@ -97,7 +97,7 @@ from agent_project.devices.backends.base import BackendError
 from agent_project.devices.factory import device_hub
 from agent_project.devices.hub import DeviceHub
 from agent_project.errors import is_settings_problem
-from agent_project.gui import open_actions
+from agent_project.gui import open_actions, paint_debug
 from agent_project.gui.actions import (
     EXPORT_ACTIONS,
     WORKSPACE_ACTIONS,
@@ -128,7 +128,7 @@ from agent_project.gui.motion import (
     install_press_pulse,
     set_reduce_motion,
 )
-from agent_project.gui.panels import paint_backdrop
+from agent_project.gui.panels import paint_backdrop, paint_glass_base
 from agent_project.gui.popups import GlassMenu, install_tooltips
 from agent_project.gui.ports_panel import PortsPanel
 from agent_project.gui.print_card import PrintCard
@@ -211,6 +211,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._narrow = False
         self._last_section = SECTION_CHATS
         self._glass_started = False
+        self._painted_since_show = False
+        self._safe_top: int | None = None
         self._timer = QTimer(self)
         self._timer.setInterval(GUI_STEPS_TICK_MS)
         self._timer.timeout.connect(self._tick)
@@ -418,6 +420,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().showEvent(event)
+        paint_debug.log("showEvent")
+        self._painted_since_show = False
         self._update_safe_area()
         if self._glass_started:
             return
@@ -425,11 +429,22 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         handle = self.windowHandle()
         if handle is not None:
             handle.screenChanged.connect(lambda _screen: self._update_safe_area())
+            if paint_debug.enabled():
+                handle.installEventFilter(paint_debug.ExposeLogger(self))
         self._glass.activate(self, TOKENS.radii.window)
         self._glass.set_alpha(self, native_alpha(self._chat.settings.glass_intensity))
 
+    def changeEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            paint_debug.log(f"changeEvent WindowStateChange {self.windowState()}")
+
     def paintEvent(self, _event) -> None:  # noqa: N802
+        if not self._painted_since_show:
+            self._painted_since_show = True
+            paint_debug.log("first paint after show")
         if self._glass.window_active and not self._solid_look:
+            paint_glass_base(self)
             return
         paint_backdrop(self, self._solid)
 
@@ -449,6 +464,9 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     def _update_safe_area(self) -> None:
         """The top bar is the title-bar row; only the rail starts below the lights."""
         safe = safe_top_margin(self)
+        if safe == self._safe_top:
+            return
+        self._safe_top = safe
         self._topbar.set_height(max(safe, TOKENS.layout.titlebar_min))
         self._column.relayout()
         self._shell.set_top_inset(max(safe, TOKENS.spacing.md))
