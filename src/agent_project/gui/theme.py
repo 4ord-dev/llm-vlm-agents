@@ -421,7 +421,6 @@ QPushButton#bt-row {{
     padding: 0;
     text-align: left;
 }}
-QPushButton#bt-row[connected="true"] {{ background: {c["selection"]}; }}
 QWidget#bt-drawer {{ background: transparent; }}
 QLabel#section-title {{ font-size: {f.section}px; font-weight: 600; }}
 QLabel#greeting {{ font-size: {f.title}px; font-weight: 600; }}
@@ -440,7 +439,11 @@ QComboBox QAbstractItemView {{
     outline: none;
     selection-background-color: {c["selection"]};
 }}
-QComboBox QAbstractItemView::item {{ min-height: 26px; padding: {s.xs}px {s.sm + 2}px; }}
+QComboBox QAbstractItemView::item {{
+    min-height: 26px;
+    padding: {s.xs}px {s.sm + 2}px;
+    border-radius: {r.control - 4}px;
+}}
 QTabWidget::pane {{
     background: {c["glass_fill"]};
     border: 1px solid {c["glass_stroke_soft"]};

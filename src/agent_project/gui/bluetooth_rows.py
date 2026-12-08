@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPaintEvent
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPaintEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from agent_project.bluetooth.state import BtDevice
 from agent_project.consts import (
+    GUI_BT_CARD_RADIUS,
     GUI_BT_DOT,
     GUI_BT_DRAWER_MS,
     GUI_BT_ROW_HEIGHT,
@@ -41,6 +42,45 @@ _ICON_BY_MINOR = (
     ("watch", "watch"),
 )
 _GENERIC_ICON = "bluetooth"
+
+
+def corner_path(rect: QRectF, radius: float, top: bool, bottom: bool) -> QPainterPath:
+    """A rectangle whose top and/or bottom corners are rounded, the rest square."""
+    path = QPainterPath()
+    top_radius = radius if top else 0.0
+    bottom_radius = radius if bottom else 0.0
+    path.moveTo(rect.left() + top_radius, rect.top())
+    path.lineTo(rect.right() - top_radius, rect.top())
+    if top:
+        path.arcTo(
+            QRectF(rect.right() - 2 * radius, rect.top(), 2 * radius, 2 * radius),
+            90,
+            -90,
+        )
+    path.lineTo(rect.right(), rect.bottom() - bottom_radius)
+    if bottom:
+        path.arcTo(
+            QRectF(
+                rect.right() - 2 * radius,
+                rect.bottom() - 2 * radius,
+                2 * radius,
+                2 * radius,
+            ),
+            0,
+            -90,
+        )
+    path.lineTo(rect.left() + bottom_radius, rect.bottom())
+    if bottom:
+        path.arcTo(
+            QRectF(rect.left(), rect.bottom() - 2 * radius, 2 * radius, 2 * radius),
+            270,
+            -90,
+        )
+    path.lineTo(rect.left(), rect.top() + top_radius)
+    if top:
+        path.arcTo(QRectF(rect.left(), rect.top(), 2 * radius, 2 * radius), 180, -90)
+    path.closeSubpath()
+    return path
 
 
 def icon_name(minor_type: str) -> str:
@@ -107,6 +147,8 @@ class DeviceRow(QPushButton):
     ) -> None:
         super().__init__()
         self.setObjectName("bt-row")
+        self.corners = (False, False)
+        self._below: QWidget | None = None
         self.setProperty("connected", connected)
         self.setFixedHeight(GUI_BT_ROW_HEIGHT)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -141,13 +183,30 @@ class DeviceRow(QPushButton):
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt naming
         return QSize(0, GUI_BT_ROW_HEIGHT)
 
+    def set_corners(self, top: bool, bottom: bool, below: QWidget | None) -> None:
+        """Which card corners this row touches; `below` is its drawer, if any."""
+        self.corners = (top, bottom)
+        self._below = below
+        self.update()
+
+    def _path(self) -> QPainterPath:
+        top, bottom = self.corners
+        covered = self._below is not None and self._below.height() > 0
+        rect = QRectF(self.rect())
+        return corner_path(rect, GUI_BT_CARD_RADIUS - 1, top, bottom and not covered)
+
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         level = hover_level(self)
-        if level > 0:
+        connected = bool(self.property("connected"))
+        if level > 0 or connected:
             painter = QPainter(self)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            path = self._path()
+            if connected:
+                painter.fillPath(path, qt_color(TOKENS.selection))
             fill = QColor(qt_color(TOKENS.hover_fill))
             fill.setAlpha(round(fill.alpha() * level))
-            painter.fillRect(self.rect(), fill)
+            painter.fillPath(path, fill)
             painter.end()
         super().paintEvent(event)
 
@@ -171,6 +230,8 @@ class _Dot(QWidget):
 
 class Drawer(QWidget):
     """Height 0 -> content, animated; holds action buttons and an optional note."""
+
+    moved = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -236,6 +297,7 @@ class Drawer(QWidget):
         self._level = level
         self.setMaximumHeight(round(self.full_height() * level))
         self.updateGeometry()
+        self.moved.emit()
 
 
 class DeviceEntry(QWidget):
@@ -254,6 +316,11 @@ class DeviceEntry(QWidget):
         layout.addWidget(row)
         layout.addWidget(drawer)
         row.clicked.connect(self._clicked)
+        drawer.moved.connect(row.update)
+
+    def set_corners(self, top: bool, bottom: bool) -> None:
+        """Tell the row which corners of the card it sits in."""
+        self.row.set_corners(top, bottom, self.drawer)
 
     def _clicked(self) -> None:
         if self.drawer.is_open():
@@ -285,6 +352,7 @@ class GroupCard(QWidget):
             if index:
                 inner.addWidget(_separator())
             inner.addWidget(entry)
+            entry.set_corners(index == 0, index == len(entries) - 1)
         layout.addWidget(card)
 
 
