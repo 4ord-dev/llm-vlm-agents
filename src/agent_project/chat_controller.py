@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from agent_project.agent import AgentResult, run_agent
+from agent_project.bluetooth.context import BluetoothContext
+from agent_project.bluetooth.factory import bluetooth_service
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
     CAPABILITY_AUTO,
@@ -193,6 +195,12 @@ class ChatController:
             return None
         return PortsContext(ports_backend(), self._settings.device_permission)
 
+    def _bluetooth_context(self) -> BluetoothContext | None:
+        """The Bluetooth service and permission level, or None while off."""
+        if not self._settings.feature_bluetooth:
+            return None
+        return BluetoothContext(bluetooth_service(), self._settings.device_permission)
+
     def set_scope(self, scope: RuntimeScope) -> None:
         self._scope = scope
         self._trace_override = None
@@ -259,6 +267,7 @@ class ChatController:
                     allow_interactive=self._settings.allow_interactive,
                     devices=self._device_context(),
                     ports=self._ports_context(),
+                    bluetooth=self._bluetooth_context(),
                 ),
                 single_action=_single_action(
                     self._settings.single_action, bool(images)

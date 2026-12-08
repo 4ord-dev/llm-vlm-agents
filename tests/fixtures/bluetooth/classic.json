@@ -1,0 +1,18 @@
+{
+  "SPBluetoothDataType": [
+    {
+      "device_not_connected": [
+        {
+          "BSK V3 PRO": {
+            "device_minorType": "Mouse"
+          }
+        },
+        {
+          "WH-1000XM4": {
+            "device_minorType": "Headset"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -34,6 +34,9 @@ devices = [
     "websockets>=13",
     "zeroconf>=0.132",
 ]
+bluetooth = [
+    "bleak>=0.22",
+]
 ports = [
     "psutil>=6.0",
     "pyusb>=1.2",

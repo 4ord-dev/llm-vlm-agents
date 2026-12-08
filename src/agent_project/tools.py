@@ -6,6 +6,7 @@ from typing import Any
 import openai
 from pydantic import ValidationError
 
+from agent_project.bluetooth.tools import BT_TOOL_NAMES, bt_specs, run_bt_tool
 from agent_project.confirm import ConfirmationGate, run_gated
 from agent_project.consts import (
     DESK_MCP_SUBJECT,
@@ -324,6 +325,8 @@ def specs_for(policy: PolicyState) -> list[dict[str, Any]]:
         specs = [*specs, *device_specs()]
     if policy.ports is not None:
         specs = [*specs, *port_specs()]
+    if policy.bluetooth is not None:
+        specs = [*specs, *bt_specs()]
     return specs
 
 
@@ -366,6 +369,8 @@ def execute_tool(
             return run_device_tool(name, arguments, confirm, checks)
         if name in PORT_TOOL_NAMES:
             return run_port_tool(name, arguments, confirm, checks)
+        if name in BT_TOOL_NAMES:
+            return run_bt_tool(name, arguments, confirm, checks)
         if name in SENSITIVE_TOOLS:
             blocked = checks.sensitive_block()
             if blocked is not None:

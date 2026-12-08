@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_project.attachments import is_image_path
+from agent_project.bluetooth.constants import BT_TOOL_ACTIONS
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
     CORPUS_VIRTUAL_ROOT,
@@ -547,6 +548,7 @@ def _run_tool_call(
         TOOL_ACTIONS.get(call["name"])
         or DEVICE_TOOL_ACTIONS.get(call["name"])
         or PORT_TOOL_ACTIONS.get(call["name"])
+        or BT_TOOL_ACTIONS.get(call["name"])
     )
     _record_auto_grant(call["name"], result, run)
     if (
