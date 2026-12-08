@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from agent_project.consts import (
     WIDGET_CELL_STYLES,
+    WIDGET_COND_HINT,
     WIDGET_EXAMPLES_DIR,
     WIDGET_HELP_FULL_NOTE,
     WIDGET_HELP_TOPICS,
@@ -52,6 +53,7 @@ from agent_project.widget_spec import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+TICK_TOPIC = "tick"
 
 NODE_MODELS: dict[str, type[BaseModel]] = {
     "column": ColumnNode,
@@ -182,7 +184,7 @@ and the functions {", ".join(FUNCTIONS)}. In a grid, r and c are the row and col
 "tick": {TICK_EXAMPLE}
 "keys" (names: arrows, Space, Enter, Escape, a-z, 0-9): {KEYS_EXAMPLE}
 Minimal widget: {SPEC_EXAMPLE}
-Topics for widget_help: {", ".join(WIDGET_HELP_TOPICS)}."""
+Topics for widget_help: {", ".join(WIDGET_HELP_TOPICS)}, tick."""
 
 
 def model_for(path: tuple[object, ...], obj: object) -> type[BaseModel] | None:
@@ -314,10 +316,37 @@ def _nodes(node: object, path: str = "root"):
         yield from _nodes(child, f"{path}.children[{index}]")
 
 
+def _first_branch(actions: object) -> dict | None:
+    """The first `if` with both branches in an action list, searched depth-first."""
+    for action in actions if isinstance(actions, list) else []:
+        if not isinstance(action, dict):
+            continue
+        if action.get("op") == "if" and action.get("else"):
+            return action
+        for field in ("then", "else"):
+            found = _first_branch(action.get(field))
+            if found is not None:
+                return found
+    return None
+
+
+def _tick_help() -> str:
+    """How `tick` works, with one real `if` taken from the snake example."""
+    snake = load_example("snake") or {}
+    tick = snake.get("tick")
+    branch = _first_branch(tick.get("actions") if isinstance(tick, dict) else None)
+    lines = [f'"tick": {TICK_EXAMPLE}', WIDGET_COND_HINT]
+    if branch is not None:
+        lines.append("Branching example: " + json.dumps(branch, separators=(",", ":")))
+    return "\n".join(lines)
+
+
 def help_text(topic: str, full: bool = False) -> str:
     """The reference; for a catalog topic the ready-to-use line, or the full JSON."""
     if topic == "reference":
         return REFERENCE
+    if topic == TICK_TOPIC:
+        return _tick_help()
     example = load_example(topic)
     if example is None:
         return f"{REFERENCE}\nNo example named {topic}."

@@ -140,16 +140,36 @@ def _fix_action(action: dict[str, Any], notes: list[str]) -> None:
 
 
 def _fix_conditional(action: dict[str, Any], notes: list[str]) -> None:
-    """A set/add with `cond` plus then/else is an `if` the model mislabelled."""
+    """A set/add with `cond` plus then/else is an `if` the model mislabelled.
+
+    With action lists it becomes an `if`; with plain values, a `set` of a
+    ternary expression.
+    """
     op = action.get("op")
     if op in (None, "if") or "cond" not in action:
         return
     if "then" not in action and "else" not in action:
         return
+    key = action.get("key")
+    if _is_plain(action.get("then")) and _is_plain(action.get("else", key)) and key:
+        yes = _as_expression(action["then"])
+        no = _as_expression(action.get("else", key))
+        condition = action["cond"]
+        for field in ("then", "else", "cond", "value"):
+            action.pop(field, None)
+        action["op"] = "set"
+        action["expr"] = f"({yes}) if ({condition}) else ({no})"
+        notes.append(f"normalised: {op}+cond+values \u2192 set with if/else expression")
+        return
     action["op"] = "if"
     action.pop("key", None)
     action.pop("expr", None)
     notes.append(f"normalised: {op}+cond \u2192 if")
+
+
+def _is_plain(value: Any) -> bool:
+    """A literal or expression string, not an action list or an action."""
+    return isinstance(value, str | int | float | bool)
 
 
 def _as_expression(value: Any) -> str:

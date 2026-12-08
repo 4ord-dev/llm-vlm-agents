@@ -459,10 +459,20 @@ class WidgetHelpArgs(BaseModel):
     """Read the widget spec reference or one complete example."""
 
     topic: Literal[
-        "reference", "counter", "form", "guess", "snake", "timer", "tic_tac_toe"
+        "reference",
+        "tick",
+        "counter",
+        "form",
+        "guess",
+        "snake",
+        "timer",
+        "tic_tac_toe",
     ] = Field(
         default="reference",
-        description="reference, or the name of a ready example to copy and adapt.",
+        description=(
+            "reference, tick (timers and branching), or the name of a ready "
+            "example to copy and adapt."
+        ),
     )
     full: bool = Field(
         default=False,
