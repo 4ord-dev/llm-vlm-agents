@@ -187,14 +187,20 @@ clutter inside the window.
   local models). A provider fixed in `.env` cannot be switched here.
 - **Share (top right):** export the chat as Markdown or JSON. Only virtual
   paths (`/data/...`) are written, never host paths.
-- **Transcript:** a centred column. Your messages are rounded bubbles on the
+- **Transcript:** a centred column that fills the whole window height: the
+  top bar and the composer float above it, and messages fade softly as they
+  scroll under either. Your messages are rounded bubbles on the
   right; replies are glass cards with a **Worked · 3 steps · 4s ▸** disclosure
   above, clickable citation pills below, and a hover **Copy**. Widgets, error
   cards with **Retry** and the confirmation dialog work as before.
 - **Composer:** a floating glass panel with thumbnails, **+** (attach file or
   paste an image), mic, and a round send button that becomes a stop square
   while a run is going (Esc also stops). Enter sends, Shift+Enter adds a line,
-  images paste in, and files can be dropped on the window.
+  images paste in, and files can be dropped on the window. The text is 15 px,
+  centred on the button row, and the box grows up to half the column's height
+  (then scrolls with faded edges, no scrollbar). Each chat keeps its own
+  **draft** (text and attachments); it is saved in the chat file about 0.8 s
+  after you stop typing, restored when you reopen the chat, and cleared on send.
 - **Shortcuts:** New chat (Cmd/Ctrl+N), Settings (Cmd+, on macOS), Esc to stop,
   standard Edit shortcuts.
 
