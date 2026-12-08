@@ -1,23 +1,21 @@
 """Places the rail, the side panel and the chat column by hand.
 
 The side panel never takes part in a Qt layout: sliding it moves a clip
-container (cheap), and the chat column's left edge follows at most every
-`GUI_SHELL_RELAYOUT_MS`, so bubbles are not re-wrapped on every frame.
+container (cheap). While it slides the chat column keeps its open-panel width
+and only its x moves, every frame; the real resize happens once, before an
+opening slide and after a closing one, so bubbles are re-wrapped once.
 """
 
 from __future__ import annotations
 
-import time
-
 from PySide6.QtCore import QObject, QRect
 from PySide6.QtWidgets import QWidget
 
-from agent_project.consts import GUI_SHELL_RELAYOUT_MS, GUI_SHELL_SLIDE_MS
+from agent_project.consts import GUI_SHELL_SLIDE_MS
 from agent_project.gui.motion import animate
 from agent_project.gui.theme import TOKENS
 
 REVEAL_KEY = "dock-reveal"
-_MS_PER_S = 1000
 
 
 class ShellLayout(QObject):
@@ -35,7 +33,7 @@ class ShellLayout(QObject):
         dock.setParent(self._clip)
         self._top = TOKENS.spacing.md
         self._reveal = 1.0
-        self._last_column_at = 0.0
+        self._sliding = False
 
     @property
     def reveal(self) -> float:
@@ -56,6 +54,8 @@ class ShellLayout(QObject):
         if opened:
             self._dock.show()
             self._clip.show()
+        self._sliding = True
+        self._place_column_at_open_width()
         animate(
             self._clip,
             self._reveal,
@@ -69,12 +69,30 @@ class ShellLayout(QObject):
     def _set_reveal(self, value: float) -> None:
         self._reveal = value
         self._place_dock()
-        now = time.monotonic() * _MS_PER_S
-        if now - self._last_column_at >= GUI_SHELL_RELAYOUT_MS:
-            self._last_column_at = now
-            self._place_column()
+        self._column.move(self._sliding_x(), 0)
+
+    def _sliding_x(self) -> int:
+        """x of the open-width column whose centre matches the resized one."""
+        return round((self._column_x() + self._open_x()) / 2)
+
+    def _open_x(self) -> int:
+        return self._left() + self._dock.width() + TOKENS.spacing.md
+
+    def _column_x(self) -> int:
+        return self._left() + round(
+            (self._dock.width() + TOKENS.spacing.md) * self._reveal
+        )
+
+    def _place_column_at_open_width(self) -> None:
+        """One resize at the start of a slide: the column takes its open width."""
+        gap = TOKENS.spacing.md
+        width = max(self._window.width() - gap - self._open_x(), 0)
+        self._column.setGeometry(
+            self._sliding_x(), 0, width, self._window.height() - gap
+        )
 
     def _finish(self) -> None:
+        self._sliding = False
         self._place_dock()
         self._place_column()
         if self._reveal <= 0.0:
@@ -87,6 +105,9 @@ class ShellLayout(QObject):
         rail_width = self._rail.width()
         self._rail.setGeometry(gap, self._top, rail_width, height - self._top - gap)
         self._place_dock()
+        if self._sliding:
+            self._place_column_at_open_width()
+            return
         self._place_column()
 
     def _left(self) -> int:
@@ -104,6 +125,6 @@ class ShellLayout(QObject):
 
     def _place_column(self) -> None:
         gap = TOKENS.spacing.md
-        x = self._left() + round((self._dock.width() + gap) * self._reveal)
+        x = self._column_x()
         width = self._window.width() - gap - x
         self._column.setGeometry(x, 0, max(width, 0), self._window.height() - gap)
