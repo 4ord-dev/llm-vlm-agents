@@ -18,6 +18,9 @@ from agent_project.consts import (
     CAPABILITY_AUTO,
     CAPABILITY_YES,
     DEFAULT_TRACE_NAME,
+    DRAFT_ATTACHMENTS_KEY,
+    DRAFT_TEXT_KEY,
+    SESSION_DRAFT_KEY,
     STOP_CANCELLED,
     TRACES_DIR_NAME,
 )
@@ -32,6 +35,8 @@ from agent_project.ports.factory import ports_backend
 from agent_project.scope import RuntimeScope
 from agent_project.session import (
     chat_has_content,
+    clean_draft,
+    delete_chat,
     empty_session,
     note_prompt,
     save_chat,
@@ -226,10 +231,20 @@ class ChatController:
         self.messages = list(loaded.get("messages") or [])
         self.gate = ConfirmationGate()
 
+    def set_draft(self, text: str, attachments: list[str]) -> None:
+        """Remember what is typed in the composer for this chat."""
+        self.session[SESSION_DRAFT_KEY] = clean_draft(
+            {DRAFT_TEXT_KEY: text, DRAFT_ATTACHMENTS_KEY: attachments}
+        )
+
+    def draft(self) -> dict[str, Any]:
+        return clean_draft(self.session.get(SESSION_DRAFT_KEY))
+
     def save(self) -> bool:
         """Write the chat if it has content. Return whether it was written."""
         self.session["messages"] = self.messages
         if not chat_has_content(self.session):
+            delete_chat(str(self.session.get("id") or ""), self.chats_root)
             return False
         save_chat(self.session, self.chats_root)
         return True

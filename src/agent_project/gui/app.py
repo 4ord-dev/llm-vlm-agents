@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImage, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -43,6 +43,8 @@ from agent_project.chat_export import export_json, export_markdown
 from agent_project.connection import check_connection
 from agent_project.consts import (
     APP_NAME,
+    DRAFT_ATTACHMENTS_KEY,
+    DRAFT_TEXT_KEY,
     GUI_ACTION_ATTACH,
     GUI_ACTION_DELETE_CHAT,
     GUI_ACTION_EDIT_COPY,
@@ -63,6 +65,7 @@ from agent_project.consts import (
     GUI_ACTION_SETTINGS,
     GUI_ACTION_STOP,
     GUI_ACTION_TOGGLE_CHATS,
+    GUI_DRAFT_SAVE_MS,
     GUI_EXPORT_DONE,
     GUI_EXPORT_FAILED,
     GUI_EXPORT_FILTER_JSON,
@@ -198,6 +201,10 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(GUI_STEPS_TICK_MS)
         self._timer.timeout.connect(self._tick)
+        self._draft_timer = QTimer(self)
+        self._draft_timer.setSingleShot(True)
+        self._draft_timer.setInterval(GUI_DRAFT_SAVE_MS)
+        self._draft_timer.timeout.connect(self._save_draft)
         self._step.connect(self._show_step)
         self._action.connect(self._show_action)
         self._tool.connect(self._show_tool)
@@ -236,6 +243,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._send_button = self._composer.send_button
         self._chips.removed.connect(self._remove_attachment)
         self._prompt.submitted.connect(self._send)
+        self._prompt.textChanged.connect(self._draft_timer.start)
         self._prompt.image_pasted.connect(self._paste_image)
         self._composer.attach_file.connect(self._attach)
         self._composer.paste_image.connect(self._paste_clipboard_image)
@@ -543,6 +551,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._pending = []
         self._refresh_chips()
         self._prompt.clear()
+        self._draft_timer.stop()
+        self._chat.set_draft("", [])
         self._log.add_user(typed, previews)
         self._active_goal = typed
         self._active_attachments = _attachment_records(pending, self._host_for)
@@ -777,8 +787,16 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         if self._chat.save_notice:
             self._toast.show_message(self._chat.save_notice)
 
+    def _save_draft(self) -> None:
+        if self._chat.busy:
+            return
+        self._save_chat_with_draft()
+        self._reload_chats()
+
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         QApplication.instance().removeEventFilter(self)
+        if not self._chat.busy:
+            self._save_chat_with_draft()
         self._save_ui()
         super().closeEvent(event)
 
@@ -808,9 +826,10 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     def _new_chat(self) -> None:
         if self._chat.busy:
             return
-        self._chat.save()
+        self._save_chat_with_draft()
         self._chat.reset_chat()
         self._log.clear_messages()
+        self._restore_draft()
         self._reload_chats()
 
     def _open_chat(self, session_id: str) -> None:
@@ -819,13 +838,34 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         loaded = load_chat(session_id, self._chat.scope.chats_root())
         if loaded is None:
             return
-        self._chat.save()
+        self._save_chat_with_draft()
         self._chat.open_chat(loaded)
         self._log.replay(
             list(loaded.get("turns") or []),
             list(loaded.get("messages") or []),
         )
         self._show_empty(self._log.is_empty())
+        self._restore_draft()
+        self._reload_chats()
+
+    def _save_chat_with_draft(self) -> None:
+        """Stash the composer into the current chat, then write it."""
+        self._draft_timer.stop()
+        self._chat.set_draft(self._prompt.toPlainText(), list(self._pending))
+        self._chat.save()
+
+    def _restore_draft(self) -> None:
+        """Fill the composer from the open chat; attachments that vanished drop."""
+        draft = self._chat.draft()
+        self._pending = [
+            virtual
+            for virtual in draft[DRAFT_ATTACHMENTS_KEY]
+            if self._host_for(virtual) is not None
+        ]
+        self._refresh_chips()
+        self._prompt.setPlainText(draft[DRAFT_TEXT_KEY])
+        self._prompt.moveCursor(QTextCursor.MoveOperation.End)
+        self._draft_timer.stop()
 
     def _current_id(self) -> str:
         return str(self._chat.session.get("id") or "")
@@ -921,17 +961,19 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def _apply_scope(self, scope: RuntimeScope, reset_chat: bool = True) -> None:
         if reset_chat:
-            self._chat.save()
+            self._save_chat_with_draft()
         self._chat.set_scope(scope)
         use_catalog(scope.mcp_catalog())
         self.setWindowTitle(window_title(scope))
         self._actions[GUI_ACTION_LEAVE_WORKSPACE].setEnabled(scope.is_workspace)
         self._topbar.set_workspace(scope.workspace_name if scope.is_workspace else None)
-        self._pending = []
-        self._refresh_chips()
         if reset_chat:
             self._chat.reset_chat()
             self._log.clear_messages()
+            self._restore_draft()
+        else:
+            self._pending = []
+            self._refresh_chips()
         self._refresh_mcp()
         self._reload_chats()
 

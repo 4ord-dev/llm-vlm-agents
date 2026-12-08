@@ -8,8 +8,11 @@ from typing import Any
 from uuid import uuid4
 
 from agent_project.consts import (
+    DRAFT_ATTACHMENTS_KEY,
+    DRAFT_TEXT_KEY,
     NEW_CHAT_TITLE,
     NS_PER_SECOND,
+    SESSION_DRAFT_KEY,
     SESSION_FILE_NAME,
     SESSION_ID_CHARS,
     SESSION_TITLE_MAX_CHARS,
@@ -44,7 +47,26 @@ def empty_session(session_id: str | None = None) -> dict[str, Any]:
         "updated_at": _now(),
         "messages": [],
         "turns": [],
+        SESSION_DRAFT_KEY: clean_draft(None),
     }
+
+
+def clean_draft(raw: Any) -> dict[str, Any]:
+    """A well-formed composer draft: text plus attachment paths, nothing else."""
+    source = raw if isinstance(raw, dict) else {}
+    attachments = source.get(DRAFT_ATTACHMENTS_KEY)
+    return {
+        DRAFT_TEXT_KEY: str(source.get(DRAFT_TEXT_KEY) or ""),
+        DRAFT_ATTACHMENTS_KEY: [
+            str(item) for item in attachments if isinstance(item, str)
+        ]
+        if isinstance(attachments, list)
+        else [],
+    }
+
+
+def draft_is_empty(draft: dict[str, Any]) -> bool:
+    return not draft[DRAFT_TEXT_KEY].strip() and not draft[DRAFT_ATTACHMENTS_KEY]
 
 
 def title_from_turns(turns: list[Any]) -> str:
@@ -152,11 +174,13 @@ def save_chat(session: dict[str, Any], root: Path | None = None) -> Path:
         "prompted_at": prompted_at,
         "messages": [strip_message(item) for item in session.get("messages") or []],
         "turns": turns,
+        SESSION_DRAFT_KEY: clean_draft(session.get(SESSION_DRAFT_KEY)),
     }
     target.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    session[SESSION_DRAFT_KEY] = payload[SESSION_DRAFT_KEY]
     session["id"] = payload["id"]
     session["title"] = payload["title"]
     session["title_locked"] = payload["title_locked"]
@@ -177,6 +201,7 @@ def load_chat(session_id: str, root: Path | None = None) -> dict[str, Any] | Non
     if "title" not in loaded:
         loaded["title"] = title_from_turns(list(loaded.get("turns") or []))
     loaded["title_locked"] = bool(loaded.get("title_locked"))
+    loaded[SESSION_DRAFT_KEY] = clean_draft(loaded.get(SESSION_DRAFT_KEY))
     return loaded
 
 
@@ -257,7 +282,9 @@ def delete_chat(session_id: str, root: Path | None = None) -> bool:
 
 
 def chat_has_content(session: dict[str, Any]) -> bool:
-    return bool(session.get("turns") or session.get("messages"))
+    if session.get("turns") or session.get("messages"):
+        return True
+    return not draft_is_empty(clean_draft(session.get(SESSION_DRAFT_KEY)))
 
 
 def _prompt_stamp(session: dict[str, Any], existing: dict[str, Any]) -> str:
