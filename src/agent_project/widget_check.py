@@ -22,6 +22,7 @@ from agent_project.widget_help import (
     example_for,
     model_for,
 )
+from agent_project.widget_normalise import loads_loose, normalise_spec
 from agent_project.widget_runtime import WidgetError, WidgetRuntime, kind_of
 from agent_project.widget_spec import (
     Action,
@@ -51,6 +52,7 @@ _BIND_KINDS = {
 }
 _GRID_NAMES = {"r", "c"}
 _RESERVED = {"state", *FUNCTIONS}
+_JSON_CONTEXT_CHARS = 40
 
 
 def validate_spec(raw: Any) -> tuple[WidgetSpec | None, list[str]]:
@@ -58,6 +60,7 @@ def validate_spec(raw: Any) -> tuple[WidgetSpec | None, list[str]]:
     data = _as_dict(raw)
     if isinstance(data, str):
         return None, [data]
+    data = normalise_spec(data)
     try:
         spec = WidgetSpec.model_validate(data)
     except ValidationError as error:
@@ -68,12 +71,19 @@ def validate_spec(raw: Any) -> tuple[WidgetSpec | None, list[str]]:
     return (None, errors) if errors else (spec, [])
 
 
+def _json_context(error: json.JSONDecodeError) -> str:
+    """Where the JSON broke, with the characters around it."""
+    start = max(error.pos - _JSON_CONTEXT_CHARS, 0)
+    near = error.doc[start : error.pos + _JSON_CONTEXT_CHARS]
+    return f"at character {error.pos}, near: {near}"
+
+
 def _as_dict(raw: Any) -> dict[str, Any] | str:
     if isinstance(raw, str):
         try:
-            raw = json.loads(raw)
+            raw = loads_loose(raw)
         except json.JSONDecodeError as error:
-            return f"spec: not valid JSON ({error.msg})"
+            return f"spec: not valid JSON ({error.msg}) {_json_context(error)}"
     if not isinstance(raw, dict):
         return "spec: must be an object with state and root"
     return raw

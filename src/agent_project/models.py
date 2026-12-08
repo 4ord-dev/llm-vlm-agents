@@ -470,11 +470,12 @@ class ShowWidgetArgs(BaseModel):
     """Show a native widget in the chat, described as data."""
 
     title: str = Field(
+        default="Widget",
         min_length=1,
         max_length=WIDGET_MAX_TITLE_CHARS,
         description="Short label shown above the widget.",
     )
-    spec: dict[str, Any] = Field(
+    spec: dict[str, Any] | str = Field(
         description=(
             "Widget spec object: state (dict of values) and root (a node). "
             "Optional tick (timer) and keys (keyboard). Node types: column, row, "

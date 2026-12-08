@@ -89,3 +89,57 @@ def test_unsupported_syntax_message_is_not_the_arithmetic_noise() -> None:
         evaluate("[x for x in body]", {"state": {}, "body": [1]})
     assert "arithmetic" not in str(error.value)
     assert "functions" in str(error.value)
+
+
+def test_quoted_numbers_and_button_text_are_forgiven() -> None:
+    from agent_project.widget_check import validate_spec
+
+    spec = {
+        "state": {"count": "0", "on": "false", "name": "Ann"},
+        "root": {
+            "type": "column",
+            "children": [
+                {
+                    "type": "button",
+                    "text": "+1",
+                    "on_click": [{"op": "add", "key": "count", "expr": "1"}],
+                },
+                {
+                    "type": "button",
+                    "label": "Flip",
+                    "on_click": [{"op": "toggle", "key": "on"}],
+                },
+            ],
+        },
+    }
+    parsed, errors = validate_spec(spec)
+    assert errors == []
+    assert parsed is not None
+    assert parsed.state == {"count": 0, "on": False, "name": "Ann"}
+
+
+def test_model_quote_tokens_and_value_alias_are_repaired() -> None:
+    from agent_project.widget_check import validate_spec
+
+    raw = (
+        '{state:{n:0},root:{type:<|"|>column<|"|>,children:[{type:<|"|>button<|"|>,'
+        'label:<|"|>Go<|"|>,on_click:[{op:<|"|>set<|"|>,key:<|"|>n<|"|>,value:5},'
+        '{op:<|"|>random_int<|"|>,key:<|"|>n<|"|>,value:9}]}]}}'
+    )
+    parsed, errors = validate_spec(raw)
+    assert errors == []
+    assert parsed is not None
+
+
+def test_broken_json_reports_where() -> None:
+    from agent_project.widget_check import validate_spec
+
+    _spec, errors = validate_spec('{"state": {}, "root": }')
+    assert "at character" in errors[0]
+
+
+def test_loose_json_drops_extra_closers_and_adds_missing_ones() -> None:
+    from agent_project.widget_normalise import loads_loose
+
+    assert loads_loose('{"a": [1, {"b": 2}]}]}') == {"a": [1, {"b": 2}]}
+    assert loads_loose('{"a": [1, {"b": "x]"') == {"a": [1, {"b": "x]"}]}

@@ -325,16 +325,6 @@ def _blocked_marker(result: ToolObservation) -> str | None:
     return marker if isinstance(marker, str) else None
 
 
-def _spec_dict(spec: dict[str, Any] | str) -> dict[str, Any]:
-    if isinstance(spec, dict):
-        return spec
-    try:
-        loaded = json.loads(spec)
-    except json.JSONDecodeError:
-        return {}
-    return loaded if isinstance(loaded, dict) else {}
-
-
 def _parse_args(model, arguments: str | dict[str, Any]):
     if isinstance(arguments, dict):
         return model.model_validate(arguments)
@@ -519,7 +509,10 @@ def execute_tool(
             return observation(STATUS_OK, help_text(args.topic), topic=args.topic)
         if name == TOOL_SHOW_WIDGET:
             args = _parse_args(ShowWidgetArgs, arguments)
-            spec, errors = validate_spec({**_spec_dict(args.spec), "title": args.title})
+            raw = args.spec
+            if isinstance(raw, dict):
+                raw = {**raw, "title": args.title}
+            _spec, errors = validate_spec(raw)
             if errors:
                 return observation(STATUS_INVALID, format_errors(errors), errors=errors)
             return observation(
