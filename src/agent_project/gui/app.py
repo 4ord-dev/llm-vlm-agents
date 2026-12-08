@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (
     QApplication,
@@ -17,10 +17,13 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
+    QLineEdit,
     QMenu,
     QMenuBar,
     QMessageBox,
+    QPlainTextEdit,
     QStackedLayout,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -132,6 +135,7 @@ from agent_project.gui.toast import Toast
 from agent_project.gui.topbar import TopBar
 from agent_project.gui.ui_persistence import UiPersistence
 from agent_project.gui.voice_control import VoiceControl
+from agent_project.gui.widget_view import WidgetCard
 from agent_project.gui.window_chrome import apply_window_flags, safe_top_margin
 from agent_project.gui.wizard import WorkspaceWizard
 from agent_project.interactive import interactive_request
@@ -283,6 +287,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._log.retry_requested.connect(self._retry)
         self._log.settings_requested.connect(self._open_settings)
         self._log.widget_fix_requested.connect(self._ask_widget_fix)
+        self._log.focus_released.connect(self._prompt.setFocus)
+        QApplication.instance().installEventFilter(self)
         self._glass.attach(self._dock, TOKENS.radii.panel)
         self._menubar = self._global_menu_bar() if _IS_MAC else None
         self._apply_appearance()
@@ -576,8 +582,29 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._timer.start()
             return
         self._timer.stop()
-        self._prompt.setFocus()
+        if self._composer_may_take_focus():
+            self._prompt.setFocus()
         self._update_status()
+
+    @staticmethod
+    def _composer_may_take_focus() -> bool:
+        """After a run the composer gets focus back unless a game holds it."""
+        return not isinstance(QApplication.focusWidget(), WidgetCard)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt naming
+        """Game keys steer the last-clicked game while the composer is empty."""
+        if (
+            event.type() != QEvent.Type.KeyPress
+            or QApplication.activeWindow() is not self
+        ):
+            return super().eventFilter(watched, event)
+        focused = QApplication.focusWidget()
+        typing = isinstance(focused, QLineEdit | QPlainTextEdit | QTextEdit)
+        if typing and (focused is not self._prompt or self._prompt.toPlainText()):
+            return super().eventFilter(watched, event)
+        if WidgetCard.route_key(event):
+            return True
+        return super().eventFilter(watched, event)
 
     def _elapsed(self) -> float:
         return time.monotonic() - self._run_started
@@ -758,6 +785,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._toast.show_message(self._chat.save_notice)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        QApplication.instance().removeEventFilter(self)
         self._save_ui()
         super().closeEvent(event)
 

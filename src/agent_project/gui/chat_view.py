@@ -158,6 +158,7 @@ class ChatTranscript(QScrollArea):
     retry_requested = Signal()
     settings_requested = Signal()
     widget_fix_requested = Signal(str)
+    focus_released = Signal()
     empty_changed = Signal(bool)
 
     def __init__(self) -> None:
@@ -254,6 +255,7 @@ class ChatTranscript(QScrollArea):
     def add_widget(self, title: str, spec: dict) -> WidgetCard:
         card = WidgetCard(title, spec)
         card.fix_requested.connect(self.widget_fix_requested)
+        card.focus_released.connect(self.focus_released)
         self._add_block(card, outgoing=False)
         return card
 

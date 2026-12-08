@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import weakref
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QKeyEvent, QWheelEvent
+from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPen, QWheelEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -38,6 +39,7 @@ from agent_project.consts import (
     WIDGET_FIX_PROMPT,
 )
 from agent_project.gui.error_bubble import ErrorBubble
+from agent_project.gui.theme import TOKENS
 from agent_project.widget_check import validate_spec
 from agent_project.widget_expr import ExprError
 from agent_project.widget_runtime import WidgetError, WidgetRuntime
@@ -98,6 +100,8 @@ class WidgetCard(QFrame):
     """A live widget in the chat, drawn from a spec with native controls."""
 
     fix_requested = Signal(str)
+    focus_released = Signal()
+    _last_keyed: weakref.ref[WidgetCard] | None = None
 
     def __init__(self, title: str, spec_data: dict) -> None:
         super().__init__()
@@ -215,15 +219,48 @@ class WidgetCard(QFrame):
 
     def focusInEvent(self, event) -> None:  # noqa: N802
         self._hint.hide()
+        WidgetCard._last_keyed = weakref.ref(self)
+        self.update()
         super().focusInEvent(event)
 
     def focusOutEvent(self, event) -> None:  # noqa: N802
         self._hint.setVisible(bool(self._runtime and self._runtime.spec.keys))
+        self.update()
         super().focusOutEvent(event)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        if not self.hasFocus() or self.focusPolicy() == Qt.FocusPolicy.NoFocus:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(*TOKENS.accent), TOKENS.layout.focus_ring))
+        inset = TOKENS.layout.focus_ring / 2
+        painter.drawRoundedRect(
+            self.rect().adjusted(inset, inset, -inset, -inset),
+            TOKENS.radii.bubble,
+            TOKENS.radii.bubble,
+        )
+
+    @classmethod
+    def route_key(cls, event: QKeyEvent) -> bool:
+        """Send a game key to the last-clicked keyed card; True when it took it."""
+        card = cls._last_keyed() if cls._last_keyed is not None else None
+        if card is None or not card.isVisible() or card.runtime is None:
+            return False
+        if key_name(event) not in card.runtime.spec.keys:
+            return False
+        card.keyPressEvent(event)
+        return event.isAccepted()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
         runtime = self._runtime
         name = key_name(event)
+        if name == "Escape":
+            event.accept()
+            self.clearFocus()
+            self.focus_released.emit()
+            return
         if runtime is None or name not in runtime.spec.keys:
             super().keyPressEvent(event)
             return

@@ -78,6 +78,7 @@ class Layout:
     tooltip_max_width: int = 320
     popup_margin: int = 6
     composer_fade: int = 14
+    focus_ring: int = 2
     shadow_blur: int = 14
     narrow_window: int = 900
     window_width: int = 1180

@@ -110,7 +110,9 @@ WIDGET_KEY_NAMES = (
     "Escape",
     *"abcdefghijklmnopqrstuvwxyz0123456789",
 )
-WIDGET_CLICK_TO_PLAY = "Click here, then use the keys."
+WIDGET_CLICK_TO_PLAY = (
+    "Click to play \u00b7 \u2190 \u2191 \u2192 \u2193 \u00b7 Esc to release"
+)
 WIDGET_TUI_CELL_COLORS = {
     "empty": "#1f2430",
     "snake": "#6aa0ff",
