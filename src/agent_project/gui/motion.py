@@ -22,6 +22,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtWidgets import QAbstractButton, QGraphicsOpacityEffect, QWidget
 
+from agent_project.consts import GUI_PRESS_PULSE_MS, GUI_PULSES_PROPERTY
 from agent_project.gui.theme import TOKENS
 
 QWIDGETSIZE_MAX = 16777215
@@ -233,8 +234,14 @@ def fade_window(window: QWidget) -> None:
     animate(window, 0.0, 1.0, window.setWindowOpacity, TOKENS.motion.fast)
 
 
+def pulse_count(button: QAbstractButton) -> int:
+    """How many press pulses this button has started."""
+    return int(button.property(GUI_PULSES_PROPERTY) or 0)
+
+
 def press(button: QAbstractButton) -> None:
     """A brief dim on press, then back to full."""
+    button.setProperty(GUI_PULSES_PROPERTY, pulse_count(button) + 1)
     if is_still():
         return
     effect = _with_opacity(button)
@@ -249,10 +256,35 @@ def press(button: QAbstractButton) -> None:
         0.0,
         1.0,
         step,
-        TOKENS.motion.fast,
+        GUI_PRESS_PULSE_MS,
         lambda: _clear_effect(button),
         OPACITY_KEY,
     )
+
+
+class PressPulse(QObject):
+    """Application-wide filter: every button dips briefly when it is pressed."""
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if event.type() != QEvent.Type.MouseButtonPress:
+            return False
+        if isinstance(watched, QAbstractButton) and watched.isEnabled():
+            try:
+                press(watched)
+            except RuntimeError:
+                return False
+        return False
+
+
+_pulse_filter: list[PressPulse] = []
+
+
+def install_press_pulse(app: QObject) -> None:
+    """Install the filter once per process."""
+    if _pulse_filter:
+        return
+    _pulse_filter.append(PressPulse(app))
+    app.installEventFilter(_pulse_filter[0])
 
 
 def message_appear(row: QWidget) -> None:

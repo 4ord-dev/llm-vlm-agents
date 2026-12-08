@@ -76,9 +76,31 @@ class Composer(QPlainTextEdit):
         super().scrollContentsBy(dx, dy)
         self.viewport().update()
 
+    def fade_edges_active(self) -> tuple[bool, bool]:
+        """(top, bottom) fades, decided in pixels, never over the caret's line.
+
+        Qt keeps one line of scroll slack, so the scroll range cannot tell an
+        overflowing text from a short one.
+        """
+        spacing = self.fontMetrics().lineSpacing()
+        lines = max(
+            math.ceil(self.document().documentLayout().documentSize().height()), 1
+        )
+        view = self.viewport().height()
+        if lines * spacing <= view + 1:
+            return False, False
+        first = self.verticalScrollBar().value()
+        top = first > 0
+        bottom = (lines - first) * spacing > view + 1
+        caret = self.cursorRect()
+        zone = TOKENS.layout.composer_fade
+        top = top and caret.top() >= zone
+        bottom = bottom and caret.bottom() <= view - zone
+        return top, bottom
+
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
-        bar = self.verticalScrollBar()
-        if bar.maximum() <= 0:
+        top, bottom = self.fade_edges_active()
+        if not top and not bottom:
             super().paintEvent(event)
             return
         # Long text: draw the blocks into a transparent layer, fade its top and
@@ -90,9 +112,7 @@ class Composer(QPlainTextEdit):
         painter = QPainter(layer)
         self._paint_blocks(painter)
         painter.end()
-        self._fade_edges(
-            layer, bar.value() > bar.minimum(), bar.value() < bar.maximum()
-        )
+        self._fade_edges(layer, top, bottom)
         painter = QPainter(self.viewport())
         painter.drawPixmap(0, 0, layer)
         painter.end()

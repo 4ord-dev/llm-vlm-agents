@@ -152,3 +152,52 @@ def test_long_paste_stops_at_half_the_window_without_a_scrollbar(
     )
     window._prompt.setPlainText("")
     assert window._prompt.height() == TOKENS.layout.composer_button
+
+
+def test_short_text_never_fades_the_bottom(make_window, qapp) -> None:
+    window = make_window()
+    window.show()
+    for lines in (1, 2, 3, 5, 10):
+        window._prompt.setPlainText("\n".join(["word"] * lines))
+        qapp.processEvents()
+        assert window._prompt.fade_edges_active() == (False, False), lines
+
+
+def test_long_text_fades_only_the_hidden_side(make_window, qapp) -> None:
+    window = make_window()
+    window.resize(1180, 800)
+    window.show()
+    prompt = window._prompt
+    prompt.setPlainText("\n".join(["line"] * 80))
+    qapp.processEvents()
+    assert prompt.fade_edges_active() == (False, True)
+    prompt.verticalScrollBar().setValue(prompt.verticalScrollBar().maximum() // 2)
+    prompt.moveCursor(prompt.textCursor().MoveOperation.NextCharacter)
+    qapp.processEvents()
+    top, bottom = prompt.fade_edges_active()
+    assert top or bottom
+
+
+def test_focus_ring_follows_focus(make_window, qapp) -> None:
+    window = make_window()
+    window.show()
+    panel = window._composer
+    window._prompt.clearFocus()
+    qapp.processEvents()
+    assert panel.focus_ring_level() == 0.0
+    window._prompt.setFocus()
+    qapp.processEvents()
+    assert panel.focus_ring_level() == 1.0
+
+
+def test_shadow_pixmap_is_built_once_per_size(make_window, qapp) -> None:
+    from agent_project.gui import shadow
+
+    window = make_window()
+    window.show()
+    qapp.processEvents()
+    window._composer.repaint()
+    before = shadow.builds()
+    for _ in range(5):
+        window._composer.repaint()
+    assert shadow.builds() == before

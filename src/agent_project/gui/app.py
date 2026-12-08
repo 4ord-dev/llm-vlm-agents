@@ -120,7 +120,11 @@ from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.glass import GlassController
 from agent_project.gui.glass import reduce_motion as system_reduce_motion
 from agent_project.gui.icon_rail import IconRail
-from agent_project.gui.motion import set_reduce_motion, slide_panel
+from agent_project.gui.motion import (
+    install_press_pulse,
+    set_reduce_motion,
+    slide_panel,
+)
 from agent_project.gui.panels import paint_backdrop
 from agent_project.gui.popups import GlassMenu, install_tooltips
 from agent_project.gui.ports_panel import PortsPanel
@@ -298,6 +302,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._log.widget_fix_requested.connect(self._ask_widget_fix)
         self._log.focus_released.connect(self._prompt.setFocus)
         QApplication.instance().installEventFilter(self)
+        install_press_pulse(QApplication.instance())
         self._glass.attach(self._dock, TOKENS.radii.panel)
         self._menubar = self._global_menu_bar() if _IS_MAC else None
         self._apply_appearance()

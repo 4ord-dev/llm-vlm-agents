@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QWidget
 
+from agent_project.gui.shadow import shadow_pixmap
 from agent_project.gui.theme import TOKENS, qt_color
-
-_SHADOW_STEPS = 6
 
 
 def paint_backdrop(widget: QWidget, solid: bool) -> None:
@@ -67,9 +66,9 @@ class GlassPanel(QFrame):
         self._paint_shadow(painter, rect)
         path = QPainterPath()
         path.addRoundedRect(rect, self._radius, self._radius)
-        if not self._native_glass:
+        if self._strong or not self._native_glass:
             painter.fillPath(path, self._fill())
-        stroke = TOKENS.accent if self._highlight else TOKENS.glass_stroke
+        stroke = TOKENS.accent if self._highlight else self._stroke()
         painter.setPen(QPen(qt_color(stroke), 1.0))
         painter.drawPath(path)
         painter.end()
@@ -77,27 +76,32 @@ class GlassPanel(QFrame):
     def _fill(self) -> QColor:
         if self._solid:
             return qt_color(TOKENS.glass_fill_solid)
-        return qt_color(TOKENS.glass_fill_strong if self._strong else TOKENS.glass_fill)
+        if self._strong:
+            return qt_color(TOKENS.chrome_fill)
+        return qt_color(TOKENS.glass_fill)
+
+    def _stroke(self):
+        return TOKENS.chrome_stroke if self._strong else TOKENS.glass_stroke
 
     def _paint_shadow(self, painter: QPainter, rect: QRectF) -> None:
-        if not self._shadow_px or self._native_glass:
+        """One cached blurred shadow, lighter over native glass, clipped outside."""
+        if not self._shadow_px:
             return
+        scale = TOKENS.glass
+        alpha = scale.shadow_alpha // (2 if self._native_glass else 1)
+        blur = self._shadow_px
+        pixmap = shadow_pixmap(
+            round(rect.width()), round(rect.height()), self._radius, blur, alpha
+        )
         inside = QPainterPath()
         inside.addRoundedRect(rect, self._radius, self._radius)
         outside = QPainterPath()
         outside.addRect(QRectF(self.rect()))
         painter.save()
         painter.setClipPath(outside.subtracted(inside))
-        painter.setPen(Qt.PenStyle.NoPen)
-        base = qt_color(TOKENS.shadow)
-        for step in range(_SHADOW_STEPS, 0, -1):
-            grow = self._shadow_px * step / _SHADOW_STEPS
-            color = QColor(base)
-            color.setAlpha(base.alpha() // _SHADOW_STEPS)
-            painter.setBrush(color)
-            painter.drawRoundedRect(
-                rect.adjusted(-grow, -grow / 2, grow, grow * 1.5),
-                self._radius + grow,
-                self._radius + grow,
-            )
+        painter.drawPixmap(
+            round(rect.x()) - blur,
+            round(rect.y()) - blur + scale.shadow_offset_y,
+            pixmap,
+        )
         painter.restore()

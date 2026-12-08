@@ -53,6 +53,7 @@ class FontSizes:
     small: int = 12
     body: int = 14
     composer: int = 15
+    section: int = 17
     title: int = 26
 
 
@@ -115,6 +116,21 @@ class GlassScale:
     fill_curve: float = 2.0
     stroke_boost: float = 1.6
     native_alpha_min: float = 0.35
+    chrome_alpha_low: float = 0.92
+    chrome_alpha_high: float = 0.70
+    chrome_stroke_alpha: int = 60
+    shadow_offset_y: int = 4
+    shadow_alpha: int = 64
+    send_hover_alpha: int = 40
+
+
+@dataclass(frozen=True)
+class FocusScale:
+    """The soft hover outline and accent ring around the composer input."""
+
+    hover_boost: float = 1.4
+    ring_alpha: float = 0.6
+    ring_width: float = 1.5
 
 
 @dataclass
@@ -127,6 +143,8 @@ class Tokens:
     glass_fill_solid: Rgba = (40, 45, 58, 255)
     glass_stroke: Rgba = (255, 255, 255, 46)
     glass_stroke_soft: Rgba = (255, 255, 255, 26)
+    chrome_fill: Rgba = (14, 17, 24, 178)
+    chrome_stroke: Rgba = (255, 255, 255, 60)
     text_primary: Rgba = (244, 247, 251, 255)
     text_secondary: Rgba = (154, 163, 178, 255)
     text_muted: Rgba = (122, 130, 144, 255)
@@ -151,6 +169,7 @@ class Tokens:
     layout: Layout = Layout()
     motion: Motion = Motion()
     glass: GlassScale = GlassScale()
+    focus: FocusScale = FocusScale()
 
 
 TOKENS = Tokens()
@@ -174,6 +193,11 @@ def apply_glass_intensity(intensity: int, tokens: Tokens = TOKENS) -> None:
     tokens.glass_fill_strong = _mix(
         base.glass_fill_solid, base.glass_fill_strong, weight
     )
+    chrome = (
+        scale.chrome_alpha_low
+        + (scale.chrome_alpha_high - scale.chrome_alpha_low) * level
+    )
+    tokens.chrome_fill = (*base.chrome_fill[:3], round(255 * chrome))
     boost = 1 + (scale.stroke_boost - 1) * (1 - level)
     tokens.glass_stroke = _scaled_alpha(base.glass_stroke, boost)
     tokens.glass_stroke_soft = _scaled_alpha(base.glass_stroke_soft, boost)
@@ -251,6 +275,8 @@ QLabel[cellStyle], QPushButton[cellStyle] {{
 *[cellStyle="accent"] {{ background: {c["accent_fill"]}; }}
 *[cellStyle="muted"] {{ background: {c["glass_fill_strong"]}; }}
 QPushButton#pill {{
+    background: {c["chrome_fill"]};
+    border: 1px solid {c["chrome_stroke"]};
     border-radius: {pill_radius(lay.pill_height)}px;
     padding: {s.xs + 2}px {s.md + 2}px;
 }}
@@ -282,17 +308,14 @@ QPushButton#composer-button {{
 }}
 QPushButton#composer-button::menu-indicator {{ image: none; width: 0; }}
 QPushButton#send {{
-    background: {c["text_primary"]};
+    background: transparent;
     border: none;
-    border-radius: {lay.composer_button // 2}px;
     padding: 0;
     min-width: {lay.composer_button}px;
     max-width: {lay.composer_button}px;
     min-height: {lay.composer_button}px;
     max-height: {lay.composer_button}px;
 }}
-QPushButton#send:disabled {{ background: {c["glass_fill_strong"]}; color: {c["text_muted"]}; }}
-QPushButton#send[busy="true"] {{ background: {c["danger"]}; color: {c["text_primary"]}; }}
 QPushButton#cite {{
     background: {c["glass_fill"]};
     border: 1px solid {c["glass_stroke_soft"]};
@@ -478,11 +501,11 @@ QTableWidget {{
 QProgressBar {{
     background: {c["glass_fill"]};
     border: none;
-    border-radius: {r.pill}px;
+    border-radius: {pill_radius(s.sm)}px;
     max-height: {s.sm}px;
     text-align: center;
 }}
-QProgressBar::chunk {{ background: {c["accent"]}; border-radius: {r.pill}px; }}
+QProgressBar::chunk {{ background: {c["accent"]}; border-radius: {pill_radius(s.sm)}px; }}
 QLabel#presenter-hud {{
     background: {c["accent"]};
     color: {c["bg_bottom"]};

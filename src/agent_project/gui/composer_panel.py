@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout
 
 from agent_project.consts import (
@@ -17,10 +18,11 @@ from agent_project.gui.animated_button import AnimatedButton
 from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.composer import Composer
 from agent_project.gui.icons import set_button_icon
-from agent_project.gui.motion import press
+from agent_project.gui.motion import animate, hover_fade, hover_level
 from agent_project.gui.panels import GlassPanel
 from agent_project.gui.popups import GlassMenu
-from agent_project.gui.theme import TOKENS
+from agent_project.gui.send_button import SendButton
+from agent_project.gui.theme import TOKENS, qt_color
 
 
 class ComposerPanel(GlassPanel):
@@ -35,6 +37,8 @@ class ComposerPanel(GlassPanel):
             TOKENS.radii.composer, shadow_px=TOKENS.layout.shadow_blur, strong=True
         )
         self.setAcceptDrops(False)
+        hover_fade(self)
+        self._focus_level = 0.0
         self.chips = AttachStrip()
         self.prompt = Composer()
         self.prompt.setObjectName("composer-input")
@@ -50,7 +54,7 @@ class ComposerPanel(GlassPanel):
         self.plus.setMenu(self._plus_menu)
         mic_button.setObjectName("composer-button")
         self.mic = mic_button
-        self.send_button = QPushButton()
+        self.send_button = SendButton()
         self.send_button.setObjectName("send")
         self.send_button.clicked.connect(self.send_or_stop)
         for button in (self.plus, self.mic, self.send_button):
@@ -72,13 +76,62 @@ class ComposerPanel(GlassPanel):
         row.addWidget(self.send_button, 0, Qt.AlignmentFlag.AlignBottom)
         outer.addWidget(self.chips)
         outer.addLayout(row)
+        self.prompt.installEventFilter(self)
+
+    def focus_ring_level(self) -> float:
+        """0..1: how much of the accent ring around the input is showing."""
+        return self._focus_level
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if watched is self.prompt and event.type() == QEvent.Type.FocusIn:
+            self._fade_focus(1.0)
+        elif watched is self.prompt and event.type() == QEvent.Type.FocusOut:
+            self._fade_focus(0.0)
+        return False
+
+    def _fade_focus(self, target: float) -> None:
+        def setter(value: float) -> None:
+            self._focus_level = value
+            self.update()
+
+        animate(
+            self, self._focus_level, target, setter, TOKENS.motion.fast, key="focus"
+        )
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt naming
+        self.prompt.setFocus()
+        super().mousePressEvent(event)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt naming
+        super().paintEvent(event)
+        hover = hover_level(self)
+        if hover <= 0 and self._focus_level <= 0:
+            return
+        inset = TOKENS.spacing.xs
+        rect = QRectF(self.prompt.geometry()).adjusted(-inset, -inset, inset, inset)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        radius = TOKENS.radii.control
+        if hover > 0:
+            soft = QColor(qt_color(TOKENS.chrome_stroke))
+            soft.setAlpha(round(soft.alpha() * TOKENS.focus.hover_boost * hover))
+            painter.setPen(QPen(soft, 1.0))
+            painter.drawRoundedRect(rect, radius, radius)
+        if self._focus_level > 0:
+            ring = QColor(qt_color(TOKENS.accent))
+            ring.setAlpha(
+                round(ring.alpha() * TOKENS.focus.ring_alpha * self._focus_level)
+            )
+            painter.setPen(QPen(ring, TOKENS.focus.ring_width))
+            painter.drawRoundedRect(rect, radius, radius)
+        painter.end()
 
     def set_busy(self, busy: bool) -> None:
-        if busy != bool(self.send_button.property("busy")):
-            press(self.send_button)
+        self.send_button.set_busy_state(busy)
         self.prompt.setEnabled(not busy)
         label = GUI_STOP_LABEL if busy else GUI_SEND_LABEL
-        set_button_icon(self.send_button, "stop" if busy else "send", TOKENS.bg_bottom)
+        icon_color = TOKENS.text_primary if busy else TOKENS.bg_bottom
+        set_button_icon(self.send_button, "stop" if busy else "send", icon_color)
         self.send_button.setToolTip(label)
         self.send_button.setAccessibleName(label)
         self.send_button.setProperty("busy", busy)
