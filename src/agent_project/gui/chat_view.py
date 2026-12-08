@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import math
+import os
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QTextDocument, QWheelEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -21,12 +23,15 @@ from PySide6.QtWidgets import (
 )
 
 from agent_project.consts import (
+    DEBUG_LAYOUT_ENV,
     GUI_BUBBLE_MAX_WIDTH,
     GUI_BUBBLE_MIN_WIDTH,
     GUI_CHAT_AGENT_TITLE,
     GUI_CHAT_YOU_TITLE,
     GUI_COPY_ACTION,
+    GUI_DEBUG_SURPLUS_PX,
     GUI_FOLLOW_SLACK_PX,
+    GUI_SHELL_RELAYOUT_MS,
     GUI_WRAP_TOKEN_CHARS,
 )
 from agent_project.gui.activity import ActivityPanel
@@ -39,6 +44,7 @@ from agent_project.gui.motion import message_appear
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.widget_view import WidgetCard
 
+_LOG = logging.getLogger(__name__)
 _ZERO_WIDTH_SPACE = "\u200b"
 
 
@@ -115,8 +121,14 @@ class MarkdownBody(QLabel):
             Qt.TextInteractionFlag.TextSelectableByMouse
             | Qt.TextInteractionFlag.LinksAccessibleByMouse
         )
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self.setText(_breakable(source))
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802 - Qt naming
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self.updateGeometry()
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         """Never consume the wheel: the chat scrolls, the text stays put."""
@@ -125,9 +137,19 @@ class MarkdownBody(QLabel):
     def sizeHint(self) -> QSize:
         """Natural width up to the bubble limit, so short replies stay compact."""
         document = QTextDocument()
+        document.setDefaultFont(self.font())
         document.setMarkdown(self.text())
         width = min(math.ceil(document.idealWidth()), GUI_BUBBLE_MAX_WIDTH)
         return QSize(width, self.heightForWidth(width))
+
+
+def _log_tall_body(body: MarkdownBody) -> None:
+    """Debug aid: AGENTIC_DEBUG_LAYOUT=1 reports bodies taller than their text."""
+    if not os.environ.get(DEBUG_LAYOUT_ENV):
+        return
+    surplus = body.height() - body.heightForWidth(body.width())
+    if surplus > GUI_DEBUG_SURPLUS_PX:
+        _LOG.warning("bubble body %d px taller than its text", surplus)
 
 
 def _breakable(source: str) -> str:
@@ -179,6 +201,10 @@ class ChatTranscript(QScrollArea):
         self.setWidget(self._host)
         self._follow = True
         self._replaying = False
+        self._regeometry = QTimer(self)
+        self._regeometry.setSingleShot(True)
+        self._regeometry.setInterval(GUI_SHELL_RELAYOUT_MS)
+        self._regeometry.timeout.connect(self._refresh_bodies)
         bar = self.verticalScrollBar()
         bar.rangeChanged.connect(self._range_changed)
         bar.actionTriggered.connect(self._user_scrolled)
@@ -188,6 +214,13 @@ class ChatTranscript(QScrollArea):
         super().resizeEvent(event)
         self._center_column(event.size().width())
         self._fade.refresh()
+        self._regeometry.start()
+
+    def _refresh_bodies(self) -> None:
+        """Re-measure visible reply bodies after the column width settled."""
+        for body in self._host.findChildren(MarkdownBody):
+            body.updateGeometry()
+            _log_tall_body(body)
 
     def set_insets(self, top: int, bottom: int) -> None:
         """Overlay heights: messages rest clear of them but scroll underneath."""
