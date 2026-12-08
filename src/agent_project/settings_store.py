@@ -18,6 +18,7 @@ from agent_project.consts import (
     GLASS_INTENSITY_MAX,
     GLASS_INTENSITY_MIN,
     KEY_SESSION_ONLY_MESSAGE,
+    OLD_MODEL_MAX_TOKENS,
     PROVIDERS,
     SETTINGS_CORRUPT_WARNING,
     SETTINGS_FILE_NAME,
@@ -145,9 +146,12 @@ def _stored_mounts(raw: Any) -> list[MountEntry] | None:
 def apply_store(settings: AppSettings, stored: dict[str, Any]) -> AppSettings:
     """Overlay stored values on `settings` for every field `.env` does not lock."""
     values = stored.get("settings")
+    schema = stored.get("schema", 1)
     if isinstance(values, dict):
         for name in persisted_fields():
             if name == "mounts" or name not in values or _is_locked(settings, name):
+                continue
+            if _is_old_default(name, values[name], schema):
                 continue
             setattr(
                 settings, name, _coerce(name, values[name], getattr(settings, name))
@@ -158,6 +162,12 @@ def apply_store(settings: AppSettings, stored: dict[str, Any]) -> AppSettings:
             continue
         setattr(settings, name, read_secret(keychain_name))
     return settings
+
+
+def _is_old_default(name: str, value: Any, schema: Any) -> bool:
+    """Schema 1 saved the old 1024-token default; it moves to the new default."""
+    old_schema = isinstance(schema, int) and schema < SETTINGS_SCHEMA
+    return name == "max_tokens" and old_schema and value == OLD_MODEL_MAX_TOKENS
 
 
 def _apply_mounts(settings: AppSettings, raw: Any) -> None:

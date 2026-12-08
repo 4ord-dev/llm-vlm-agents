@@ -1,0 +1,224 @@
+{
+ "title": "Snake",
+ "state": {
+  "snake": [
+   [
+    5,
+    5
+   ],
+   [
+    5,
+    4
+   ],
+   [
+    5,
+    3
+   ]
+  ],
+  "dir_r": 0,
+  "dir_c": 1,
+  "fr": 5,
+  "fc": 9,
+  "score": 0,
+  "nr": 0,
+  "nc": 0,
+  "playing": false
+ },
+ "root": {
+  "type": "column",
+  "children": [
+   {
+    "type": "text",
+    "text": "Score: {score}"
+   },
+   {
+    "type": "canvas",
+    "rows": 12,
+    "cols": 12,
+    "cell": "",
+    "cell_style": "'snake' if contains(snake, [r, c]) else ('food' if r == fr and c == fc else 'empty')"
+   },
+   {
+    "type": "button",
+    "label": "Start / Restart",
+    "style": "primary",
+    "on_click": [
+     {
+      "op": "set",
+      "key": "snake",
+      "expr": "[[5, 5], [5, 4], [5, 3]]"
+     },
+     {
+      "op": "set",
+      "key": "dir_r",
+      "expr": "0"
+     },
+     {
+      "op": "set",
+      "key": "dir_c",
+      "expr": "1"
+     },
+     {
+      "op": "set",
+      "key": "score",
+      "expr": "0"
+     },
+     {
+      "op": "random_int",
+      "key": "fr",
+      "lo": 0,
+      "hi": 11
+     },
+     {
+      "op": "random_int",
+      "key": "fc",
+      "lo": 0,
+      "hi": 11
+     },
+     {
+      "op": "set",
+      "key": "playing",
+      "expr": "true"
+     },
+     {
+      "op": "start_tick"
+     }
+    ]
+   }
+  ]
+ },
+ "tick": {
+  "interval_ms": 200,
+  "running": "playing",
+  "actions": [
+   {
+    "op": "if",
+    "cond": "nr < 0 or nr >= 12 or nc < 0 or nc >= 12 or contains(snake[:-1], [nr, nc])",
+    "then": [
+     {
+      "op": "game_over",
+      "text": "Game over. Score: {score}"
+     }
+    ],
+    "else": [
+     {
+      "op": "if",
+      "cond": "nr == fr and nc == fc",
+      "then": [
+       {
+        "op": "insert",
+        "key": "snake",
+        "index": 0,
+        "expr": "[nr, nc]"
+       },
+       {
+        "op": "add",
+        "key": "score",
+        "expr": "1"
+       },
+       {
+        "op": "random_int",
+        "key": "fr",
+        "lo": 0,
+        "hi": 11
+       },
+       {
+        "op": "random_int",
+        "key": "fc",
+        "lo": 0,
+        "hi": 11
+       }
+      ],
+      "else": [
+       {
+        "op": "insert",
+        "key": "snake",
+        "index": 0,
+        "expr": "[nr, nc]"
+       },
+       {
+        "op": "pop",
+        "key": "snake",
+        "index": -1
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "keys": {
+  "ArrowUp": [
+   {
+    "op": "if",
+    "cond": "dir_r == 0",
+    "then": [
+     {
+      "op": "set",
+      "key": "dir_r",
+      "expr": "-1"
+     },
+     {
+      "op": "set",
+      "key": "dir_c",
+      "expr": "0"
+     }
+    ]
+   }
+  ],
+  "ArrowDown": [
+   {
+    "op": "if",
+    "cond": "dir_r == 0",
+    "then": [
+     {
+      "op": "set",
+      "key": "dir_r",
+      "expr": "1"
+     },
+     {
+      "op": "set",
+      "key": "dir_c",
+      "expr": "0"
+     }
+    ]
+   }
+  ],
+  "ArrowLeft": [
+   {
+    "op": "if",
+    "cond": "dir_c == 0",
+    "then": [
+     {
+      "op": "set",
+      "key": "dir_r",
+      "expr": "0"
+     },
+     {
+      "op": "set",
+      "key": "dir_c",
+      "expr": "-1"
+     }
+    ]
+   }
+  ],
+  "ArrowRight": [
+   {
+    "op": "if",
+    "cond": "dir_c == 0",
+    "then": [
+     {
+      "op": "set",
+      "key": "dir_r",
+      "expr": "0"
+     },
+     {
+      "op": "set",
+      "key": "dir_c",
+      "expr": "1"
+     }
+    ]
+   }
+  ]
+ }
+}

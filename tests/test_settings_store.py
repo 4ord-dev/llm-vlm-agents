@@ -11,7 +11,10 @@ from agent_project.consts import (
     CAPABILITY_NO,
     CAPABILITY_YES,
     KEY_SESSION_ONLY_MESSAGE,
+    MODEL_MAX_TOKENS,
+    OLD_MODEL_MAX_TOKENS,
     PROVIDER_LOCAL,
+    SETTINGS_SCHEMA,
     TRANSLUCENCY_OFF,
 )
 from agent_project.settings import AppSettings, MountEntry, load_settings
@@ -162,7 +165,7 @@ def test_corrupt_file_gives_defaults_and_is_kept_until_next_save(root: Path) -> 
     assert settings.max_tokens != CHANGED["max_tokens"]
     assert path.read_text(encoding="utf-8") == "{not json"
     save_settings(settings, root=root)
-    assert read_store(root)["schema"] == 1
+    assert read_store(root)["schema"] == SETTINGS_SCHEMA
 
 
 def test_invalid_stored_values_fall_back(root: Path) -> None:
@@ -185,7 +188,7 @@ def test_write_is_atomic(root: Path, monkeypatch) -> None:
     settings = _load(root)
     save_settings(settings, root=root)
     assert not settings_path(root).with_name("settings.json.tmp").exists()
-    assert settings_store.read_store(root)["schema"] == 1
+    assert settings_store.read_store(root)["schema"] == SETTINGS_SCHEMA
 
 
 @pytest.mark.parametrize("bad", [-1, 101, "50", True, 12.5])
@@ -204,3 +207,24 @@ def test_unknown_device_permission_is_ignored(root: Path) -> None:
     root.mkdir()
     (root / "settings.json").write_text('{"device_permission": "root"}')
     assert _load(root).device_permission == "ask"
+
+
+def _write_schema(root: Path, schema: int, max_tokens: int) -> None:
+    root.mkdir(exist_ok=True)
+    payload = {"schema": schema, "settings": {"max_tokens": max_tokens}}
+    settings_path(root).write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_schema_one_default_token_limit_moves_to_the_new_default(tmp_path) -> None:
+    _write_schema(tmp_path, 1, OLD_MODEL_MAX_TOKENS)
+    assert _load(tmp_path).max_tokens == MODEL_MAX_TOKENS
+
+
+def test_schema_one_explicit_token_limit_is_kept(tmp_path) -> None:
+    _write_schema(tmp_path, 1, 2048)
+    assert _load(tmp_path).max_tokens == 2048
+
+
+def test_schema_two_keeps_a_deliberate_old_default(tmp_path) -> None:
+    _write_schema(tmp_path, SETTINGS_SCHEMA, OLD_MODEL_MAX_TOKENS)
+    assert _load(tmp_path).max_tokens == OLD_MODEL_MAX_TOKENS

@@ -200,14 +200,14 @@ def test_widget_help_tool_returns_reference_and_examples(store) -> None:
     reference = execute_tool(store, TOOL_WIDGET_HELP, {})
     assert reference.status == STATUS_OK
     assert "tick" in reference.text and "keys" in reference.text
-    snake = execute_tool(store, TOOL_WIDGET_HELP, {"topic": "snake"})
+    snake = execute_tool(store, TOOL_WIDGET_HELP, {"topic": "snake", "full": True})
     assert snake.status == STATUS_OK
     assert "cell_style" in snake.text
     bad = execute_tool(store, TOOL_WIDGET_HELP, {"topic": "nope"})
     assert "Tool error" in bad.text or bad.status == STATUS_INVALID
 
 
-def test_second_invalid_show_widget_includes_a_full_example(store) -> None:
+def test_second_invalid_show_widget_points_at_the_catalog_example(store) -> None:
     from agent_project.agent import run_agent
     from agent_project.llm import MockClient
 
@@ -230,8 +230,8 @@ def test_second_invalid_show_widget_includes_a_full_example(store) -> None:
     client = Recording([call(1), call(2), {"text": "done", "tool_calls": []}])
     run_agent("Make a snake game", client, store)
     first_followup, second_followup = seen[1], seen[2]
-    assert "Example 'snake'" not in first_followup
-    assert "Example 'snake'" in second_followup
+    assert 'show_widget(example=\\"snake\\"' not in first_followup
+    assert 'show_widget(example=\\"snake\\"' in second_followup
 
 
 def test_example_files_are_small_enough_to_show_a_model() -> None:

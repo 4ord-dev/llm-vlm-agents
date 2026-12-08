@@ -46,6 +46,7 @@ from agent_project.consts import (
     TOOL_UPDATE_MCP_SERVER,
     TOOL_UPDATE_NOTE,
     TOOL_WIDGET_HELP,
+    WIDGET_NO_KEYS_NOTE,
 )
 from agent_project.corpus_tool import ask_corpus
 from agent_project.devices.tools import (
@@ -526,7 +527,9 @@ def execute_tool(
             return check_mcp_server(args.name)
         if name == TOOL_WIDGET_HELP:
             args = _parse_args(WidgetHelpArgs, arguments)
-            return observation(STATUS_OK, help_text(args.topic), topic=args.topic)
+            return observation(
+                STATUS_OK, help_text(args.topic, args.full), topic=args.topic
+            )
         if name == TOOL_SHOW_WIDGET:
             args = _parse_args(ShowWidgetArgs, arguments)
             raw = args.spec
@@ -541,10 +544,14 @@ def execute_tool(
             _spec, errors = validate_spec(raw)
             if errors:
                 return observation(STATUS_INVALID, format_errors(errors), errors=errors)
+            controls = list(_spec.keys) if _spec is not None else []
+            note = {} if controls else {"note": WIDGET_NO_KEYS_NOTE}
             return observation(
                 STATUS_OK,
                 f"Widget ready: {args.title}. The owner sees it in the chat.",
                 title=args.title,
+                controls=controls,
+                **note,
             )
         if name == TOOL_SHOW_INTERACTIVE:
             if not checks.allow_interactive:

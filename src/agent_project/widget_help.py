@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from agent_project.consts import (
     WIDGET_CELL_STYLES,
     WIDGET_EXAMPLES_DIR,
+    WIDGET_HELP_FULL_NOTE,
     WIDGET_HELP_TOPICS,
     WIDGET_KEY_NAMES,
 )
@@ -272,7 +273,7 @@ def closest_template(spec: object) -> str:
 
 
 def retry_hint(arguments: object) -> str:
-    """Full example of the template closest to a failed spec, for the retry."""
+    """The catalog template closest to a failed spec, for the retry."""
     raw = arguments
     if isinstance(raw, str):
         try:
@@ -283,14 +284,39 @@ def retry_hint(arguments: object) -> str:
     return help_text(closest_template(spec))
 
 
-def help_text(topic: str) -> str:
-    """The reference, or the reference plus one full catalog example."""
+def _outline(example: dict) -> str:
+    """A few words about what a catalog example contains, not the JSON itself."""
+    parts = [f"state: {', '.join(example.get('state', {}))}"]
+    kinds = sorted({node.get("type", "") for _p, node in _nodes(example.get("root"))})
+    parts.append(f"nodes: {', '.join(kind for kind in kinds if kind)}")
+    tick = example.get("tick")
+    if isinstance(tick, dict):
+        parts.append(f"tick every {tick.get('interval_ms')} ms")
+    keys = example.get("keys")
+    if keys:
+        parts.append(f"keys: {', '.join(keys)}")
+    return "; ".join(parts)
+
+
+def _nodes(node: object, path: str = "root"):
+    if not isinstance(node, dict):
+        return
+    yield path, node
+    for index, child in enumerate(node.get("children", [])):
+        yield from _nodes(child, f"{path}.children[{index}]")
+
+
+def help_text(topic: str, full: bool = False) -> str:
+    """The reference; for a catalog topic the ready-to-use line, or the full JSON."""
     if topic == "reference":
         return REFERENCE
     example = load_example(topic)
     if example is None:
         return f"{REFERENCE}\nNo example named {topic}."
-    return f"Example '{topic}' (valid, ready to pass as spec):\n" + json.dumps(
+    ready = f'Ready: call show_widget(example="{topic}", title=...). Never retype it.'
+    if not full:
+        return f"{ready}\nOutline ({_outline(example)}).\n{WIDGET_HELP_FULL_NOTE}"
+    return f"{ready}\nExample '{topic}' (valid, ready to pass as spec):\n" + json.dumps(
         example, separators=(",", ":")
     )
 

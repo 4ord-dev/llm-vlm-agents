@@ -464,6 +464,10 @@ class WidgetHelpArgs(BaseModel):
         default="reference",
         description="reference, or the name of a ready example to copy and adapt.",
     )
+    full: bool = Field(
+        default=False,
+        description="Return the complete example JSON (only to adapt it).",
+    )
 
 
 class ShowWidgetArgs(BaseModel):

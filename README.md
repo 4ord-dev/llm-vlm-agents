@@ -271,7 +271,7 @@ only while it is on.
 accepted, and whether the chosen model is listed. The key is never shown.
 
 Model options (env or `.env`; defaults in brackets):
-`MODEL_TIMEOUT_S` [60, Local 300], `MODEL_MAX_TOKENS` [1024],
+`MODEL_TIMEOUT_S` [60, Local 300], `MODEL_MAX_TOKENS` [4096],
 `MODEL_TEMPERATURE` [0], `MODEL_SUPPORTS_VISION` and `MODEL_SUPPORTS_TOOLS`
 [`auto`; `no` or `yes` overrides]. Without vision, attached images are not
 sent and the answer starts with a notice. `inspect_image` returns

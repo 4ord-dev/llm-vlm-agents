@@ -12,6 +12,10 @@ from agent_project.consts import (
     WIDGET_CELL_STYLES,
     WIDGET_DRY_RUN_SEED,
     WIDGET_MAX_REPORTED_ERRORS,
+    WIDGET_NO_KEYS_HINT,
+    WIDGET_SMOKE_GAME_OVER,
+    WIDGET_SMOKE_MIN_TICKS,
+    WIDGET_SMOKE_TICKS,
 )
 from agent_project.widget_expr import FUNCTIONS, ExprError, check_expr
 from agent_project.widget_help import (
@@ -38,6 +42,7 @@ from agent_project.widget_spec import (
     ProgressNode,
     SelectNode,
     SliderNode,
+    StartTickAction,
     TextNode,
     ToggleNode,
     WidgetSpec,
@@ -54,6 +59,7 @@ _BIND_KINDS = {
 _GRID_NAMES = {"r", "c"}
 _RESERVED = {"state", *FUNCTIONS}
 _JSON_CONTEXT_CHARS = 40
+_STATE_CHARS = 160
 
 
 def validate_spec(raw: Any) -> tuple[WidgetSpec | None, list[str]]:
@@ -326,7 +332,87 @@ def _dry_run_errors(spec: WidgetSpec) -> list[str]:
         except WidgetError as error:
             errors.append(str(error))
     errors.extend(_timed_errors(spec))
+    if not errors:
+        errors.extend(_smoke_play_errors(spec))
     return list(dict.fromkeys(errors))
+
+
+def _has_start(actions: list[Action]) -> bool:
+    for action in actions:
+        if isinstance(action, StartTickAction):
+            return True
+        if isinstance(action, IfAction) and (
+            _has_start(action.then) or _has_start(action.else_)
+        ):
+            return True
+    return False
+
+
+def _start_buttons(spec: WidgetSpec) -> list[str]:
+    return [
+        path
+        for path, node in walk_nodes(spec.root)
+        if isinstance(node, ButtonNode) and _has_start(node.on_click)
+    ]
+
+
+def _owner_controls(spec: WidgetSpec) -> bool:
+    """Whether anything but Start lets the owner act on the widget."""
+    starts = set(_start_buttons(spec))
+    for path, node in walk_nodes(spec.root):
+        if path in starts:
+            continue
+        if isinstance(node, ButtonNode | InputNode | SliderNode | ToggleNode):
+            return True
+        if isinstance(node, SelectNode):
+            return True
+        if isinstance(node, GridNode) and node.on_click:
+            return True
+    return False
+
+
+def _brief_state(runtime: WidgetRuntime) -> str:
+    return json.dumps(runtime.state, default=str)[:_STATE_CHARS]
+
+
+def _smoke_play_errors(spec: WidgetSpec) -> list[str]:
+    """Press Start, run a few ticks, and refuse a game that ends at once."""
+    if spec.tick is None:
+        return []
+    errors: list[str] = []
+    for path in _start_buttons(spec):
+        runtime = WidgetRuntime(spec, random.Random(WIDGET_DRY_RUN_SEED))
+        try:
+            runtime.dispatch(path, "click")
+            for number in range(1, WIDGET_SMOKE_TICKS + 1):
+                runtime.tick()
+                if runtime.ticking:
+                    continue
+                if number < WIDGET_SMOKE_MIN_TICKS:
+                    state = _brief_state(runtime)
+                    errors.append(
+                        WIDGET_SMOKE_GAME_OVER.format(tick=number, state=state)
+                    )
+                break
+        except WidgetError as error:
+            errors.append(str(error))
+    errors.extend(_steering_errors(spec))
+    return errors
+
+
+def _steering_errors(spec: WidgetSpec) -> list[str]:
+    """A ticking widget that moves but cannot be steered is not playable."""
+    if spec.keys or _owner_controls(spec):
+        return []
+    runtime = WidgetRuntime(spec, random.Random(WIDGET_DRY_RUN_SEED))
+    before = json.dumps(runtime.state, default=str)
+    try:
+        for _ in range(WIDGET_SMOKE_MIN_TICKS):
+            runtime.tick(force=True)
+    except WidgetError:
+        return []
+    moved = json.dumps(runtime.state, default=str) != before
+    return [WIDGET_NO_KEYS_HINT] if moved else []
 
 
 def _timed_errors(spec: WidgetSpec) -> list[str]:

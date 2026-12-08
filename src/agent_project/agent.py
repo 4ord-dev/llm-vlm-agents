@@ -12,6 +12,7 @@ from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
     CORPUS_VIRTUAL_ROOT,
     DEFAULT_MOUNT_VIRTUAL,
+    FINISH_LENGTH,
     MAX_ATTACHED_IMAGES,
     MAX_MODEL_STEPS,
     MAX_REPEAT_TOOL_CALLS,
@@ -38,8 +39,12 @@ from agent_project.consts import (
     STOP_MESSAGES,
     STOP_REPEATED_TOOLS,
     TOOL_ACTIONS,
+    TOOL_SHOW_INTERACTIVE,
     TOOL_SHOW_WIDGET,
+    TRUNCATED_CALL_MESSAGE,
     WIDGET_HELP_INVALID_LIMIT,
+    WIDGET_MAX_INVALID,
+    WIDGET_RETRY_STOPPED,
 )
 from agent_project.devices.constants import DEVICE_TOOL_ACTIONS
 from agent_project.interactive import reset_interactive_count
@@ -73,11 +78,12 @@ or off. list_mcp_servers, list_mcp_tools, and call_mcp_tool use configured MCP
 servers. add_mcp_server, update_mcp_server, and remove_mcp_server change
 unlocked servers. check_mcp_server reports whether a server is up.
 Do not invent a server command. When the owner wants a clickable widget in
-the chat, such as a calculator, converter or small game, call widget_help
-first when it needs a timer, keys or a grid (topics: reference, counter, form,
-guess, snake, timer, tic_tac_toe), then call show_widget once with a title and
-a spec. For a ready widget pass example="snake" (or another topic name)
-instead of spec. Never write code for it. spec is JSON data, {"state": {name:
+the chat, such as a calculator, converter or small game: for snake, timer,
+guess, counter, form or tic-tac-toe call show_widget(example=...) directly and
+never retype an example. Otherwise call widget_help first when it needs a
+timer, keys or a grid (topics: reference, counter, form, guess, snake, timer,
+tic_tac_toe), then call show_widget once with a title and a spec. Never write
+code for it. spec is JSON data, {"state": {name:
 value}, "root": node, optional "tick", optional "keys"}; widget_help returns a complete
 working example to adapt. If show_widget returns invalid, fix the listed
 locations and call it again. Do not paste the spec into the answer. Describe
@@ -392,6 +398,10 @@ def run_agent(
                 return run.stop(STOP_EMPTY_REPLY)
             return run.finish(answer, STOP_COMPLETED)
 
+        if result.get("finish_reason") == FINISH_LENGTH:
+            _refuse_truncated(result, tool_calls, run)
+            continue
+
         signature = _tool_signature(tool_calls)
         if signature == last_signature:
             repeat_count += 1
@@ -483,6 +493,33 @@ def _count_tool_model_calls(tool: str, result: Any, run: _Run) -> None:
             )
 
 
+def _refuse_truncated(
+    result: dict[str, Any], tool_calls: list[dict[str, Any]], run: _Run
+) -> None:
+    """Never run a call the output limit cut off; tell the model why."""
+    run.messages.append(_assistant_message(result))
+    for call in tool_calls:
+        run.messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": call["id"],
+                "content": observation(
+                    STATUS_NOT_EXECUTED, TRUNCATED_CALL_MESSAGE
+                ).text,
+            }
+        )
+        if run.trace_path is not None:
+            append_trace(
+                run.trace_path,
+                "tool",
+                {
+                    "name": call["name"],
+                    "status": STATUS_NOT_EXECUTED,
+                    "text": TRUNCATED_CALL_MESSAGE,
+                },
+            )
+
+
 def _skip_tool_call(call: dict[str, Any], run: _Run) -> None:
     """Answer an extra call in a one-action step without running it."""
     result = observation(STATUS_NOT_EXECUTED, NOT_EXECUTED_MESSAGE)
@@ -497,20 +534,28 @@ def _skip_tool_call(call: dict[str, Any], run: _Run) -> None:
         )
 
 
+WIDGET_TOOLS = frozenset({TOOL_SHOW_WIDGET, TOOL_SHOW_INTERACTIVE})
+
+
 def _widget_retry_hint(
     call: dict[str, Any], arguments: Any, result: ToolObservation, run: _Run
 ) -> ToolObservation:
-    """After repeated invalid specs, show the model a complete working example."""
-    if call["name"] != TOOL_SHOW_WIDGET:
-        return result
-    if result.status != STATUS_INVALID:
-        run.widget_invalid = 0
+    """Count invalid widgets per run; point at the catalog, then tell it to stop."""
+    if call["name"] not in WIDGET_TOOLS or result.status != STATUS_INVALID:
         return result
     run.widget_invalid += 1
-    if run.widget_invalid < WIDGET_HELP_INVALID_LIMIT:
+    if run.widget_invalid >= WIDGET_MAX_INVALID:
+        return replace(result, text=f"{result.text}\n{WIDGET_RETRY_STOPPED}")
+    if (
+        call["name"] != TOOL_SHOW_WIDGET
+        or run.widget_invalid < WIDGET_HELP_INVALID_LIMIT
+    ):
         return result
-    hint = retry_hint(arguments)
-    return replace(result, text=f"{result.text}\n{hint}")
+    return replace(result, text=f"{result.text}\n{retry_hint(arguments)}")
+
+
+def _widget_retries_exhausted(call: dict[str, Any], run: _Run) -> bool:
+    return call["name"] in WIDGET_TOOLS and run.widget_invalid >= WIDGET_MAX_INVALID
 
 
 def _run_tool_call(
@@ -528,7 +573,9 @@ def _run_tool_call(
     # Model calls a tool makes count as model steps; keep one for the final answer.
     spare_steps = max(max_steps - run.steps - 1, 0)
     arguments = call.get("arguments") or "{}"
-    if call["name"] == "inspect_image" and not vision:
+    if _widget_retries_exhausted(call, run):
+        result = observation(STATUS_INVALID, WIDGET_RETRY_STOPPED)
+    elif call["name"] == "inspect_image" and not vision:
         run.notice = NO_VISION_NOTICE
         result = observation(STATUS_UNSUPPORTED, NO_VISION_TOOL_MESSAGE)
     else:

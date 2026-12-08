@@ -344,7 +344,8 @@ LOCAL_DEFAULT_BASE = "http://127.0.0.1:11434/v1"
 LOCAL_EMPTY_API_KEY = "local"
 MODEL_TIMEOUT_S = 60.0
 LOCAL_MODEL_TIMEOUT_S = 300.0
-MODEL_MAX_TOKENS = 1024
+MODEL_MAX_TOKENS = 4096
+OLD_MODEL_MAX_TOKENS = 1024
 MODEL_TEMPERATURE = 0.0
 CONNECTION_TIMEOUT_S = 5.0
 CAPABILITY_AUTO = "auto"
@@ -689,7 +690,7 @@ GUI_NO_MOUNTS = "No mounts yet. Add one below."
 
 # Persisted settings
 SETTINGS_FILE_NAME = "settings.json"
-SETTINGS_SCHEMA = 1
+SETTINGS_SCHEMA = 2
 SETTINGS_UI_KEY = "ui"
 KEYCHAIN_SERVICE = "agentic"
 KEYCHAIN_MODULE = "keyring"
@@ -698,6 +699,28 @@ SETTINGS_CORRUPT_WARNING = "settings.json is unreadable; using defaults."
 
 # Widget help
 WIDGET_EXAMPLES_DIR = "eval/widget_examples"
+WIDGET_HELP_FULL_NOTE = "Only if you must change it: widget_help(topic, full=true)."
+WIDGET_MAX_INVALID = 3
+FINISH_LENGTH = "length"
+WIDGET_SMOKE_TICKS = 5
+WIDGET_SMOKE_MIN_TICKS = 3
+WIDGET_RETRY_STOPPED = (
+    "Stop retrying: this run already had several invalid widgets. Call "
+    'show_widget(example="snake") (or another catalog name) or explain in text.'
+)
+WIDGET_NO_KEYS_NOTE = "no keyboard controls: the owner cannot steer"
+WIDGET_NO_KEYS_HINT = (
+    "tick changes the state but nothing lets the owner steer: add a keys block "
+    "(see example snake)"
+)
+WIDGET_SMOKE_GAME_OVER = (
+    "game ends on tick {tick} right after Start (state after: {state}) "
+    "- check the tick actions"
+)
+TRUNCATED_CALL_MESSAGE = (
+    "Your tool call was cut off by the output limit and was not run. For a "
+    'catalog widget use show_widget(example="snake"); do not retype specs.'
+)
 WIDGET_HELP_TOPICS = (
     "reference",
     "counter",

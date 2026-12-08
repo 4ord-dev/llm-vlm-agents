@@ -2,6 +2,7 @@ import json
 from types import SimpleNamespace
 
 from agent_project import MockClient, append_trace
+from agent_project.consts import MODEL_MAX_TOKENS
 from agent_project.llm import OpenRouterClient, image_part, is_broken_reply
 
 
@@ -64,7 +65,7 @@ def test_broken_reply_is_retried_on_another_provider(monkeypatch) -> None:
     assert requests[1]["extra_body"]["provider"] == {"ignore": ["FlakyHost"]}
     assert result["usage"]["cost"] == 0.002  # both attempts are billed
     assert result["usage"]["prompt_tokens"] == 20
-    assert requests[0]["max_tokens"] == 1024
+    assert requests[0]["max_tokens"] == MODEL_MAX_TOKENS
 
 
 def test_image_part(tmp_path) -> None:

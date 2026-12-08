@@ -63,8 +63,36 @@ def normalise_spec(data: dict[str, Any]) -> dict[str, Any]:
     root = result.get("root")
     if isinstance(root, dict) and "type" not in root and "children" in root:
         root["type"] = "column"
+    _fix_tick(result)
     _fix_nodes(result)
     return result
+
+
+_TICK_FIELDS = ("interval_ms", "running", "actions")
+
+
+def _as_actions(value: Any) -> Any:
+    """A lone action becomes a one-item list."""
+    return [value] if isinstance(value, dict) else value
+
+
+def _fix_tick(result: dict[str, Any]) -> None:
+    """Lift top-level tick fields into `tick`; wrap bare actions in a list."""
+    lifted = {key: result.pop(key) for key in _TICK_FIELDS if key in result}
+    tick = result.get("tick")
+    if isinstance(tick, list):
+        tick = {"actions": tick}
+    elif isinstance(tick, dict) and "op" in tick:
+        tick = {"actions": [tick]}
+    if lifted:
+        tick = {**lifted, **(tick if isinstance(tick, dict) else {})}
+    if isinstance(tick, dict) and "actions" in tick:
+        tick["actions"] = _as_actions(tick["actions"])
+    if tick is not None:
+        result["tick"] = tick
+    keys = result.get("keys")
+    if isinstance(keys, dict):
+        result["keys"] = {name: _as_actions(item) for name, item in keys.items()}
 
 
 def _unquote(value: Any) -> Any:
