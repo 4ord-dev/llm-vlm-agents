@@ -1,0 +1,5 @@
+# Skills for a Windows companion. Nothing else can be run.
+# Each skill is a fixed argument list; no shell is involved.
+
+[skill.say-hello]
+argv = ["cmd", "/c", "echo", "hello from the companion"]

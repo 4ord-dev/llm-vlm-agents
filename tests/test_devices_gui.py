@@ -10,11 +10,25 @@ from PySide6.QtCore import QThreadPool
 from PySide6.QtWidgets import QApplication, QInputDialog, QLabel
 
 from agent_project import keychain
-from agent_project.consts import COMPANION_LAUNCH_COMMAND
-from agent_project.devices.backends.mock import PHONE_NAME, MockBackend
+from agent_project.consts import (
+    COMPANION_LAUNCH_COMMAND,
+    COMPANION_LAUNCH_COMMAND_WINDOWS,
+    COMPANION_OS_LINUX,
+    COMPANION_OS_MACOS,
+    COMPANION_OS_WINDOWS,
+)
+from agent_project.devices.backends.base import BackendError
+from agent_project.devices.backends.mock import (
+    MANUAL_NAME,
+    PHONE_NAME,
+    UNREACHABLE_HOST,
+    MockBackend,
+)
 from agent_project.devices.constants import LEVEL_FULL, MOCK_CODE
 from agent_project.devices.factory import install_hub
 from agent_project.devices.hub import DeviceHub
+from agent_project.gui import devices_panel
+from agent_project.gui.companion_help import SYSTEMS, commands_for
 from agent_project.gui.devices_panel import DevicesPanel
 from agent_project.gui.devices_settings import DevicesSettingsPage
 from agent_project.settings import AppSettings
@@ -50,13 +64,87 @@ def test_unavailable_hub_shows_a_notice_and_disables_discover(qapp) -> None:
     assert not panel.discover_button.isEnabled()
 
 
-def test_empty_state_has_a_copyable_launch_command(qapp, hub) -> None:
+def test_empty_state_has_steps_with_a_copy_button_per_command(qapp, hub) -> None:
     panel = DevicesPanel(lambda: hub)
     panel.refresh()
     assert not panel._empty.isHidden()
-    assert panel.command.text() == COMPANION_LAUNCH_COMMAND
-    panel._copy_command()
-    assert QApplication.clipboard().text() == COMPANION_LAUNCH_COMMAND
+    assert list(panel.help.copy_buttons) == list(SYSTEMS)
+    install, run = commands_for(COMPANION_OS_LINUX)
+    panel.help.copy_buttons[COMPANION_OS_LINUX][1].click()
+    assert QApplication.clipboard().text() == run == COMPANION_LAUNCH_COMMAND
+    panel.help.copy_buttons[COMPANION_OS_LINUX][0].click()
+    assert QApplication.clipboard().text() == install
+
+
+def test_commands_differ_per_system_and_never_use_uv_run_python(qapp) -> None:
+    windows = commands_for(COMPANION_OS_WINDOWS)
+    unix = commands_for(COMPANION_OS_MACOS)
+    assert windows[1] == COMPANION_LAUNCH_COMMAND_WINDOWS
+    assert windows[1].startswith("uv run .\\agentic_companion.py")
+    assert unix[1].startswith("uv run companion/agentic_companion.py")
+    assert "powershell" in windows[0] and "powershell" not in unix[0]
+    for system in SYSTEMS:
+        assert "uv run python" not in commands_for(system)[1]
+
+
+def test_add_by_address_creates_a_device_with_that_address(
+    qapp, hub, monkeypatch
+) -> None:
+    _answer(monkeypatch, "192.168.7.5:7788")
+    panel = DevicesPanel(lambda: hub)
+    panel.refresh()
+    panel.add_button.click()
+    _settle()
+    added = [item for item in hub.list_devices() if item.address == "192.168.7.5:7788"]
+    assert len(added) == 1
+    assert added[0].name == MANUAL_NAME
+
+
+def test_add_by_address_rejects_a_malformed_address(hub) -> None:
+    with pytest.raises(BackendError):
+        hub.add_by_address("not an address")
+    with pytest.raises(BackendError):
+        hub.add_by_address("host:99999")
+
+
+def test_unreachable_manual_address_reports_an_error(qapp, hub, monkeypatch) -> None:
+    _answer(monkeypatch, f"{UNREACHABLE_HOST}:7788")
+    messages: list[str] = []
+    panel = DevicesPanel(lambda: hub)
+    panel.message.connect(messages.append)
+    panel.refresh()
+    panel.add_button.click()
+    _settle()
+    assert messages and "not reachable" in messages[0]
+
+
+def test_nothing_found_on_macos_shows_the_local_network_hint(
+    qapp, tmp_path, monkeypatch
+) -> None:
+    backend = MockBackend(offline=frozenset({"mock-phone", "mock-lamp", "mock-kiosk"}))
+    quiet = DeviceHub(backend, tmp_path / "quiet.json")
+    monkeypatch.setattr(devices_panel.sys, "platform", "darwin")
+    panel = DevicesPanel(lambda: quiet)
+    panel.refresh()
+    panel.discover_button.click()
+    _settle()
+    assert not panel.nothing_hint.isHidden()
+    assert "Local Network" in panel.nothing_hint.text()
+    quiet.close()
+
+
+def test_nothing_found_elsewhere_shows_no_macos_hint(
+    qapp, tmp_path, monkeypatch
+) -> None:
+    backend = MockBackend(offline=frozenset({"mock-phone", "mock-lamp", "mock-kiosk"}))
+    quiet = DeviceHub(backend, tmp_path / "quiet.json")
+    monkeypatch.setattr(devices_panel.sys, "platform", "linux")
+    panel = DevicesPanel(lambda: quiet)
+    panel.refresh()
+    panel.discover_button.click()
+    _settle()
+    assert panel.nothing_hint.isHidden()
+    quiet.close()
 
 
 def test_discover_pair_ping_and_send_from_the_panel(qapp, hub, monkeypatch) -> None:

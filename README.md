@@ -627,7 +627,20 @@ instruction, every later sensitive device action asks, whatever the level.
 Run it on the device you want to reach (Python ≥ 3.11, only `zeroconf` and
 `websockets`):
 
-    uv run python companion/agentic_companion.py --name "Nikita's phone-sim"
+    uv run companion/agentic_companion.py --name "Nikita's phone-sim"
+
+Windows PowerShell, with the files in one folder:
+
+    uv run .\agentic_companion.py --name "Nikita's phone-sim"
+
+(never `uv run python …`: `uv run` reads the script's own dependency block).
+The **Devices** panel shows these steps with macOS / Windows / Linux tabs and a
+Copy button per command. Allow TCP 7788 and mDNS (UDP 5353) in the firewall.
+`--advertise-ip ADDRESS` chooses the address to advertise (the banner prints it);
+on Windows the skills come from `skills-windows.toml` and the clipboard uses
+PowerShell `Get-Clipboard` / `Set-Clipboard`; Windows notifications print in the
+terminal (no native toast). If discovery finds nothing, **Add by address…** takes
+`host:port` and asks that companion directly (`ws://host:port`).
 
 `--simulate` marks it as a simulated device (SIM badge) and prints notifications in
 the terminal; `--ask` asks at the companion before every command; clipboard
@@ -645,7 +658,9 @@ derived from a six-digit code, so pair on a network you trust; five wrong codes 
 the companion issue a new one.
 
 macOS: the first run asks to accept incoming connections (firewall) and, for
-discovery, Local Network access. Both permissions belong to the app that starts the
+discovery, Local Network access (System Settings → Privacy & Security → Local
+Network; restart Agentic after allowing it — the Devices panel says so when
+Discover finds nothing). Both permissions belong to the app that starts the
 process (Terminal when you use `uv run`). A packaged app would need
 `NSLocalNetworkUsageDescription` and `NSBonjourServices = ["_agentic._tcp"]`.
 

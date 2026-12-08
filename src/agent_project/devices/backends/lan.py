@@ -9,6 +9,7 @@ from typing import Any
 from agent_project.devices import protocol
 from agent_project.devices.backends.base import BackendError
 from agent_project.devices.constants import (
+    MANUAL_KEY_PREFIX,
     MAX_FRAME_BYTES,
     MSG_COMMAND,
     MSG_ERROR,
@@ -88,11 +89,15 @@ class LanBackend:
         )
 
     async def _open(self, device: Device, desk_id: str):
+        socket, client_nonce, hello = await self._handshake(device.address, desk_id)
+        return socket, client_nonce, hello["nonce"]
+
+    async def _handshake(self, address: str, desk_id: str):
         from websockets.asyncio.client import connect
 
         try:
             socket = await asyncio.wait_for(
-                connect(f"ws://{device.address}", max_size=MAX_FRAME_BYTES),
+                connect(f"ws://{address}", max_size=MAX_FRAME_BYTES),
                 REQUEST_TIMEOUT_S,
             )
         except (OSError, TimeoutError, ValueError) as error:
@@ -112,7 +117,7 @@ class LanBackend:
         if hello.get("type") != MSG_HELLO or not isinstance(hello.get("nonce"), str):
             await socket.close()
             raise BackendError(BAD_REPLY)
-        return socket, client_nonce, hello["nonce"]
+        return socket, client_nonce, hello
 
     @staticmethod
     async def _receive(socket) -> dict[str, Any]:
@@ -124,6 +129,19 @@ class LanBackend:
         if not isinstance(loaded, dict):
             raise BackendError(BAD_REPLY)
         return loaded
+
+    async def probe(self, address: str, desk_id: str) -> Found:
+        """Connect to `host:port` and read the companion's hello."""
+        socket, _client, hello = await self._handshake(address, desk_id)
+        await socket.close()
+        caps = hello.get("caps") if isinstance(hello.get("caps"), list) else []
+        return Found(
+            key=f"{MANUAL_KEY_PREFIX}{address}",
+            name=str(hello.get("name") or address),
+            address=address,
+            capabilities=tuple(str(item) for item in caps),
+            simulated=bool(hello.get("sim")),
+        )
 
     async def pair(self, device: Device, code: str, desk_id: str) -> bytes:
         socket, client_nonce, server_nonce = await self._open(device, desk_id)

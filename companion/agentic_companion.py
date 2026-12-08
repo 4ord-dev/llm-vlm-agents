@@ -6,7 +6,8 @@
 notification or a message, after the owner paired them with a six-digit code.
 
 Run:
-  uv run python companion/agentic_companion.py --name "Nikita's phone-sim" --simulate
+  uv run companion/agentic_companion.py --name "Nikita's phone-sim" --simulate
+  (Windows PowerShell: uv run .\\agentic_companion.py --name "..." --simulate)
 
 Only whitelisted commands are accepted (ping, info, notify, show_text, and, when
 you opt in, clipboard_get / clipboard_set and the skills you list in skills.toml).
@@ -57,6 +58,27 @@ BASE_CAPS = ("ping", "info", "notify", "show_text")
 CLIPBOARD_CAPS = ("clipboard_get", "clipboard_set")
 SKILL_CAPS = ("list_skills", "run_skill")
 NAME_PATTERN = re.compile(r"^[\w .'-]{1,60}$")
+WINDOWS = "Windows"
+DARWIN = "Darwin"
+SKILLS_FILE = "skills.toml"
+SKILLS_FILE_WINDOWS = "skills-windows.toml"
+POWERSHELL = ["powershell", "-NoProfile", "-Command"]
+
+
+def default_skills_path() -> Path:
+    """The skills list that fits this OS, next to this file."""
+    name = SKILLS_FILE_WINDOWS if platform.system() == WINDOWS else SKILLS_FILE
+    return Path(__file__).with_name(name)
+
+
+def clipboard_argv(write: bool) -> list[str]:
+    """The command that reads or writes the clipboard on this OS."""
+    system = platform.system()
+    if system == DARWIN:
+        return ["pbcopy"] if write else ["pbpaste"]
+    if system == WINDOWS:
+        return [*POWERSHELL, "$input | Set-Clipboard" if write else "Get-Clipboard"]
+    return ["xclip", "-i"] if write else ["xclip", "-o"]
 
 
 class ProtocolError(Exception):
@@ -366,7 +388,7 @@ class Companion:
     def _clipboard_get(self) -> str:
         if not self.allow_clipboard:
             raise ValueError("The clipboard is disabled on this companion.")
-        argv = ["pbpaste"] if platform.system() == "Darwin" else ["xclip", "-o"]
+        argv = clipboard_argv(write=False)
         done = subprocess.run(
             argv, capture_output=True, text=True, timeout=SKILL_TIMEOUT_S, check=True
         )
@@ -375,7 +397,7 @@ class Companion:
     def _clipboard_set(self, text: str) -> None:
         if not self.allow_clipboard:
             raise ValueError("The clipboard is disabled on this companion.")
-        argv = ["pbcopy"] if platform.system() == "Darwin" else ["xclip", "-i"]
+        argv = clipboard_argv(write=True)
         subprocess.run(argv, input=text, text=True, timeout=SKILL_TIMEOUT_S, check=True)
 
     def _run_skill(self, name: str) -> dict[str, Any]:
@@ -409,7 +431,7 @@ def local_ip() -> str:
         probe.close()
 
 
-async def advertise(companion: Companion, port: int):
+async def advertise(companion: Companion, port: int, address: str):
     """Publish `_agentic._tcp.local.` so desks can find this companion."""
     from zeroconf import ServiceInfo
     from zeroconf.asyncio import AsyncZeroconf
@@ -418,7 +440,7 @@ async def advertise(companion: Companion, port: int):
     info = ServiceInfo(
         SERVICE_TYPE,
         f"{label}.{SERVICE_TYPE}",
-        addresses=[socket.inet_aton(local_ip())],
+        addresses=[socket.inet_aton(address)],
         port=port,
         properties={
             "name": companion.name,
@@ -442,16 +464,20 @@ async def run(args: argparse.Namespace) -> None:
         simulate=args.simulate,
         ask=args.ask,
         allow_clipboard=args.allow_clipboard,
-        skills_path=Path(args.skills) if args.skills else None,
+        skills_path=Path(args.skills) if args.skills else default_skills_path(),
     )
     async with serve(
         companion.handle, args.host, args.port, max_size=MAX_FRAME
     ) as server:
         port = server.sockets[0].getsockname()[1]
-        zeroconf = None if args.no_advertise else await advertise(companion, port)
+        address = args.advertise_ip or local_ip()
+        zeroconf = (
+            None if args.no_advertise else await advertise(companion, port, address)
+        )
         banner(
             [
                 f"{companion.name} listening on port {port}",
+                f"Advertised address: {address}:{port}",
                 f"Pairing code: {companion.code}",
                 "Pair it from the desk app: Devices > Discover.",
             ]
@@ -474,7 +500,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--allow-clipboard", action="store_true")
     parser.add_argument(
-        "--skills", default=str(Path(__file__).with_name("skills.toml"))
+        "--skills", default=None, help="skills file (default: one that fits this OS)"
+    )
+    parser.add_argument(
+        "--advertise-ip", default=None, help="address to advertise (default: detected)"
     )
     parser.add_argument("--state-dir", default="~/.agentic-companion")
     parser.add_argument("--code", default=None, help="fixed pairing code (testing)")

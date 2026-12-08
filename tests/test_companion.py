@@ -254,3 +254,57 @@ def test_hub_with_the_lan_backend_over_a_thread_loop(
     finally:
         hub.close()
         stop()
+
+
+def test_windows_clipboard_uses_powershell(monkeypatch) -> None:
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Windows")
+    assert companion_module.clipboard_argv(write=False)[-1] == "Get-Clipboard"
+    assert companion_module.clipboard_argv(write=True)[-1] == "$input | Set-Clipboard"
+    assert companion_module.clipboard_argv(write=True)[0] == "powershell"
+
+
+def test_unix_clipboard_commands_are_unchanged(monkeypatch) -> None:
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Darwin")
+    assert companion_module.clipboard_argv(write=False) == ["pbpaste"]
+    assert companion_module.clipboard_argv(write=True) == ["pbcopy"]
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Linux")
+    assert companion_module.clipboard_argv(write=True) == ["xclip", "-i"]
+
+
+def test_default_skills_file_follows_the_system(monkeypatch) -> None:
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Windows")
+    assert companion_module.default_skills_path().name == "skills-windows.toml"
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Darwin")
+    assert companion_module.default_skills_path().name == "skills.toml"
+    import tomllib
+
+    windows = ROOT / "companion" / "skills-windows.toml"
+    skills = tomllib.loads(windows.read_text(encoding="utf-8"))["skill"]
+    assert skills["say-hello"]["argv"][:2] == ["cmd", "/c"]
+
+
+def test_notify_on_windows_prints_instead_of_failing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Windows")
+    companion = _companion(tmp_path)
+    companion.simulate = False
+    companion.notify("Title", "Body")
+    assert "Body" in capsys.readouterr().out
+
+
+def test_advertise_ip_option_is_parsed() -> None:
+    args = companion_module.parse_args(["--advertise-ip", "192.168.1.9"])
+    assert args.advertise_ip == "192.168.1.9"
+    assert companion_module.parse_args([]).skills is None
+
+
+def test_probe_reads_the_hello_of_a_companion_at_an_address(tmp_path: Path) -> None:
+    companion = _companion(tmp_path)
+
+    async def scenario(port: int):
+        return await LanBackend().probe(f"127.0.0.1:{port}", DESK), port
+
+    found, port = _serve(companion, scenario)
+    assert found.name == "Test phone-sim"
+    assert found.address == f"127.0.0.1:{port}"
+    assert found.simulated is True
+    assert "notify" in found.capabilities

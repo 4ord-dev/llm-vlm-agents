@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QApplication,
     QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
-    QLineEdit,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -20,8 +19,9 @@ from PySide6.QtWidgets import (
 )
 
 from agent_project.consts import (
-    COMPANION_LAUNCH_COMMAND,
-    GUI_COPY_LABEL,
+    GUI_ADD_BY_ADDRESS_LABEL,
+    GUI_ADD_BY_ADDRESS_PROMPT,
+    GUI_ADD_BY_ADDRESS_TITLE,
     GUI_DEVICE_ERROR,
     GUI_DEVICE_NEVER_SEEN,
     GUI_DEVICE_OFFLINE,
@@ -31,6 +31,7 @@ from agent_project.consts import (
     GUI_DEVICES_EXTRA_MISSING,
     GUI_DISCONNECT_LABEL,
     GUI_DISCOVER_LABEL,
+    GUI_DISCOVER_NOTHING_MACOS,
     GUI_DISCOVERING_LABEL,
     GUI_MESSAGE_NOTIFY_TITLE,
     GUI_MESSAGE_PROMPT,
@@ -51,6 +52,7 @@ from agent_project.devices.hub import DeviceHub
 from agent_project.devices.models import Device
 from agent_project.gui.activity_bar import ActivityBar
 from agent_project.gui.background import run_in_background
+from agent_project.gui.companion_help import CompanionHelp
 from agent_project.gui.flow_layout import FlowLayout
 from agent_project.gui.theme import TOKENS
 
@@ -90,6 +92,9 @@ class DevicesPanel(QWidget):
         self.discover_button = QPushButton(GUI_DISCOVER_LABEL)
         self.discover_button.clicked.connect(self.discover)
         top.addWidget(self.discover_button)
+        self.add_button = QPushButton(GUI_ADD_BY_ADDRESS_LABEL)
+        self.add_button.clicked.connect(self.add_by_address)
+        top.addWidget(self.add_button)
         top.addStretch(1)
         outer.addLayout(top)
         self.spinner = ActivityBar()
@@ -99,6 +104,11 @@ class DevicesPanel(QWidget):
         self._notice.setWordWrap(True)
         self._notice.hide()
         outer.addWidget(self._notice)
+        self.nothing_hint = QLabel(GUI_DISCOVER_NOTHING_MACOS)
+        self.nothing_hint.setObjectName("hint")
+        self.nothing_hint.setWordWrap(True)
+        self.nothing_hint.hide()
+        outer.addWidget(self.nothing_hint)
         self._rows = QVBoxLayout()
         self._rows.setSpacing(TOKENS.spacing.sm)
         holder = QWidget()
@@ -136,18 +146,11 @@ class DevicesPanel(QWidget):
         title.setObjectName("greeting-sub")
         body = QLabel(GUI_DEVICES_EMPTY_BODY)
         body.setWordWrap(True)
-        self.command = QLineEdit(COMPANION_LAUNCH_COMMAND)
-        self.command.setReadOnly(True)
-        copy = QPushButton(GUI_COPY_LABEL)
-        copy.clicked.connect(self._copy_command)
+        self.help = CompanionHelp()
         layout.addWidget(title)
         layout.addWidget(body)
-        layout.addWidget(self.command)
-        layout.addWidget(copy, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(self.help)
         return card
-
-    def _copy_command(self) -> None:
-        QApplication.clipboard().setText(COMPANION_LAUNCH_COMMAND)
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().showEvent(event)
@@ -167,6 +170,7 @@ class DevicesPanel(QWidget):
         devices = hub.list_devices() if hub else []
         self._empty.setVisible(hub is not None and not devices)
         self.discover_button.setEnabled(hub is not None)
+        self.add_button.setEnabled(hub is not None)
         self.row_buttons: dict[str, dict[str, QPushButton]] = {}
         for device in devices:
             self._rows.addWidget(self._row(device))
@@ -210,13 +214,15 @@ class DevicesPanel(QWidget):
         if self.isVisible():
             self.refresh()
 
-    def _run(self, work, after=None) -> None:
-        def done(_result, error: str) -> None:
+    def _run(self, work, after=None, with_result=None) -> None:
+        def done(result, error: str) -> None:
             self.spinner.stop()
             self.discover_button.setText(GUI_DISCOVER_LABEL)
             if error:
                 self.message.emit(GUI_DEVICE_ERROR.format(message=error))
             self.refresh()
+            if with_result is not None and not error:
+                with_result(result)
             if after is not None and not error:
                 after()
 
@@ -228,7 +234,24 @@ class DevicesPanel(QWidget):
         if hub is None:
             return
         self.discover_button.setText(GUI_DISCOVERING_LABEL)
-        self._run(lambda: hub.discover(DISCOVER_DEFAULT_S))
+        self.nothing_hint.hide()
+        self._run(
+            lambda: hub.discover(DISCOVER_DEFAULT_S), with_result=self._after_discover
+        )
+
+    def _after_discover(self, devices: list[Device]) -> None:
+        """On macOS, finding nothing usually means Local Network is not allowed."""
+        nothing = not any(device.online for device in devices)
+        self.nothing_hint.setVisible(nothing and sys.platform == "darwin")
+
+    def add_by_address(self) -> None:
+        hub = self.hub()
+        address, accepted = QInputDialog.getText(
+            self, GUI_ADD_BY_ADDRESS_TITLE, GUI_ADD_BY_ADDRESS_PROMPT
+        )
+        if hub is None or not accepted or not address.strip():
+            return
+        self._run(lambda: hub.add_by_address(address))
 
     def pair(self, device: Device) -> None:
         hub = self.hub()

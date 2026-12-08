@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import threading
 from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime
@@ -14,8 +15,11 @@ from typing import Any, TypeVar
 from agent_project.devices.backends.base import BackendError, DeviceBackend
 from agent_project.devices.constants import (
     ACTIVITY_MAX,
+    ADDRESS_PATTERN,
+    BAD_ADDRESS,
     DESK_ID_BYTES,
     HUB_CALL_MARGIN_S,
+    MAX_PORT,
     REGISTRY_FILE_NAME,
     REQUEST_TIMEOUT_S,
     SECRET_PREFIX,
@@ -174,6 +178,19 @@ class DeviceHub:
             self._save()
         self._note(f"discover: {len(found)} found")
         return self.list_devices()
+
+    def add_by_address(self, address: str) -> Device:
+        """Probe `host:port` directly (no zeroconf) and add the device it names."""
+        text = address.strip()
+        host, _sep, port = text.rpartition(":")
+        if not re.fullmatch(ADDRESS_PATTERN, text) or int(port) > MAX_PORT or not host:
+            raise BackendError(BAD_ADDRESS)
+        found = self._run(self._backend.probe(text, self._desk_id), REQUEST_TIMEOUT_S)
+        with self._lock:
+            self._merge(found)
+            self._save()
+        self._note(f"added by address: {found.name}")
+        return next(item for item in self._devices if item.key == found.key)
 
     def _merge(self, entry: Found) -> None:
         known = next((item for item in self._devices if item.key == entry.key), None)

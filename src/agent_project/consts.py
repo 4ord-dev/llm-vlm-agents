@@ -934,13 +934,52 @@ GUI_DEVICE_NEVER_SEEN = "offline, never seen"
 GUI_DEVICES_EMPTY_TITLE = "Run the companion on another machine"
 GUI_DEVICES_EMPTY_BODY = (
     "The companion is a small program that lets this desk send that machine a "
-    "notification, after you pair them with a code. Start it there, then press "
-    "Discover."
+    "notification, after you pair them with a code. Follow the steps for its system."
 )
+COMPANION_NAME_PLACEHOLDER = "My device"
 COMPANION_LAUNCH_COMMAND = (
-    'uv run python companion/agentic_companion.py --name "My device" --simulate'
+    f'uv run companion/agentic_companion.py --name "{COMPANION_NAME_PLACEHOLDER}" '
+    "--simulate"
 )
-GUI_COPY_LABEL = "Copy command"
+COMPANION_LAUNCH_COMMAND_WINDOWS = (
+    f'uv run .\\agentic_companion.py --name "{COMPANION_NAME_PLACEHOLDER}" --simulate'
+)
+COMPANION_INSTALL_UV_UNIX = "curl -LsSf https://astral.sh/uv/install.sh | sh"
+COMPANION_INSTALL_UV_WINDOWS = (
+    'powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"'
+)
+COMPANION_OS_MACOS = "macOS"
+COMPANION_OS_WINDOWS = "Windows"
+COMPANION_OS_LINUX = "Linux"
+COMPANION_FILES_UNIX = (
+    "Copy companion/agentic_companion.py and companion/skills.toml to that machine, "
+    "into one folder."
+)
+COMPANION_FILES_WINDOWS = (
+    "Copy companion\\agentic_companion.py, skills.toml and skills-windows.toml "
+    "to that machine, into one folder, and open PowerShell there."
+)
+COMPANION_STEP_INSTALL = "1. Install Python 3.11+ and uv (uv fetches Python if needed)."
+COMPANION_STEP_RUN = "3. Start the companion (pick a name):"
+COMPANION_STEP_FIREWALL = (
+    "4. Allow TCP 7788 and mDNS (UDP 5353) through the firewall on that machine."
+)
+COMPANION_STEP_PAIR = (
+    "5. Here: press Discover, pick the device, press Pair and type the 6-digit code "
+    "shown on the companion."
+)
+COMPANION_STEP_LOCAL_NETWORK = (
+    "On macOS also allow Local Network for the app that runs Agentic: System "
+    "Settings \u2192 Privacy & Security \u2192 Local Network."
+)
+GUI_ADD_BY_ADDRESS_LABEL = "Add by address\u2026"
+GUI_ADD_BY_ADDRESS_TITLE = "Add a device by address"
+GUI_ADD_BY_ADDRESS_PROMPT = "Companion address (host:port):"
+GUI_DISCOVER_NOTHING_MACOS = (
+    "Nothing found. On macOS, allow Local Network for the app that runs Agentic: "
+    "System Settings \u2192 Privacy & Security \u2192 Local Network, then restart "
+    "Agentic."
+)
 GUI_ACTIVITY_LABEL = "Activity"
 GUI_DEVICE_ERROR = "Device: {message}"
 GUI_ASK_DEVICE_ACTION = "Allow the agent to {action}?"

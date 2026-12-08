@@ -18,6 +18,10 @@ class DeviceBackend(Protocol):
         """Devices answering on the network within `timeout_s`."""
         ...
 
+    async def probe(self, address: str, desk_id: str) -> Found:
+        """Ask the companion at `host:port` who it is, without discovery."""
+        ...
+
     async def pair(self, device: Device, code: str, desk_id: str) -> bytes:
         """Prove the code to the device; return the shared key."""
         ...
