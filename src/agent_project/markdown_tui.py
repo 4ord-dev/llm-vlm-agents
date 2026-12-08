@@ -63,9 +63,7 @@ def render_reply(text: str) -> str:
     return "\n".join(out)
 
 
-def _take_fence(
-    lines: list[str], start: int, language: str
-) -> tuple[list[str], int]:
+def _take_fence(lines: list[str], start: int, language: str) -> tuple[list[str], int]:
     block: list[str] = []
     index = start + 1
     while index < len(lines) and not _FENCE.match(lines[index].strip()):
@@ -118,7 +116,7 @@ def _take_table(lines: list[str], start: int) -> tuple[list[str], int]:
             TUI_TABLE_MAX_CELL_CHARS,
             max(
                 _visible_len(header[col]),
-                *( _visible_len(row[col]) for row in body ),
+                *(_visible_len(row[col]) for row in body),
             ),
         )
         for col in range(column_count)
@@ -230,8 +228,7 @@ def _render_line(raw: str) -> str:
         done = task.group(2).lower() == "x"
         mark = f"[{_DONE}]x[/]" if done else f"[{_OPEN}] [/]"
         return (
-            f"{task.group(1)}[{_BULLET}]{mark}[/] "
-            f"[{_BODY}]{_inline(task.group(3))}[/]"
+            f"{task.group(1)}[{_BULLET}]{mark}[/] [{_BODY}]{_inline(task.group(3))}[/]"
         )
     unordered = _ULIST.match(raw)
     if unordered:
@@ -240,10 +237,7 @@ def _render_line(raw: str) -> str:
     ordered = _OLIST.match(raw)
     if ordered:
         body = _inline(ordered.group(3))
-        return (
-            f"{ordered.group(1)}[{_BULLET}]{ordered.group(2)}.[/] "
-            f"[{_BODY}]{body}[/]"
-        )
+        return f"{ordered.group(1)}[{_BULLET}]{ordered.group(2)}.[/] [{_BODY}]{body}[/]"
     return f"[{_BODY}]{_inline(raw)}[/]"
 
 
@@ -255,8 +249,7 @@ def _inline(text: str) -> str:
         url = match.group(2).strip()
         token = f"\0I{len(chunks)}\0"
         chunks.append(
-            f"[{_IMAGE_STYLE}]image[/] {_escape(alt)} "
-            f"[{_URL_STYLE}]{_escape(url)}[/]"
+            f"[{_IMAGE_STYLE}]image[/] {_escape(alt)} [{_URL_STYLE}]{_escape(url)}[/]"
         )
         return token
 
@@ -265,8 +258,7 @@ def _inline(text: str) -> str:
         url = match.group(2).strip()
         token = f"\0L{len(chunks)}\0"
         chunks.append(
-            f"[{_LINK_STYLE}]{_escape(label)}[/] "
-            f"[{_URL_STYLE}]{_escape(url)}[/]"
+            f"[{_LINK_STYLE}]{_escape(label)}[/] [{_URL_STYLE}]{_escape(url)}[/]"
         )
         return token
 
@@ -281,9 +273,7 @@ def _inline(text: str) -> str:
     text = _STRIKE.sub(lambda match: f"[strike]{match.group(1)}[/]", text)
     text = _ITALIC.sub(lambda match: f"[italic]{match.group(1)}[/]", text)
     for index, chunk in enumerate(chunks):
-        text = text.replace(f"\\0I{index}\\0", chunk).replace(
-            f"\\0L{index}\\0", chunk
-        )
+        text = text.replace(f"\\0I{index}\\0", chunk).replace(f"\\0L{index}\\0", chunk)
         text = text.replace(f"\0I{index}\0", chunk).replace(f"\0L{index}\0", chunk)
     return text
 

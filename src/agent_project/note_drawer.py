@@ -52,9 +52,7 @@ def list_notes(store: Store, kind: str = "") -> ToolObservation:
     except StorePathError as error:
         return observation(STATUS_INVALID, str(error), virtual_path=virtual_root)
     if not host.exists():
-        return observation(
-            STATUS_OK, "No notes.", virtual_path=virtual_root, notes=[]
-        )
+        return observation(STATUS_OK, "No notes.", virtual_path=virtual_root, notes=[])
     notes: list[dict[str, str]] = []
     for path in sorted(host.rglob("*.md")):
         if not path.is_file():
@@ -75,15 +73,11 @@ def list_notes(store: Store, kind: str = "") -> ToolObservation:
             }
         )
     if not notes:
-        return observation(
-            STATUS_OK, "No notes.", virtual_path=virtual_root, notes=[]
-        )
+        return observation(STATUS_OK, "No notes.", virtual_path=virtual_root, notes=[])
     listing = "\n".join(
         f"{item['kind']} {item['path']} {item['label']}" for item in notes
     )
-    return observation(
-        STATUS_OK, listing, virtual_path=virtual_root, notes=notes
-    )
+    return observation(STATUS_OK, listing, virtual_path=virtual_root, notes=notes)
 
 
 def read_note(store: Store, path: str) -> ToolObservation:
@@ -133,9 +127,7 @@ def create_note(
             "Note name must be letters, digits, _ or -, and not empty.",
         )
     note_label = (label.strip() or name.strip() or note_name)[:MAX_NOTE_LABEL_CHARS]
-    content, error = _body_for_kind(
-        cleaned_kind, body, items, stamp_body=True
-    )
+    content, error = _body_for_kind(cleaned_kind, body, items, stamp_body=True)
     if error:
         return observation(STATUS_INVALID, error)
     virtual = f"{NOTES_MOUNT_VIRTUAL}/{cleaned_kind}/{note_name}.md"
@@ -181,14 +173,10 @@ def update_note(
         return observation(
             STATUS_NOT_FOUND, "That note is not in the drawer.", virtual_path=virtual
         )
-    meta, current_body = _parse_note(
-        host.read_text(encoding="utf-8", errors="replace")
-    )
+    meta, current_body = _parse_note(host.read_text(encoding="utf-8", errors="replace"))
     kind = meta.get(_META_KIND) or _kind_from_path(virtual)
     next_label = (
-        label.strip()[:MAX_NOTE_LABEL_CHARS]
-        or meta.get(_META_LABEL)
-        or host.stem
+        label.strip()[:MAX_NOTE_LABEL_CHARS] or meta.get(_META_LABEL) or host.stem
     )
     if items is not None or body.strip():
         content, error = _body_for_kind(kind, body, items, stamp_body=False)
@@ -211,9 +199,7 @@ def update_note(
     )
 
 
-def remove_note(
-    store: Store, path: str, gate: ConfirmationGate
-) -> ToolObservation:
+def remove_note(store: Store, path: str, gate: ConfirmationGate) -> ToolObservation:
     """Delete a drawer note after the owner confirms."""
     try:
         virtual, _host = _notes_file(store, path)
@@ -260,11 +246,7 @@ def _body_for_kind(
     if kind == NOTE_KIND_CHECKLIST:
         rows = [item.strip() for item in (items or []) if item.strip()]
         if not rows and body.strip():
-            rows = [
-                line.strip()
-                for line in body.splitlines()
-                if line.strip()
-            ]
+            rows = [line.strip() for line in body.splitlines() if line.strip()]
         if not rows:
             return "", "Checklist notes need at least one item."
         if len(rows) > MAX_CHECKLIST_ITEMS:

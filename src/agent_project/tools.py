@@ -317,9 +317,7 @@ def specs_for(policy: PolicyState) -> list[dict[str, Any]]:
     specs = TOOL_SPECS
     if not policy.allow_interactive:
         specs = [
-            spec
-            for spec in specs
-            if spec["function"]["name"] != TOOL_SHOW_INTERACTIVE
+            spec for spec in specs if spec["function"]["name"] != TOOL_SHOW_INTERACTIVE
         ]
     if policy.devices is not None:
         specs = [*specs, *device_specs()]

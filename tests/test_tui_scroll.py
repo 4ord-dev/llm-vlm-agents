@@ -36,9 +36,7 @@ def _seed_chat(tmp_path: Path, turns: int = _TURNS) -> str:
     return str(chat["id"])
 
 
-async def _open_overflowing_chat(
-    app: DeskApp, pilot, session_id: str
-) -> ChatScroll:
+async def _open_overflowing_chat(app: DeskApp, pilot, session_id: str) -> ChatScroll:
     app.action_open_chat(session_id)
     await pilot.pause()
     box = app.query_one("#transcript", ChatScroll)

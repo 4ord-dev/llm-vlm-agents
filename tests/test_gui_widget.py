@@ -134,9 +134,7 @@ def test_replay_spec_and_legacy_entries(qapp):
 def _key(key: Qt.Key, text: str = "") -> object:
     from PySide6.QtGui import QKeyEvent
 
-    return QKeyEvent(
-        QKeyEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier, text
-    )
+    return QKeyEvent(QKeyEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier, text)
 
 
 def _snake_card() -> WidgetCard:

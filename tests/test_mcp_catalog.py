@@ -121,9 +121,9 @@ def test_settings_mcp_tab_adds_and_checks(tmp_path) -> None:
             await pilot.pause()
             screen.query_one("#mcp-name", Input).value = "ping"
             screen.query_one("#mcp-command", Input).value = sys.executable
-            screen.query_one("#mcp-args", Input).value = (
-                '["-m", "agent_project.mcp_ping"]'
-            )
+            screen.query_one(
+                "#mcp-args", Input
+            ).value = '["-m", "agent_project.mcp_ping"]'
             await pilot.click("#mcp-add")
             await pilot.pause()
             listing = screen.query_one("#mcp-server-list", OptionList)

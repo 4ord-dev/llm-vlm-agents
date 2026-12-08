@@ -204,10 +204,13 @@ def render_poster(
     line_h = BOARD_GLYPH_HEIGHT * scale
     header_h = line_h + pad * 2
     body_h = len(lines) * line_h + max(len(lines) - 1, 0) * BOARD_LINE_GAP + pad * 2
-    width = max(
-        _line_width(header, scale),
-        max((_line_width(line, scale) for line in lines), default=0),
-    ) + pad * 2
+    width = (
+        max(
+            _line_width(header, scale),
+            max((_line_width(line, scale) for line in lines), default=0),
+        )
+        + pad * 2
+    )
     height = header_h + body_h
     buffer = bytearray(width * height * BOARD_CHANNEL_COUNT)
     _fill(buffer, width, 0, 0, width, height, background)

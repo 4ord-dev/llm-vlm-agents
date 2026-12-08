@@ -76,13 +76,10 @@ def test_create_list_read_update_notes(yes_gate, store) -> None:
     list_payload = _payload(listing)
     assert list_payload["status"] == STATUS_OK
     assert any(
-        item["path"] == "/notes/labeled/printer.md"
-        for item in list_payload["notes"]
+        item["path"] == "/notes/labeled/printer.md" for item in list_payload["notes"]
     )
 
-    read = execute_tool(
-        store, TOOL_READ_NOTE, {"path": "/notes/labeled/printer.md"}
-    )
+    read = execute_tool(store, TOOL_READ_NOTE, {"path": "/notes/labeled/printer.md"})
     read_payload = _payload(read)
     assert "A4 paper" in read_payload["body"]
 
@@ -105,13 +102,9 @@ def test_remove_note_needs_grant(store) -> None:
     )
     virtual = created.virtual_path
     gate = ConfirmationGate()
-    blocked = execute_tool(
-        store, TOOL_REMOVE_NOTE, {"path": virtual}, gate=gate
-    )
+    blocked = execute_tool(store, TOOL_REMOVE_NOTE, {"path": virtual}, gate=gate)
     assert _payload(blocked)["status"] == STATUS_CONFIRMATION_REQUIRED
     gate.grant(ACTION_DELETE, virtual)
-    deleted = execute_tool(
-        store, TOOL_REMOVE_NOTE, {"path": virtual}, gate=gate
-    )
+    deleted = execute_tool(store, TOOL_REMOVE_NOTE, {"path": virtual}, gate=gate)
     assert _payload(deleted)["status"] == STATUS_OK
     assert not store.resolve(virtual)[1].exists()

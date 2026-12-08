@@ -19,6 +19,7 @@ from PySide6.QtCore import (
     Qt,
     QVariantAnimation,
 )
+import shiboken6
 from PySide6.QtWidgets import QAbstractButton, QGraphicsOpacityEffect, QWidget
 
 from agent_project.gui.theme import TOKENS
@@ -27,6 +28,9 @@ QWIDGETSIZE_MAX = 16777215
 HOVER_PROPERTY = "hoverLevel"
 SLIDE_WIDTH_PROPERTY = "slideWidth"
 _HALF = 0.5
+OPACITY_KEY = "opacity"
+HOVER_KEY = "hover"
+_live: dict[tuple[int, str], QVariantAnimation] = {}
 
 
 class _State:
@@ -57,6 +61,13 @@ def _curve() -> QEasingCurve:
     return QEasingCurve(getattr(QEasingCurve.Type, TOKENS.motion.easing))
 
 
+def _stop_previous(owner: QObject, key: str) -> None:
+    """Stop the animation this owner last started under `key`, if still alive."""
+    previous = _live.pop((id(owner), key), None)
+    if previous is not None and shiboken6.isValid(previous):
+        previous.stop()
+
+
 def animate(
     owner: QObject,
     start: float,
@@ -64,8 +75,14 @@ def animate(
     setter: Callable[[float], None],
     milliseconds: int,
     on_done: Callable[[], None] | None = None,
+    key: str | None = None,
 ) -> QVariantAnimation | None:
-    """Run setter(start..end). Still: set the end value and finish at once."""
+    """Run setter(start..end). Still: set the end value and finish at once.
+
+    With `key`, a running animation of the same owner and key is stopped first.
+    """
+    if key is not None:
+        _stop_previous(owner, key)
     if duration(milliseconds) == 0:
         setter(end)
         if on_done is not None:
@@ -79,14 +96,33 @@ def animate(
     animation.valueChanged.connect(lambda value: setter(float(value)))
     if on_done is not None:
         animation.finished.connect(on_done)
+    if key is not None:
+        slot = (id(owner), key)
+        _live[slot] = animation
+        animation.finished.connect(lambda: _live.pop(slot, None))
     animation.start(QVariantAnimation.DeletionPolicy.DeleteWhenStopped)
     return animation
 
 
 def _with_opacity(widget: QWidget) -> QGraphicsOpacityEffect:
+    """A fresh effect; whatever animation drove the old one is stopped first."""
+    _stop_previous(widget, OPACITY_KEY)
     effect = QGraphicsOpacityEffect(widget)
     widget.setGraphicsEffect(effect)
     return effect
+
+
+def _opacity_setter(effect: QGraphicsOpacityEffect) -> Callable[[float], None]:
+    def set_opacity(value: float) -> None:
+        if shiboken6.isValid(effect):
+            effect.setOpacity(value)
+
+    return set_opacity
+
+
+def _clear_effect(widget: QWidget) -> None:
+    if shiboken6.isValid(widget):
+        widget.setGraphicsEffect(None)
 
 
 def fade_in(widget: QWidget, milliseconds: int | None = None) -> None:
@@ -100,9 +136,10 @@ def fade_in(widget: QWidget, milliseconds: int | None = None) -> None:
         widget,
         0.0,
         1.0,
-        effect.setOpacity,
+        _opacity_setter(effect),
         milliseconds or TOKENS.motion.base,
-        lambda: widget.setGraphicsEffect(None),
+        lambda: _clear_effect(widget),
+        OPACITY_KEY,
     )
 
 
@@ -117,12 +154,18 @@ def fade_out(
     effect = _with_opacity(widget)
 
     def finish() -> None:
-        widget.setGraphicsEffect(None)
+        _clear_effect(widget)
         if hide:
             widget.hide()
 
     animate(
-        widget, 1.0, 0.0, effect.setOpacity, milliseconds or TOKENS.motion.base, finish
+        widget,
+        1.0,
+        0.0,
+        _opacity_setter(effect),
+        milliseconds or TOKENS.motion.base,
+        finish,
+        OPACITY_KEY,
     )
 
 
@@ -198,7 +241,8 @@ def press(button: QAbstractButton) -> None:
     dip = 1 - TOKENS.motion.press_opacity
 
     def step(value: float) -> None:
-        effect.setOpacity(1 - dip * math.sin(math.pi * value))
+        if shiboken6.isValid(effect):
+            effect.setOpacity(1 - dip * math.sin(math.pi * value))
 
     animate(
         button,
@@ -206,7 +250,8 @@ def press(button: QAbstractButton) -> None:
         1.0,
         step,
         TOKENS.motion.fast,
-        lambda: button.setGraphicsEffect(None),
+        lambda: _clear_effect(button),
+        OPACITY_KEY,
     )
 
 
@@ -238,8 +283,20 @@ def message_appear(row: QWidget) -> None:
     fade_in(row)
 
 
+RESET_EVENTS = (
+    QEvent.Type.Leave,
+    QEvent.Type.Hide,
+    QEvent.Type.WindowDeactivate,
+    QEvent.Type.EnabledChange,
+)
+
+
 class HoverFade(QObject):
-    """Animates a 0..1 `hoverLevel` property on enter and leave; widgets paint it."""
+    """Animates a 0..1 `hoverLevel` property on enter and leave; widgets paint it.
+
+    It holds no animation: `animate` tracks the running one by key, so a deleted
+    C++ animation can never be touched. The filter never raises.
+    """
 
     def __init__(self, widget: QWidget) -> None:
         super().__init__(widget)
@@ -247,27 +304,32 @@ class HoverFade(QObject):
         widget.setProperty(HOVER_PROPERTY, 0.0)
         widget.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         widget.installEventFilter(self)
-        self._animation: QVariantAnimation | None = None
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
         kind = event.type()
-        if kind == QEvent.Type.Enter:
-            self._go(1.0)
-        elif kind in (QEvent.Type.Leave, QEvent.Type.Hide):
-            self._go(0.0)
+        if kind == QEvent.Type.Enter and self._widget.isEnabled():
+            self._safely(1.0)
+        elif kind in RESET_EVENTS:
+            self._safely(0.0)
         return False
 
+    def _safely(self, target: float) -> None:
+        try:
+            self._go(target)
+        except RuntimeError:
+            self._widget.setProperty(HOVER_PROPERTY, target)
+        except AttributeError:
+            return  # the widget is being destroyed
+
     def _go(self, target: float) -> None:
-        if self._animation is not None:
-            self._animation.stop()
         current = hover_level(self._widget)
 
         def setter(value: float) -> None:
             self._widget.setProperty(HOVER_PROPERTY, value)
             self._widget.update()
 
-        self._animation = animate(
-            self._widget, current, target, setter, TOKENS.motion.fast
+        animate(
+            self._widget, current, target, setter, TOKENS.motion.fast, key=HOVER_KEY
         )
 
 

@@ -132,3 +132,59 @@ def test_kill_switch_means_zero_duration(qapp) -> None:
 
 def test_durations_come_from_tokens() -> None:
     assert TOKENS.motion.fast < TOKENS.motion.base < TOKENS.motion.slow
+
+
+def _hover_button(qapp) -> QPushButton:
+    button = QPushButton("x")
+    button.show()
+    _LIVE.append(button)
+    motion.hover_fade(button)
+    return button
+
+
+def _send(button: QWidget, kind: QEvent.Type) -> None:
+    QApplication.sendEvent(button, QEvent(kind))
+
+
+def test_hover_returns_to_zero_after_the_enter_animation_finished(
+    qapp, moving, capfd
+) -> None:
+    button = _hover_button(qapp)
+    _send(button, QEvent.Type.Enter)
+    _wait_until(lambda: motion.hover_level(button) == 1.0)
+    for _ in range(_SETTLE_PASSES):
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        QApplication.processEvents()
+    _send(button, QEvent.Type.Leave)
+    _wait_until(lambda: motion.hover_level(button) == 0.0)
+    assert "RuntimeError" not in capfd.readouterr().err
+
+
+def test_rapid_enter_leave_ends_at_zero(qapp, moving, capfd) -> None:
+    button = _hover_button(qapp)
+    for _ in range(20):
+        _send(button, QEvent.Type.Enter)
+        _send(button, QEvent.Type.Leave)
+    _wait_until(lambda: motion.hover_level(button) == 0.0)
+    assert "RuntimeError" not in capfd.readouterr().err
+
+
+def test_window_deactivate_and_disable_clear_the_highlight(qapp, moving) -> None:
+    button = _hover_button(qapp)
+    _send(button, QEvent.Type.Enter)
+    _wait_until(lambda: motion.hover_level(button) == 1.0)
+    _send(button, QEvent.Type.WindowDeactivate)
+    _wait_until(lambda: motion.hover_level(button) == 0.0)
+
+
+def test_fade_in_twice_prints_no_traceback(qapp, moving, capfd) -> None:
+    widget = QWidget()
+    _LIVE.append(widget)
+    motion.fade_in(widget)
+    motion.fade_in(widget)
+    motion.fade_out(widget, hide=False)
+    _wait_until(lambda: widget.graphicsEffect() is None)
+    for _ in range(_SETTLE_PASSES):
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        QApplication.processEvents()
+    assert "RuntimeError" not in capfd.readouterr().err

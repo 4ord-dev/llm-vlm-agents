@@ -77,9 +77,7 @@ class ComposerPanel(GlassPanel):
             press(self.send_button)
         self.prompt.setEnabled(not busy)
         label = GUI_STOP_LABEL if busy else GUI_SEND_LABEL
-        set_button_icon(
-            self.send_button, "stop" if busy else "send", TOKENS.bg_bottom
-        )
+        set_button_icon(self.send_button, "stop" if busy else "send", TOKENS.bg_bottom)
         self.send_button.setToolTip(label)
         self.send_button.setAccessibleName(label)
         self.send_button.setProperty("busy", busy)

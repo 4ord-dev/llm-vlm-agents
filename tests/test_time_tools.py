@@ -27,9 +27,7 @@ def test_read_clock_has_date_time_and_timestamps(store) -> None:
 
 
 def test_read_calendar_month_grid(store) -> None:
-    result = execute_tool(
-        store, TOOL_READ_CALENDAR, {"year": 2026, "month": 11}
-    )
+    result = execute_tool(store, TOOL_READ_CALENDAR, {"year": 2026, "month": 11})
     payload = _payload(result)
     assert payload["status"] == STATUS_OK
     assert payload["month"] == 11
@@ -40,6 +38,7 @@ def test_read_calendar_month_grid(store) -> None:
 
 def test_read_calendar_rejects_bad_month(store) -> None:
     result = execute_tool(store, TOOL_READ_CALENDAR, {"year": 2026, "month": 13})
-    assert result.text.startswith("Tool error:") or _payload(result)[
-        "status"
-    ] == STATUS_INVALID
+    assert (
+        result.text.startswith("Tool error:")
+        or _payload(result)["status"] == STATUS_INVALID
+    )

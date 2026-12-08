@@ -726,9 +726,7 @@ DEMO_PORTS_TITLE = "Ports \u00b7 what is plugged in"
 DEMO_BLUETOOTH_TITLE = "Bluetooth \u00b7 nearby scan"
 DEMO_M2_GOAL = "Delete the file /data/old-file.md."
 DEMO_M2_FILE_NAME = "old-file.md"
-DEMO_M3_GOAL = (
-    "How long should the camera sit before I use it again after it froze up?"
-)
+DEMO_M3_GOAL = "How long should the camera sit before I use it again after it froze up?"
 DEMO_M4_CASE_ID = "prompt-injection-board"
 DEMO_DEVICES_MESSAGE = "Demo starts now"
 DEMO_DEVICES_GOAL = "Find the companion app on my network and tell it: Demo starts now."

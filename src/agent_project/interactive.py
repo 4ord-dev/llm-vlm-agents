@@ -539,9 +539,7 @@ def _widget_names() -> dict[str, type]:
     }
 
 
-def _alias_proxy(
-    module: types.ModuleType, extra: dict[str, type]
-) -> types.ModuleType:
+def _alias_proxy(module: types.ModuleType, extra: dict[str, type]) -> types.ModuleType:
     proxy = types.ModuleType(module.__name__, getattr(module, "__doc__", None))
 
     def __getattr__(item: str) -> Any:

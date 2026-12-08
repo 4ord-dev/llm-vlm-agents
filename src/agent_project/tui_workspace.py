@@ -243,9 +243,7 @@ class WorkspaceMountsScreen(ModalScreen[tuple[str, WorkspaceDraft] | None]):
             if index == self._draft.selected_row:
                 row.add_class("selected")
             host_input = Input(value=host, placeholder="Real path", id=f"m-{index}-h")
-            virt_input = Input(
-                value=virtual, placeholder="/project", id=f"m-{index}-v"
-            )
+            virt_input = Input(value=virtual, placeholder="/project", id=f"m-{index}-v")
             host_input.add_class("col")
             virt_input.add_class("col")
             table.mount(row)

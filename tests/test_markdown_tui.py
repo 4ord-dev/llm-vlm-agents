@@ -38,7 +38,7 @@ def test_render_reply_links_and_images() -> None:
 
 def test_render_reply_fenced_code() -> None:
     rendered = render_reply(
-        "```python\ndef hello_world():\n    print(\"Hello, Markdown!\")\n```"
+        '```python\ndef hello_world():\n    print("Hello, Markdown!")\n```'
     )
     assert "```" not in rendered
     assert "python" in rendered

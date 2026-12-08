@@ -327,7 +327,6 @@ def main() -> None:
     if args.rag_eval or args.rag:
         from agent_project.rag.run import execute_rag
 
-
         def run_rag() -> None:
             rag_client = None
             if args.rag_mode == RAG_MODE_MODEL:
