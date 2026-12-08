@@ -243,6 +243,8 @@ def example_path(name: str) -> Path:
 
 def load_example(name: str) -> dict | None:
     """The catalog spec for a template name, or None when it is not there."""
+    if not name.isidentifier():
+        return None
     path = example_path(name)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))

@@ -74,8 +74,9 @@ Do not invent a server command. When the owner wants a clickable widget in
 the chat, such as a calculator, converter or small game, call widget_help
 first when it needs a timer, keys or a grid (topics: reference, counter, form,
 guess, snake, timer, tic_tac_toe), then call show_widget once with a title and
-a spec. Never write code for it. spec is JSON data, {"state": {name: value},
-"root": node, optional "tick", optional "keys"}; widget_help returns a complete
+a spec. For a ready widget pass example="snake" (or another topic name)
+instead of spec. Never write code for it. spec is JSON data, {"state": {name:
+value}, "root": node, optional "tick", optional "keys"}; widget_help returns a complete
 working example to adapt. If show_widget returns invalid, fix the listed
 locations and call it again. Do not paste the spec into the answer. Describe
 how to use the widget in one or two sentences.

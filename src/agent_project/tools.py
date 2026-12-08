@@ -107,7 +107,7 @@ from agent_project.time_tools import read_calendar, read_clock
 from agent_project.video_tool import extract_frames
 from agent_project.vision_tools import inspect_image, record_image_facts
 from agent_project.widget_check import format_errors, validate_spec
-from agent_project.widget_help import help_text
+from agent_project.widget_help import help_text, load_example
 from agent_project.write_tools import create_file, delete_file, rename_file
 
 TOOL_SPECS: list[dict[str, Any]] = [
@@ -510,6 +510,12 @@ def execute_tool(
         if name == TOOL_SHOW_WIDGET:
             args = _parse_args(ShowWidgetArgs, arguments)
             raw = args.spec
+            if raw is None and args.example is not None:
+                raw = load_example(args.example)
+            if raw is None:
+                return observation(
+                    STATUS_INVALID, "Give either spec or an example name."
+                )
             if isinstance(raw, dict):
                 raw = {**raw, "title": args.title}
             _spec, errors = validate_spec(raw)

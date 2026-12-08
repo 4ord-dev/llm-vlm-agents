@@ -20,6 +20,7 @@ from agent_project.widget_help import (
     allowed_fields,
     did_you_mean,
     example_for,
+    load_example,
     model_for,
 )
 from agent_project.widget_normalise import loads_loose, normalise_spec
@@ -416,7 +417,7 @@ def widget_request(arguments: Any, observation: str) -> tuple[str, dict] | None:
             return None
     if not isinstance(raw, dict):
         return None
-    spec = _as_dict(raw.get("spec"))
+    spec = _as_dict(raw.get("spec") or load_example(str(raw.get("example") or "")))
     if isinstance(spec, str):
         return None
     title = str(raw.get("title") or spec.get("title") or "Widget")

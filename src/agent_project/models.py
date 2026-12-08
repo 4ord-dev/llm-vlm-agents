@@ -475,11 +475,19 @@ class ShowWidgetArgs(BaseModel):
         max_length=WIDGET_MAX_TITLE_CHARS,
         description="Short label shown above the widget.",
     )
-    spec: dict[str, Any] | str = Field(
+    example: str | None = Field(
+        default=None,
+        description=(
+            "Name of a ready widget (counter, form, guess, snake, timer, "
+            "tic_tac_toe). Use it instead of spec when the owner asks for one."
+        ),
+    )
+    spec: dict[str, Any] | str | None = Field(
+        default=None,
         description=(
             "Widget spec object: state (dict of values) and root (a node). "
             "Optional tick (timer) and keys (keyboard). Node types: column, row, "
             "heading, text, button, input, slider, toggle, select, list, grid, "
             "canvas, progress, divider. Call widget_help for the full reference."
-        )
+        ),
     )

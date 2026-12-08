@@ -237,3 +237,23 @@ def test_second_invalid_show_widget_includes_a_full_example(store) -> None:
 def test_example_files_are_small_enough_to_show_a_model() -> None:
     for path in Path(CATALOG).glob("*.json"):
         assert path.stat().st_size < 4000
+
+
+def test_show_widget_accepts_an_example_name(store) -> None:
+    from agent_project.tools import execute_tool
+    from agent_project.widget_check import widget_request
+
+    arguments = {"example": "snake", "title": "Snake"}
+    result = execute_tool(store, "show_widget", arguments)
+    assert '"ok"' in result.text
+    request = widget_request(arguments, result.text)
+    assert request is not None
+    assert request[1]["tick"]
+
+
+def test_show_widget_needs_spec_or_known_example(store) -> None:
+    from agent_project.tools import execute_tool
+
+    assert "invalid" in execute_tool(store, "show_widget", {"title": "x"}).text
+    escape = {"example": "../../pyproject"}
+    assert "invalid" in execute_tool(store, "show_widget", escape).text
