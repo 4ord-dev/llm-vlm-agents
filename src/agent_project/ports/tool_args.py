@@ -21,6 +21,10 @@ class ListDisplaysArgs(BaseModel):
     """List the connected displays."""
 
 
+class ListNetworkInterfacesArgs(BaseModel):
+    """List the network interfaces and their addresses."""
+
+
 class EjectVolumeArgs(BaseModel):
     """Eject one external volume."""
 

@@ -28,7 +28,14 @@ def test_panel_lists_three_groups_with_sim_badge(qapp) -> None:
     panel.refresh()
     _settle()
     texts = " | ".join(_texts(panel))
-    for expected in ("USB devices", "Displays", "External volumes", "Keyboard K380"):
+    for expected in (
+        "Network adapters",
+        "Phones",
+        "Storage",
+        "Other USB",
+        "Displays",
+        "Keyboard K380",
+    ):
         assert expected in texts
     assert "[SIM]" in texts
     assert list(panel.eject_buttons) == ["vol-disk4s1"]

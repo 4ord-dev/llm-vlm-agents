@@ -25,10 +25,14 @@ from agent_project.consts import (
     GUI_PORTS_EJECT_TITLE,
     GUI_PORTS_EJECTED,
     GUI_PORTS_ERROR,
+    GUI_PORTS_LINK_DOWN,
+    GUI_PORTS_LINK_UP,
     GUI_PORTS_MAIN,
     GUI_PORTS_MIRRORED,
+    GUI_PORTS_NETWORK_GROUP,
     GUI_PORTS_NONE,
     GUI_PORTS_NOT_MOUNTED,
+    GUI_PORTS_PHONE_GROUP,
     GUI_PORTS_REFRESH_LABEL,
     GUI_PORTS_USB_GROUP,
     GUI_PORTS_VOLUME_GROUP,
@@ -37,16 +41,34 @@ from agent_project.consts import (
 from agent_project.gui.background import run_in_background
 from agent_project.gui.theme import TOKENS
 from agent_project.ports.backends.base import PortsBackend
-from agent_project.ports.constants import REFRESH_INTERVAL_MS
-from agent_project.ports.models import Display, PortsSnapshot, UsbDevice, Volume
+from agent_project.ports.constants import (
+    KIND_NETWORK,
+    KIND_PHONE,
+    KIND_STORAGE,
+    REFRESH_INTERVAL_MS,
+)
+from agent_project.ports.models import (
+    Display,
+    NetworkInterface,
+    PortsSnapshot,
+    UsbDevice,
+    Volume,
+)
+
+PortItem = UsbDevice | Display | Volume | NetworkInterface
 
 
-def _describe(item: UsbDevice | Display | Volume) -> str:
+def _describe(item: PortItem) -> str:
     data = asdict(item) if not isinstance(item, Volume) else item.public()
     return "\n".join(f"{key}: {value}" for key, value in data.items() if value != "")
 
 
-def _headline(item: UsbDevice | Display | Volume) -> str:
+def _headline(item: PortItem) -> str:
+    if isinstance(item, NetworkInterface):
+        link = GUI_PORTS_LINK_UP if item.active else GUI_PORTS_LINK_DOWN
+        return " \u00b7 ".join(
+            x for x in (item.port, item.name, item.ipv4 or link) if x
+        )
     if isinstance(item, UsbDevice):
         return " \u00b7 ".join(x for x in (item.name, item.speed) if x)
     if isinstance(item, Display):
@@ -56,6 +78,24 @@ def _headline(item: UsbDevice | Display | Volume) -> str:
         )
     state = "" if item.mounted else GUI_PORTS_NOT_MOUNTED
     return " \u00b7 ".join(x for x in (item.name, f"{item.size_gb} GB", state) if x)
+
+
+def _groups(snapshot: PortsSnapshot) -> list[tuple[str, list[PortItem]]]:
+    """Rows grouped for the panel: adapters, phones, storage, other USB, displays."""
+    kinds = {KIND_NETWORK: [], KIND_PHONE: [], KIND_STORAGE: []}
+    other: list[PortItem] = []
+    for device in snapshot.usb:
+        kinds.get(device.kind, other).append(device)
+    linked = {item.usb_id for item in snapshot.network if item.usb_id}
+    adapters = [d for d in kinds[KIND_NETWORK] if d.id not in linked]
+    adapters += [item for item in snapshot.network if item.active or item.usb_id]
+    return [
+        (GUI_PORTS_NETWORK_GROUP, adapters),
+        (GUI_PORTS_PHONE_GROUP, kinds[KIND_PHONE]),
+        (GUI_PORTS_VOLUME_GROUP, [*kinds[KIND_STORAGE], *snapshot.volumes]),
+        (GUI_PORTS_USB_GROUP, other),
+        (GUI_PORTS_DISPLAY_GROUP, list(snapshot.displays)),
+    ]
 
 
 class PortsPanel(QWidget):
@@ -128,11 +168,7 @@ class PortsPanel(QWidget):
 
     def _draw(self, snapshot: PortsSnapshot) -> None:
         self._clear()
-        groups = (
-            (GUI_PORTS_USB_GROUP, snapshot.usb),
-            (GUI_PORTS_DISPLAY_GROUP, snapshot.displays),
-            (GUI_PORTS_VOLUME_GROUP, snapshot.volumes),
-        )
+        groups = _groups(snapshot)
         for title, items in groups:
             heading = QLabel(title)
             heading.setObjectName("greeting-sub")
@@ -150,7 +186,7 @@ class PortsPanel(QWidget):
             self._rows.addWidget(label)
         self._rows.addStretch(1)
 
-    def _row(self, item: UsbDevice | Display | Volume, simulated: bool) -> QWidget:
+    def _row(self, item: PortItem, simulated: bool) -> QWidget:
         card = QFrame()
         card.setObjectName("why-card")
         layout = QVBoxLayout(card)

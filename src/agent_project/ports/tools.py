@@ -15,6 +15,7 @@ from agent_project.policy import PolicyState
 from agent_project.ports.backends.base import PortsError
 from agent_project.ports.constants import (
     EJECTED,
+    NETWORK_NONE,
     NOT_EXTERNAL,
     PORT_TOOL_ACTIONS,
     PORTS_OFF_MESSAGE,
@@ -22,6 +23,7 @@ from agent_project.ports.constants import (
     TOOL_DESCRIBE_PORT_DEVICE,
     TOOL_EJECT_VOLUME,
     TOOL_LIST_DISPLAYS,
+    TOOL_LIST_NETWORK,
     TOOL_LIST_PORT_DEVICES,
     TOOL_OPEN_DISPLAY_SETTINGS,
     UNKNOWN_ID,
@@ -31,6 +33,7 @@ from agent_project.ports.tool_args import (
     DescribePortDeviceArgs,
     EjectVolumeArgs,
     ListDisplaysArgs,
+    ListNetworkInterfacesArgs,
     ListPortDevicesArgs,
     OpenDisplaySettingsArgs,
 )
@@ -40,6 +43,7 @@ _ARGS = {
     TOOL_LIST_PORT_DEVICES: ListPortDevicesArgs,
     TOOL_DESCRIBE_PORT_DEVICE: DescribePortDeviceArgs,
     TOOL_LIST_DISPLAYS: ListDisplaysArgs,
+    TOOL_LIST_NETWORK: ListNetworkInterfacesArgs,
     TOOL_EJECT_VOLUME: EjectVolumeArgs,
     TOOL_OPEN_DISPLAY_SETTINGS: OpenDisplaySettingsArgs,
 }
@@ -51,6 +55,9 @@ _CLASSES = {
 _DESCRIPTIONS = {
     TOOL_LIST_PORT_DEVICES: "List USB devices and external volumes (ids, no paths).",
     TOOL_DESCRIBE_PORT_DEVICE: "Describe one USB device or volume by id.",
+    TOOL_LIST_NETWORK: (
+        "List network interfaces: kind (wifi/ethernet/usb-ethernet), link, IPv4."
+    ),
     TOOL_LIST_DISPLAYS: "List displays: resolution, refresh, connection, main/mirror.",
     TOOL_EJECT_VOLUME: (
         "Eject one external volume by id. Python asks the owner first."
@@ -90,8 +97,15 @@ def _run(name: str, args: Any, checks: PolicyState) -> ToolObservation:
             "Ports.",
             usb=[asdict(device) for device in snapshot.usb],
             volumes=[volume.public() for volume in snapshot.volumes],
+            network=[item.public() for item in snapshot.network],
             notes=list(snapshot.notes),
             simulated=snapshot.simulated,
+        )
+    if name == TOOL_LIST_NETWORK:
+        return observation(
+            STATUS_OK,
+            "Network interfaces." if snapshot.network else NETWORK_NONE,
+            interfaces=[item.public() for item in snapshot.network],
         )
     if name == TOOL_LIST_DISPLAYS:
         return observation(

@@ -24,6 +24,7 @@ PORT_TOOLS = [
     "list_port_devices",
     "describe_port_device",
     "list_displays",
+    "list_network_interfaces",
     "eject_volume",
     "open_display_settings",
 ]

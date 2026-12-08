@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import plistlib
 import re
 import subprocess
@@ -13,29 +14,53 @@ from typing import Any
 from agent_project.ports.backends.base import PortsError
 from agent_project.ports.constants import (
     BSD_PATTERN,
+    C_LOCALE,
     CACHE_TTL_S,
     COMMAND_TIMEOUT_S,
     DISPLAY_SETTINGS_URL,
     EJECT_FAILED,
+    IFCONFIG,
+    IPCONFIG,
+    NETWORKSETUP,
     NOT_EXTERNAL,
     NOTE_COMMAND_FAILED,
     SP_DISPLAYS,
     SP_USB,
     SP_USB_HOST,
 )
-from agent_project.ports.models import PortsSnapshot
-from agent_project.ports.parsing import parse_displays, parse_usb, parse_volumes
+from agent_project.ports.models import NetworkInterface, PortsSnapshot
+from agent_project.ports.parsing import (
+    link_network,
+    parse_displays,
+    parse_hardware_ports,
+    parse_ifconfig,
+    parse_usb,
+    parse_volumes,
+    reclassify_usb,
+)
 
 _BSD = re.compile(BSD_PATTERN)
+_INTERFACE = re.compile(r"^en\d+$")
 
 
 def _run(argv: list[str]) -> bytes:
     done = subprocess.run(
-        argv, capture_output=True, timeout=COMMAND_TIMEOUT_S, check=False
+        argv,
+        capture_output=True,
+        timeout=COMMAND_TIMEOUT_S,
+        check=False,
+        env={**os.environ, **C_LOCALE},
     )
     if done.returncode != 0:
         raise PortsError(done.stderr.decode(errors="replace").strip() or argv[0])
     return done.stdout
+
+
+def _ipv4(interface: str) -> str:
+    try:
+        return _run([IPCONFIG, "getifaddr", interface]).decode().strip()
+    except (PortsError, OSError, subprocess.TimeoutExpired):
+        return ""
 
 
 def _profile(data_type: str) -> dict[str, Any]:
@@ -74,12 +99,43 @@ class MacPortsBackend:
             lambda: parse_displays(_profile(SP_DISPLAYS)), "Displays", notes, []
         )
         volumes = self._try(self._volumes, "Volumes", notes, [])
+        network = self._try(self._network, "Network", notes, [])
+        devices = parse_usb(usb) if isinstance(usb, dict) else []
+        devices = reclassify_usb(devices, [interface.port for interface in network])
         return PortsSnapshot(
-            usb=tuple(parse_usb(usb) if isinstance(usb, dict) else ()),
+            usb=tuple(devices),
             displays=tuple(displays),
             volumes=tuple(volumes),
+            network=tuple(link_network(network, devices)),
             notes=tuple(notes),
         )
+
+    @staticmethod
+    def _network() -> list[NetworkInterface]:
+        ports = parse_hardware_ports(
+            _run([NETWORKSETUP, "-listallhardwareports"]).decode(errors="replace")
+        )
+        found: list[NetworkInterface] = []
+        for port, device in ports:
+            if not _INTERFACE.match(device):
+                continue
+            try:
+                shown = _run([IFCONFIG, device]).decode(errors="replace")
+            except (PortsError, OSError, subprocess.TimeoutExpired):
+                continue
+            active, mac = parse_ifconfig(shown)
+            found.append(
+                NetworkInterface(
+                    id="",
+                    name=device,
+                    port=port,
+                    kind="",
+                    active=active,
+                    ipv4=_ipv4(device) if active else "",
+                    mac=mac,
+                )
+            )
+        return found
 
     @staticmethod
     def _try(read, what: str, notes: list[str], empty):
