@@ -956,8 +956,8 @@ COMPANION_FILES_UNIX = (
     "into one folder."
 )
 COMPANION_FILES_WINDOWS = (
-    "Copy companion\\agentic_companion.py, skills.toml and skills-windows.toml "
-    "to that machine, into one folder, and open PowerShell there."
+    "Copy agentic_companion.py, skills.toml and skills-windows.toml (from the "
+    "companion folder) to that machine, into one folder, and open PowerShell there."
 )
 COMPANION_STEP_INSTALL = "1. Install Python 3.11+ and uv (uv fetches Python if needed)."
 COMPANION_STEP_RUN = "3. Start the companion (pick a name):"

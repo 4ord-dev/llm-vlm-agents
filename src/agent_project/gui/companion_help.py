@@ -81,6 +81,8 @@ class CompanionHelp(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.tabs = QTabWidget()
+        self.tabs.tabBar().setUsesScrollButtons(True)
+        self.tabs.tabBar().setExpanding(False)
         self.copy_buttons: dict[str, list[QPushButton]] = {}
         for system in SYSTEMS:
             self.tabs.addTab(self._page(system), system)

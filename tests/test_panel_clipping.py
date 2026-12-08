@@ -43,11 +43,13 @@ def _settle() -> None:
 
 def _assert_buttons_inside_cards(panel) -> None:
     cards = [
-        card for card in panel.findChildren(QFrame) if card.objectName() == "why-card"
+        card
+        for card in panel.findChildren(QFrame)
+        if card.objectName() == "why-card" and card.isVisible()
     ]
     assert cards
     for card in cards:
-        for button in card.findChildren(QPushButton):
+        for button in (b for b in card.findChildren(QPushButton) if b.isVisible()):
             inside = card.rect().contains(button.mapTo(card, button.rect().topLeft()))
             right = button.mapTo(card, button.rect().bottomRight())
             assert inside and card.rect().contains(right), button.text()
@@ -81,4 +83,18 @@ def test_ports_card_buttons_fit_the_card(qapp, width) -> None:
     panel.refresh()
     _settle()
     _assert_buttons_inside_cards(panel)
+    panel.close()
+
+
+@pytest.mark.parametrize("width", _WIDTHS[1:])
+def test_companion_steps_fit_the_dock_width(qapp, tmp_path, width) -> None:
+    hub = DeviceHub(MockBackend(), tmp_path / "devices.json")
+    panel = DevicesPanel(lambda: hub)
+    panel.setFixedSize(width, _HEIGHT)
+    panel.show()
+    panel.refresh()
+    _settle()
+    assert panel._empty.isVisible()
+    _assert_buttons_inside_cards(panel)
+    hub.close()
     panel.close()
