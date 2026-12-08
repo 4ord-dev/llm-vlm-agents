@@ -538,3 +538,31 @@ Changes since the brief of 2026-10-10:
   worst run and the average.
 
 Use the assignments published on the course website as the source of truth.
+
+## Rail, milestones and demo scenarios
+
+The left rail holds one icon per side-panel section (Chats, Devices, Ports,
+Bluetooth; `Ctrl+Alt+1..4`). Clicking the open section collapses the panel.
+Devices, Ports and Bluetooth are off by default: their icons show a padlock and
+their page says how to enable them (Settings → Devices). The selected section is
+saved with the window state.
+
+The flag icon above Settings (`Ctrl+Alt+M`) opens **Milestones and demo**:
+
+- **Runs** starts the agent-loop tests, the vision eval, the live eval, the RAG
+  evals and `--make-traces` as child processes, with a log, progress, Cancel and a
+  results table (case, expected, got, pass, tokens, cost, latency). Runs that call
+  a real model show a "paid" badge and ask once, with an estimate from the last run.
+- **Reports** and **Traces** show `REPORT.md`, `DELIVERABLES.md`,
+  `FEEDBACK-RESPONSE.md`, the architecture notes and each agent trace.
+- **Scenarios** opens a throwaway workspace with the fixtures and types the
+  scenario's prompt into the composer; you press Send. Device scenarios stay
+  locked until their feature is on.
+
+Presenter mode (`Ctrl+Shift+P`) enlarges the type, lists only the open chat,
+shows a step / token / cost HUD and a "Why a local desk agent?" card.
+
+Rehearse without a window or a key:
+
+    uv run python -m agent_project --demo list
+    uv run python -m agent_project --demo run m2-confirm

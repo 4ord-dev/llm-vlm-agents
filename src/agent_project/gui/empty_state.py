@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 from agent_project.consts import GUI_GREETING, GUI_GREETING_SUB, GUI_SUGGESTIONS
 from agent_project.gui.motion import fade_in
+from agent_project.gui.presenter import WhyCard
 from agent_project.gui.theme import TOKENS
 
 
@@ -41,7 +42,12 @@ class EmptyState(QWidget):
                 row.addWidget(chip)
             row.addStretch(1)
             layout.addLayout(row)
+        self._why = WhyCard()
+        layout.addWidget(self._why, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addStretch(2)
+
+    def set_presenter(self, on: bool) -> None:
+        self._why.setVisible(on)
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().showEvent(event)

@@ -81,10 +81,11 @@ def still_motion():
     """Animations jump to their end state in tests, unless a test turns them on."""
     from agent_project.consts import GLASS_INTENSITY_DEFAULT
     from agent_project.gui import motion
-    from agent_project.gui.theme import apply_glass_intensity
+    from agent_project.gui.theme import TOKENS, Tokens, apply_glass_intensity
 
     motion.set_enabled(False)
     motion.set_reduce_motion(False)
     yield
     motion.set_enabled(False)
     apply_glass_intensity(GLASS_INTENSITY_DEFAULT)
+    TOKENS.fonts = Tokens().fonts

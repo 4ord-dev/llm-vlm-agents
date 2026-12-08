@@ -97,6 +97,7 @@ from agent_project.gui.chat_view import ChatTranscript
 from agent_project.gui.citations import PreviewDialog
 from agent_project.gui.composer_panel import ComposerPanel
 from agent_project.gui.confirm_dialog import ConfirmDialog
+from agent_project.gui.demo_support import DemoSupport
 from agent_project.gui.drag_region import DragRegion
 from agent_project.gui.empty_state import EmptyState
 from agent_project.gui.error_bubble import ErrorBubble
@@ -149,7 +150,7 @@ _ATTACH_FILTER = "All files (*.*);;Images (*.png *.jpg *.jpeg *.webp *.gif)"
 _IS_MAC = sys.platform == "darwin"
 
 
-class AgenticWindow(UiPersistence, QWidget):
+class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     """Glass chat window. One process, one workspace at a time."""
 
     _answer = Signal(object)
@@ -234,6 +235,7 @@ class AgenticWindow(UiPersistence, QWidget):
         self._rail = IconRail(workspace_menu, app_menu, sections)
         self._rail.new_chat.connect(self._new_chat)
         self._rail.settings.connect(self._open_settings)
+        self._rail.milestones.connect(self._open_milestones)
         self._dock.settings_requested.connect(self._open_settings)
         self._chat_list.opened.connect(self._open_chat)
         self._chat_list.rename_requested.connect(self._rename_chat)
@@ -259,6 +261,7 @@ class AgenticWindow(UiPersistence, QWidget):
         self._glass.attach(self._dock, TOKENS.radii.panel)
         self._menubar = self._global_menu_bar() if _IS_MAC else None
         self._apply_appearance()
+        self._init_demo()
         self._update_status()
 
     def _lay_out(self) -> None:
@@ -394,6 +397,7 @@ class AgenticWindow(UiPersistence, QWidget):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._update_safe_area()
+        self._hud.place()
         narrow = self.width() <= TOKENS.layout.narrow_window
         if narrow == self._narrow:
             return
@@ -582,6 +586,7 @@ class AgenticWindow(UiPersistence, QWidget):
         if self._activity is not None:
             self._activity.refresh(self._elapsed(), step)
         self._update_status()
+        self._update_hud()
 
     def _show_action(self, names: list, tokens: int, cost_usd: float) -> None:
         self._run_tokens = tokens
@@ -589,6 +594,7 @@ class AgenticWindow(UiPersistence, QWidget):
         if self._activity is not None:
             self._activity.add_calls([str(name) for name in names])
         self._update_status()
+        self._update_hud()
 
     def _show_tool(self, name: str, arguments: Any, observation: str) -> None:
         if self._activity is not None:

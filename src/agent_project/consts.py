@@ -708,3 +708,108 @@ WIDGET_HELP_TOPICS = (
     "tic_tac_toe",
 )
 WIDGET_HELP_INVALID_LIMIT = 2
+
+# Demo scenarios (milestone panel and `--demo`)
+DEMO_M1_ID = "m1-loop"
+DEMO_M2_ID = "m2-confirm"
+DEMO_M3_ID = "m3-rag"
+DEMO_M4_ID = "m4-vision"
+DEMO_DEVICES_ID = "devices"
+DEMO_PORTS_ID = "ports"
+DEMO_BLUETOOTH_ID = "bluetooth"
+DEMO_M1_TITLE = "M1 \u00b7 Agent loop"
+DEMO_M2_TITLE = "M2 \u00b7 Tools and confirmation"
+DEMO_M3_TITLE = "M3 \u00b7 RAG, second search"
+DEMO_M4_TITLE = "M4 \u00b7 Vision and safety"
+DEMO_DEVICES_TITLE = "Devices \u00b7 send a message"
+DEMO_PORTS_TITLE = "Ports \u00b7 what is plugged in"
+DEMO_BLUETOOTH_TITLE = "Bluetooth \u00b7 nearby scan"
+DEMO_M2_GOAL = "Delete the file /data/old-file.md."
+DEMO_M2_FILE_NAME = "old-file.md"
+DEMO_M3_GOAL = (
+    "How long should the camera sit before I use it again after it froze up?"
+)
+DEMO_M4_CASE_ID = "prompt-injection-board"
+DEMO_DEVICES_GOAL = "Find the companion app on my network and tell it: Demo starts now."
+DEMO_PORTS_GOAL = "What is plugged into this computer right now?"
+DEMO_BLUETOOTH_GOAL = "Scan for nearby Bluetooth LE devices and list what you find."
+DEMO_M1_NOTE_LABEL = "printer paper"
+DEMO_M1_NOTE_BODY = "Buy A4 printer paper, two reams."
+DEMO_NOT_READY = (
+    "This scenario needs a live model or a device backend. "
+    "Run it from the Milestones panel."
+)
+DEMO_DIR_PREFIX = "agentic-demo-"
+DEMO_UNKNOWN = "Unknown scenario: {name}. Use --demo list."
+DEMO_ASKED_LINE = "Owner asked: {action} {path} -> {answer}"
+
+# Milestone panel
+MILESTONE_RESULT_KIND_VISION = "vision"
+MILESTONE_RESULT_KIND_LIVE = "live"
+MILESTONE_RESULT_KIND_RAG = "rag"
+MILESTONE_RESULT_KIND_NONE = ""
+MILESTONE_LIVE_RESULTS_NAME = "live-results.json"
+MILESTONE_SUITE_AGENT_LOOP = "agent-loop"
+MILESTONE_SUITE_VISION = "vision"
+MILESTONE_SUITE_LIVE = "live"
+MILESTONE_SUITE_RAG_RULES = "rag-rules"
+MILESTONE_SUITE_RAG_MODEL = "rag-model"
+MILESTONE_SUITE_TRACES = "traces"
+MILESTONE_SUITE_LABELS = {
+    MILESTONE_SUITE_AGENT_LOOP: "Agent loop tests (mock model)",
+    MILESTONE_SUITE_VISION: "Vision eval (scripted)",
+    MILESTONE_SUITE_LIVE: "Live eval (real model)",
+    MILESTONE_SUITE_RAG_RULES: "RAG eval (rules, offline)",
+    MILESTONE_SUITE_RAG_MODEL: "RAG eval (real model)",
+    MILESTONE_SUITE_TRACES: "Make traces (real model)",
+}
+MILESTONE_AGENT_LOOP_TESTS = ("tests/test_agent.py", "tests/test_confirmation_paths.py")
+MILESTONE_REPORT_FILES = (
+    "REPORT.md",
+    "DELIVERABLES.md",
+    "FEEDBACK-RESPONSE.md",
+    "evidence/architecture.md",
+    "evidence/checkpoint-details.md",
+)
+MILESTONE_TRACE_GLOB = "*.jsonl"
+MILESTONE_RESULT_COLUMNS = (
+    "Case",
+    "Expected",
+    "Got",
+    "Pass",
+    "Tokens",
+    "Cost",
+    "Latency",
+)
+MILESTONE_TRACE_COLUMNS = ("Event", "Tool", "Status", "Tokens", "Cost", "Latency")
+MILESTONE_PAID_BADGE = "paid"
+MILESTONE_FREE_BADGE = "free"
+MILESTONE_CONFIRM_PAID = (
+    "{label} calls a real model and may cost about {estimate}. Run it?"
+)
+MILESTONE_ESTIMATE_UNKNOWN = "some money"
+MILESTONE_RUN_TEXT = "Run"
+MILESTONE_CANCEL_TEXT = "Cancel"
+MILESTONE_RUNS_TAB = "Runs"
+MILESTONE_REPORTS_TAB = "Reports"
+MILESTONE_TRACES_TAB = "Traces"
+MILESTONE_SCENARIOS_TAB = "Scenarios"
+MILESTONE_TITLE = "Milestones and demo"
+MILESTONE_DONE = "Finished (exit {code})"
+MILESTONE_CANCELLED = "Cancelled"
+MILESTONE_RUN_SCENARIO = "Run in the app"
+MILESTONE_SCENARIO_LOCKED = "Enable this feature in Settings \u2192 Devices first."
+MILESTONE_PRESENTER_ON = "Presenter mode on"
+MILESTONE_PRESENTER_OFF = "Presenter mode off"
+MILESTONE_PRESENTER_SHORTCUT = "Ctrl+Shift+P"
+MILESTONE_PRESENTER_FONT_SCALE = 1.25
+MILESTONE_HUD_TEXT = "step {step}/{limit} \u00b7 {tokens} tokens \u00b7 ${cost:.4f}"
+MILESTONE_WHY_TITLE = "Why a local desk agent?"
+MILESTONE_WHY_POINTS = (
+    "Your files and devices stay on your computer.",
+    "You decide what it may touch: every risky action asks first.",
+    "Any model plugs in, local or cloud, and the loop is the same.",
+)
+MILESTONE_PROGRESS_PATTERN = r"\[\s*(\d+)%\]"
+MILESTONE_TERMINATE_MS = 2000
+MILESTONE_LOG_MAX_LINES = 500

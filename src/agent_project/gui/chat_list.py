@@ -36,6 +36,7 @@ class ChatListPanel(QWidget):
         super().__init__()
         self._chats: list[dict[str, str]] = []
         self._current_id = ""
+        self._presenter = False
         self._search = QLineEdit()
         self._search.setObjectName("search")
         self._search.setPlaceholderText(GUI_CHAT_SEARCH_PLACEHOLDER)
@@ -87,9 +88,17 @@ class ChatListPanel(QWidget):
         )
         return menu
 
+    def set_presenter(self, on: bool) -> None:
+        """While presenting, only the open chat is listed (no personal titles)."""
+        self._presenter = on
+        self._render()
+
     def _render(self, *_args) -> None:
         self._list.clear()
-        for label, chats in group_chats(self._chats, self._search.text()):
+        listed = self._chats
+        if self._presenter:
+            listed = [chat for chat in listed if chat["id"] == self._current_id]
+        for label, chats in group_chats(listed, self._search.text()):
             self._add_header(label)
             for chat in chats:
                 self._add_chat(chat)

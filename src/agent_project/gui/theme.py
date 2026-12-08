@@ -70,6 +70,9 @@ class Layout:
     composer_button: int = 36
     icon_size: int = 20
     badge: int = 10
+    milestones_width: int = 980
+    why_card_width: int = 520
+    milestones_height: int = 720
     hairline: int = 1
     tooltip_offset: int = 18
     tooltip_max_width: int = 320
@@ -336,6 +339,8 @@ QTableWidget {{
     border-radius: {r.control}px;
     border: 1px solid {c["glass_stroke_soft"]};
 }}
+QHeaderView {{ background: transparent; }}
+QTableCornerButton::section {{ background: transparent; border: none; }}
 QHeaderView::section {{
     background: transparent;
     color: {c["text_secondary"]};
@@ -454,6 +459,38 @@ QLabel#group-header {{
     font-size: {f.tiny}px;
     font-weight: 600;
     padding: 0 {s.xs}px;
+}}
+QHeaderView::section {{
+    background: transparent;
+    color: {c["text_secondary"]};
+    border: none;
+    padding: {s.xs}px {s.sm}px;
+}}
+QTableWidget {{
+    background: transparent;
+    border: none;
+    gridline-color: {c["glass_stroke_soft"]};
+}}
+QProgressBar {{
+    background: {c["glass_fill"]};
+    border: none;
+    border-radius: {r.pill}px;
+    max-height: {s.sm}px;
+    text-align: center;
+}}
+QProgressBar::chunk {{ background: {c["accent"]}; border-radius: {r.pill}px; }}
+QLabel#presenter-hud {{
+    background: {c["accent"]};
+    color: {c["bg_bottom"]};
+    border-radius: {r.pill}px;
+    padding: {s.xs}px {s.md}px;
+    font-size: {f.small}px;
+    font-weight: 600;
+}}
+QFrame#why-card {{
+    background: {c["glass_fill"]};
+    border: {lay.hairline}px solid {c["glass_stroke"]};
+    border-radius: {r.bubble}px;
 }}
 QFrame#rail-divider {{ background: {c["text_muted"]}; border: none; }}
 QLabel#dot-on {{ background: {c["success"]}; border-radius: {lay.dot // 2}px; }}
