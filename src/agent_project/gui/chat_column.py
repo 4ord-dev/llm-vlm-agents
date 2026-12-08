@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QWidget
 
 from agent_project.consts import GUI_COLUMN_STRETCH
 from agent_project.gui.theme import TOKENS
+from agent_project.gui.top_fade import TopFade
 
 _STRETCH_SIDES = 2
 
@@ -26,7 +27,9 @@ class ChatColumn(QWidget):
         composer.setMaximumWidth(
             TOKENS.layout.column_max_width + 2 * TOKENS.layout.shadow_blur
         )
+        self._fade = TopFade(self)
         body.lower()
+        self._fade.stackUnder(topbar)
         topbar.raise_()
         composer.raise_()
         composer.installEventFilter(self)
@@ -49,6 +52,7 @@ class ChatColumn(QWidget):
         self._body.setGeometry(0, 0, width, height)
         top = self._topbar.height()
         self._topbar.setGeometry(0, 0, width, top)
+        self._fade.setGeometry(0, 0, width, top + TOKENS.layout.edge_fade)
         self.resized.emit(self.content_height())
         share = width * GUI_COLUMN_STRETCH // (GUI_COLUMN_STRETCH + _STRETCH_SIDES)
         composer_width = min(self._composer.maximumWidth(), share)

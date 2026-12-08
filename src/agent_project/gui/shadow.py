@@ -17,13 +17,15 @@ def builds() -> int:
     return _state["builds"]
 
 
-def _soften(image: QImage) -> QImage:
+def soften(
+    image: QImage, downscale: int = DOWNSCALE, passes: int = BLUR_PASSES
+) -> QImage:
     """A cheap blur: shrink and enlarge with smooth filtering, a few times."""
     blurred = image
-    for _ in range(BLUR_PASSES):
+    for _ in range(passes):
         small = blurred.scaled(
-            max(blurred.width() // DOWNSCALE, 1),
-            max(blurred.height() // DOWNSCALE, 1),
+            max(blurred.width() // downscale, 1),
+            max(blurred.height() // downscale, 1),
             Qt.AspectRatioMode.IgnoreAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )
@@ -51,4 +53,4 @@ def shadow_pixmap(
     painter.setBrush(QColor(0, 0, 0, alpha))
     painter.drawRoundedRect(QRectF(blur, blur, width, height), radius, radius)
     painter.end()
-    return QPixmap.fromImage(_soften(image))
+    return QPixmap.fromImage(soften(image))

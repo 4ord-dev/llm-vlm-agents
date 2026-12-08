@@ -80,12 +80,6 @@ def test_tooltip_filter_shows_the_glass_card(make_window, qapp) -> None:
     assert not tooltips.tip.isVisible()
 
 
-def test_composer_is_not_native_glass(make_window) -> None:
-    window = make_window()
-    window.show()
-    assert id(window._composer) not in window._glass.panel_active
-
-
 def test_composer_grows_clamps_and_shrinks(make_window) -> None:
     window = make_window()
     window.show()

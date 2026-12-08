@@ -204,10 +204,8 @@ def test_glass_is_a_no_op_without_the_extra(qapp, monkeypatch) -> None:
     probe = QWidget()
     assert controller.wanted is False
     controller.prepare(probe)
-    controller.attach(probe, 10)
     controller.activate(probe, 16)
     assert controller.window_active is False
-    assert controller.panel_active == {}
 
 
 def test_glass_is_off_on_other_platforms_and_when_disabled(monkeypatch) -> None:

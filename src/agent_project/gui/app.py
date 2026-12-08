@@ -107,6 +107,7 @@ from agent_project.gui.actions import (
     subset_menu,
 )
 from agent_project.gui.activity import ActivityPanel
+from agent_project.gui.backdrop import BackdropBlur
 from agent_project.gui.bluetooth_panel import BluetoothPanel
 from agent_project.gui.chat_column import ChatColumn
 from agent_project.gui.chat_list import ChatListPanel
@@ -329,6 +330,9 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._column.insets_changed.connect(self._log.set_insets)
         self._column.glass_changed.connect(self._log.set_column_edges)
         self._column.insets_changed.connect(self._empty.set_insets)
+        self._backdrop = BackdropBlur(self._log)
+        self._composer.set_backdrop(self._backdrop)
+        self._topbar.set_backdrop(self._backdrop)
         self._column.setParent(self)
         self._rail.setParent(self)
         self._shell = ShellLayout(self, self._rail, self._dock, self._column)
@@ -409,6 +413,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         )
         for panel in self._panels():
             panel.set_solid(self._solid)
+        self._topbar.set_solid(self._solid)
         self.update()
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt naming

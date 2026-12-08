@@ -126,6 +126,12 @@ class GlassScale:
     shadow_offset_y: int = 4
     shadow_alpha: int = 64
     send_hover_alpha: int = 40
+    backdrop_tint_low: float = 0.35
+    backdrop_tint_high: float = 0.55
+    backdrop_downscale: int = 6
+    backdrop_passes: int = 3
+    highlight_alpha: int = 46
+    top_fade_alpha: int = 190
 
 
 @dataclass(frozen=True)
@@ -148,6 +154,7 @@ class Tokens:
     glass_stroke: Rgba = (255, 255, 255, 46)
     glass_stroke_soft: Rgba = (255, 255, 255, 26)
     chrome_fill: Rgba = (14, 17, 24, 178)
+    backdrop_fill: Rgba = (14, 17, 24, 120)
     chrome_stroke: Rgba = (255, 255, 255, 60)
     text_primary: Rgba = (244, 247, 251, 255)
     text_secondary: Rgba = (154, 163, 178, 255)
@@ -202,6 +209,11 @@ def apply_glass_intensity(intensity: int, tokens: Tokens = TOKENS) -> None:
         + (scale.chrome_alpha_high - scale.chrome_alpha_low) * level
     )
     tokens.chrome_fill = (*base.chrome_fill[:3], round(255 * chrome))
+    tint = (
+        scale.backdrop_tint_high
+        + (scale.backdrop_tint_low - scale.backdrop_tint_high) * level
+    )
+    tokens.backdrop_fill = (*base.chrome_fill[:3], round(255 * tint))
     boost = 1 + (scale.stroke_boost - 1) * (1 - level)
     tokens.glass_stroke = _scaled_alpha(base.glass_stroke, boost)
     tokens.glass_stroke_soft = _scaled_alpha(base.glass_stroke_soft, boost)
@@ -291,6 +303,10 @@ QPushButton#pill {{
     border: 1px solid {c["chrome_stroke"]};
     border-radius: {pill_radius(lay.pill_height)}px;
     padding: {s.xs + 2}px {s.md + 2}px;
+}}
+QPushButton#pill[backdrop="true"] {{
+    background: transparent;
+    border: 1px solid transparent;
 }}
 QPushButton#pill::menu-indicator {{ image: none; width: 0; }}
 QPushButton#icon-button {{

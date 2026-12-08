@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QAction, QActionGroup
-from PySide6.QtWidgets import QMenu, QPushButton
+from PySide6.QtWidgets import QMenu
 
 from agent_project.consts import (
     GUI_NO_MODEL_LABEL,
@@ -15,12 +15,13 @@ from agent_project.consts import (
     GUI_STATS_IDLE,
     PROVIDERS,
 )
+from agent_project.gui.glass_pill import GlassPill
 from agent_project.gui.popups import GlassMenu
 
 _SEPARATOR = " · "
 
 
-class ModelPill(QPushButton):
+class ModelPill(GlassPill):
     """Shows `provider · model ▾`. Its tooltip carries the last run's stats."""
 
     provider_chosen = Signal(str)
@@ -29,7 +30,6 @@ class ModelPill(QPushButton):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setObjectName("pill")
         self._provider = ""
         self._models: dict[str, str] = {}
         self.clicked.connect(self._popup)

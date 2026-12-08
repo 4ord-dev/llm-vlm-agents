@@ -7,6 +7,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from agent_project.consts import GUI_EXPORT_PILL, GUI_PILL_ARROW
+from agent_project.gui.glass_pill import GlassPill
 from agent_project.gui.model_pill import ModelPill
 from agent_project.gui.popups import GlassMenu
 from agent_project.gui.theme import TOKENS
@@ -18,8 +19,7 @@ class TopBar(QWidget):
     def __init__(self, export_actions: list[QAction]) -> None:
         super().__init__()
         self.model_pill = ModelPill()
-        self.share_pill = QPushButton(f"{GUI_EXPORT_PILL} {GUI_PILL_ARROW}")
-        self.share_pill.setObjectName("pill")
+        self.share_pill = GlassPill(f"{GUI_EXPORT_PILL} {GUI_PILL_ARROW}")
         self._share_menu = GlassMenu(self)
         for action in export_actions:
             self._share_menu.addAction(action)
@@ -43,6 +43,15 @@ class TopBar(QWidget):
         layout.addWidget(self.model_pill, 0, Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(right, 1)
         self.set_height(TOKENS.layout.titlebar_min)
+
+    def set_backdrop(self, backdrop) -> None:
+        """Blur the transcript under the model pill and Share."""
+        for pill in (self.model_pill, self.share_pill):
+            pill.set_backdrop(backdrop)
+
+    def set_solid(self, solid: bool) -> None:
+        for pill in (self.model_pill, self.share_pill):
+            pill.set_solid(solid)
 
     def set_height(self, height: int) -> None:
         self.setFixedHeight(height)

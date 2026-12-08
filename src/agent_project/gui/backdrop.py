@@ -1,0 +1,179 @@
+"""A Qt-side backdrop blur: glass that blurs the chat text scrolling under it.
+
+Native glass sits below Qt's content view and can only blur the desktop. This
+renders the part of the transcript viewport that lies under a glass surface,
+blurs it, caches it, and rebuilds at most once per event-loop turn.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from PySide6.QtCore import (
+    QEvent,
+    QObject,
+    QPoint,
+    QRect,
+    QRectF,
+    QSize,
+    QTimer,
+)
+from PySide6.QtGui import (
+    QColor,
+    QImage,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QRegion,
+)
+from PySide6.QtWidgets import QAbstractScrollArea, QWidget
+
+from agent_project.gui.shadow import soften
+from agent_project.gui.theme import TOKENS, qt_color
+
+_state = {"builds": 0}
+
+
+def builds() -> int:
+    """How many rebuild passes ran (one per frame at most); tests watch this."""
+    return _state["builds"]
+
+
+class _Slot:
+    def __init__(self, rect_of: Callable[[], QRectF]) -> None:
+        self.rect_of = rect_of
+        self.pixmap: QPixmap | None = None
+        self.key: tuple | None = None
+
+
+class BackdropBlur(QObject):
+    """Blurred copies of the transcript region under each registered widget."""
+
+    def __init__(self, source: QAbstractScrollArea) -> None:
+        super().__init__(source)
+        self._source = source
+        self._viewport = source.viewport()
+        self._slots: dict[QWidget, _Slot] = {}
+        self._pending = False
+        self._rendering = False
+        self._version = 0
+        source.verticalScrollBar().valueChanged.connect(self.invalidate)
+        source.verticalScrollBar().rangeChanged.connect(self.invalidate)
+        self._viewport.installEventFilter(self)
+
+    def register(self, target: QWidget, rect_of: Callable[[], QRectF]) -> None:
+        """Blur what lies under `rect_of()` (target coordinates)."""
+        self._slots[target] = _Slot(rect_of)
+        self.invalidate()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if (
+            watched is self._viewport
+            and not self._rendering
+            and event.type() in (QEvent.Type.Paint, QEvent.Type.Resize)
+        ):
+            self.invalidate()
+        return False
+
+    def invalidate(self, *_args) -> None:
+        """Content or scroll changed: rebuild once, after the current events."""
+        self._version += 1
+        if self._pending:
+            return
+        self._pending = True
+        QTimer.singleShot(0, self._rebuild)
+
+    def pixmap(self, target: QWidget) -> QPixmap | None:
+        """The cached blur for `target`; a stale one is kept until the rebuild."""
+        slot = self._slots.get(target)
+        if slot is None:
+            return None
+        if slot.key is None or slot.key[:4] != self._geometry_key(target, slot):
+            self.invalidate()
+        return slot.pixmap
+
+    def _geometry_key(self, target: QWidget, slot: _Slot) -> tuple:
+        rect = slot.rect_of()
+        origin = self._origin(target, rect)
+        return (
+            origin.x(),
+            origin.y(),
+            rect.size().toSize().toTuple(),
+            target.devicePixelRatioF(),
+        )
+
+    def _origin(self, target: QWidget, rect: QRectF) -> QPoint:
+        """Where `rect` starts inside the source viewport."""
+        window = target.window()
+        in_window = target.mapTo(window, rect.topLeft().toPoint())
+        return in_window - self._viewport.mapTo(window, QPoint(0, 0))
+
+    def _rebuild(self) -> None:
+        self._pending = False
+        _state["builds"] += 1
+        for target, slot in self._slots.items():
+            if not target.isVisible():
+                continue
+            self._build(target, slot)
+            target.update()
+
+    def _build(self, target: QWidget, slot: _Slot) -> None:
+        rect = slot.rect_of()
+        ratio = target.devicePixelRatioF()
+        pad = TOKENS.glass.backdrop_downscale * TOKENS.glass.backdrop_passes
+        size = rect.size().toSize()
+        origin = self._origin(target, rect)
+        padded = QRect(origin - QPoint(pad, pad), size + QSize(2 * pad, 2 * pad))
+        image = QImage(
+            round(padded.width() * ratio),
+            round(padded.height() * ratio),
+            QImage.Format.Format_ARGB32_Premultiplied,
+        )
+        image.setDevicePixelRatio(ratio)
+        image.fill(qt_color(TOKENS.solid_bg))
+        self._rendering = True
+        try:
+            self._viewport.render(image, QPoint(0, 0), QRegion(padded))
+        finally:
+            self._rendering = False
+        image.setDevicePixelRatio(1.0)
+        blurred = soften(
+            image, TOKENS.glass.backdrop_downscale, TOKENS.glass.backdrop_passes
+        )
+        crop = QRect(
+            round(pad * ratio),
+            round(pad * ratio),
+            round(size.width() * ratio),
+            round(size.height() * ratio),
+        )
+        slot.pixmap = QPixmap.fromImage(blurred.copy(crop))
+        slot.pixmap.setDevicePixelRatio(ratio)
+        slot.key = (*self._geometry_key(target, slot), self._version)
+
+
+def paint_glass(
+    painter: QPainter,
+    rect: QRectF,
+    radius: float,
+    blurred: QPixmap | None,
+    stroke: tuple[int, int, int, int],
+) -> None:
+    """Blur clipped to the rounded rect, a light tint, a stroke and a top highlight."""
+    path = QPainterPath()
+    path.addRoundedRect(rect, radius, radius)
+    painter.save()
+    painter.setClipPath(path)
+    if blurred is not None:
+        painter.drawPixmap(rect.topLeft(), blurred)
+    painter.fillPath(path, qt_color(TOKENS.backdrop_fill))
+    painter.restore()
+    painter.setPen(QPen(qt_color(stroke), 1.0))
+    painter.drawPath(path)
+    highlight = QColor(255, 255, 255, TOKENS.glass.highlight_alpha)
+    painter.setPen(QPen(highlight, 1.0))
+    y = rect.top() + 1.5
+    painter.drawLine(
+        QPoint(round(rect.left() + radius), round(y)),
+        QPoint(round(rect.right() - radius), round(y)),
+    )

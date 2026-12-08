@@ -52,13 +52,12 @@ def _controller(monkeypatch, library, setting="auto") -> glass.GlassController:
 def test_controller_prepares_and_activates_a_fake_library(qapp, monkeypatch) -> None:
     library = FakeGlassLibrary()
     controller = _controller(monkeypatch, library)
-    window, panel = QWidget(), QWidget()
-    controller.attach(panel, 12)
+    window = QWidget()
     controller.prepare(window)
     assert library.prepared == 1
     assert window.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
     controller.activate(window, 16)
-    assert controller.window_active and controller.panel_active[id(panel)]
+    assert controller.window_active
     assert controller.status().startswith("Glass: native")
 
 

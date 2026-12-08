@@ -37,7 +37,6 @@ from agent_project.consts import (
 from agent_project.gui.activity import ActivityPanel
 from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.citations import CitationBar
-from agent_project.gui.edge_fade import EdgeFade
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.legacy_widget import LegacyWidgetCard
 from agent_project.gui.motion import message_appear
@@ -196,7 +195,6 @@ class ChatTranscript(QScrollArea):
         self._layout.setSpacing(TOKENS.spacing.md)
         self._insets = (0, 0)
         self._edges: tuple[int, int] | None = None
-        self._fade = EdgeFade(self.viewport())
         self._center_column(self.width())
         self._layout.addStretch(1)
         self.setWidget(self._host)
@@ -215,7 +213,6 @@ class ChatTranscript(QScrollArea):
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().resizeEvent(event)
         self._center_column(event.size().width())
-        self._fade.refresh()
         self._regeometry.start()
 
     def _refresh_bodies(self) -> None:
@@ -228,7 +225,6 @@ class ChatTranscript(QScrollArea):
         """Overlay heights: messages rest clear of them but scroll underneath."""
         self._insets = (top, bottom)
         self._center_column(self.width())
-        self._fade.set_insets(top, bottom)
 
     def set_column_edges(self, left: int, right: int) -> None:
         """The composer's visible glass edges: replies line up with them."""

@@ -149,9 +149,7 @@ class GlassController:
         self._fallback_view: Any | None = None
         self._kind = ""
         self._activated = False
-        self._panels: list[tuple[QWidget, float]] = []
         self.window_active = False
-        self.panel_active: dict[int, bool] = {}
 
     @property
     def wanted(self) -> bool:
@@ -183,10 +181,6 @@ class GlassController:
         if self.wanted:
             window.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
-    def attach(self, widget: QWidget, radius: float) -> None:
-        """Register a panel that should get its own glass layer."""
-        self._panels.append((widget, radius))
-
     def activate(self, window: QWidget, window_radius: float) -> None:
         """After the first show: apply glass to the window and the panels."""
         self._activated = True
@@ -211,8 +205,6 @@ class GlassController:
         if not self.window_active:
             return
         self._kind = self._first_effect_kind(window)
-        for widget, radius in self._panels:
-            self.panel_active[id(widget)] = self._apply_panel(widget, options, radius)
 
     @staticmethod
     def _first_effect_kind(window: QWidget) -> str:
@@ -269,15 +261,6 @@ class GlassController:
         except Exception:  # noqa: BLE001 - glass stays as it was
             return False
         return bool(views)
-
-    def _apply_panel(self, widget: QWidget, options: Any, radius: float) -> bool:
-        try:
-            result = self._library.apply_glass_to_widget(
-                widget, options(corner_radius=radius)
-            )
-        except Exception:  # noqa: BLE001
-            return False
-        return result is not None
 
 
 def diagnose_glass(setting: str) -> list[str]:
