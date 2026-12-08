@@ -9,8 +9,6 @@ import openai
 
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
-    STATUS_CONFIRMATION_REQUIRED,
-    STATUS_DENIED,
     STATUS_INVALID,
     STATUS_NOT_FOUND,
     STATUS_OK,
@@ -23,7 +21,6 @@ from agent_project.devices.constants import (
     CLASS_PAIR,
     CLASS_READ,
     COMMAND_CLASSES,
-    DENIED_BY_LEVEL,
     DEVICE_TOOL_ACTIONS,
     DEVICES_OFF_MESSAGE,
     DISCOVER_MAX_S,
@@ -35,12 +32,9 @@ from agent_project.devices.constants import (
     TOOL_LIST_DEVICES,
     TOOL_PAIR_DEVICE,
     TOOL_SEND_TO_DEVICE,
-    VERDICT_ALLOW,
-    VERDICT_ASK,
-    VERDICT_DENY,
 )
+from agent_project.devices.gating import GatedCall, run_gated
 from agent_project.devices.models import Device
-from agent_project.devices.policy import decide
 from agent_project.devices.tool_args import (
     DeviceInfoArgs,
     DisconnectDeviceArgs,
@@ -50,7 +44,7 @@ from agent_project.devices.tool_args import (
     PairDeviceArgs,
     SendToDeviceArgs,
 )
-from agent_project.policy import PolicyState, injection_text
+from agent_project.policy import PolicyState
 from agent_project.results import ToolObservation, observation
 
 _ARGS = {
@@ -162,14 +156,6 @@ def _run(name: str, args: Any, device: Device | None, checks: PolicyState):
     return observation(STATUS_OK, "Forgotten.", device=args.device_id)
 
 
-def _verdict(level: str, device: Device | None, klass: str, checks: PolicyState):
-    verdict = decide(level, bool(device and device.trusted), klass)
-    tainted = checks.taint_guard and checks.tainted_by is not None
-    if verdict == VERDICT_ALLOW and klass != CLASS_READ and tainted:
-        return VERDICT_ASK
-    return verdict
-
-
 def run_device_tool(
     name: str,
     arguments: str | dict[str, Any],
@@ -187,28 +173,19 @@ def run_device_tool(
     )
     try:
         device = _find(name, args, checks)
-        klass = _classify(name, args)
-        level = checks.devices.level
-        verdict = _verdict(level, device, klass, checks)
-        if verdict == VERDICT_DENY:
-            return observation(
-                STATUS_DENIED, DENIED_BY_LEVEL.format(level=level, tool=name)
-            )
-        action = DEVICE_TOOL_ACTIONS.get(name)
-        subject = _subject(name, args, device) if device else ""
-        if verdict == VERDICT_ASK and not gate.is_granted(action, subject):
-            return observation(
-                STATUS_CONFIRMATION_REQUIRED,
-                f"Python blocked {name} until the owner confirms.",
-                confirm_subject=subject,
-            )
-        result = _run(name, args, device, checks)
-        if verdict == VERDICT_ASK:
-            gate.deny(action, subject)
-        _scan(result, checks)
-        if verdict == VERDICT_ALLOW and klass != CLASS_READ:
-            return _with_auto(result, level, subject)
-        return result
+        return run_gated(
+            GatedCall(
+                tool=name,
+                action=DEVICE_TOOL_ACTIONS.get(name),
+                subject=_subject(name, args, device) if device else "",
+                action_class=_classify(name, args),
+                trusted=bool(device and device.trusted),
+                level=checks.devices.level,
+            ),
+            gate,
+            checks,
+            lambda: _run(name, args, device, checks),
+        )
     except BackendError as error:
         return observation(STATUS_NOT_FOUND, str(error))
 
@@ -218,19 +195,3 @@ def _find(name: str, args: Any, checks: PolicyState) -> Device | None:
     if device_id is None:
         return None
     return checks.devices.hub.device(device_id)
-
-
-def _scan(result: ToolObservation, checks: PolicyState) -> None:
-    """Text that came from a device may carry an injected instruction."""
-    marker = injection_text(result.text)
-    if marker is not None:
-        checks.taint(marker)
-
-
-def _with_auto(result: ToolObservation, level: str, subject: str) -> ToolObservation:
-    return ToolObservation(
-        text=result.text,
-        status=result.status,
-        confirm_subject=subject,
-        auto_policy=level,
-    )
