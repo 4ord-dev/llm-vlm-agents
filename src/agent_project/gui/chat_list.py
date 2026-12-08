@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
@@ -42,6 +42,11 @@ class ChatListPanel(QWidget):
         self._search.setPlaceholderText(GUI_CHAT_SEARCH_PLACEHOLDER)
         self._search.textChanged.connect(self._render)
         self._list = QListWidget()
+        self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._list.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self._list.setWordWrap(False)
+        self._list.setHorizontalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+        self._list.viewport().installEventFilter(self)
         self._list.itemClicked.connect(self._clicked)
         self._list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._list.customContextMenuRequested.connect(self._show_menu)
@@ -51,6 +56,20 @@ class ChatListPanel(QWidget):
         layout.setSpacing(TOKENS.spacing.sm)
         layout.addWidget(self._search)
         layout.addWidget(self._list, 1)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if watched is self._list.viewport() and event.type() == QEvent.Type.Resize:
+            self._fit_items()
+        return super().eventFilter(watched, event)
+
+    def _fit_items(self) -> None:
+        """Every chat row is exactly as wide as the viewport; long titles elide."""
+        width = self._list.viewport().width()
+        height = self._list.fontMetrics().height() + ITEM_PAD
+        for row in range(self._list.count()):
+            item = self._list.item(row)
+            if item.data(Qt.ItemDataRole.UserRole):
+                item.setSizeHint(QSize(width, height))
 
     def set_chats(self, chats: list[dict[str, str]], current_id: str) -> None:
         self._chats = list(chats)
@@ -116,6 +135,13 @@ class ChatListPanel(QWidget):
     def _add_chat(self, chat: dict[str, str]) -> None:
         item = QListWidgetItem(str(chat.get("title") or NEW_CHAT_TITLE))
         item.setData(Qt.ItemDataRole.UserRole, chat["id"])
+        item.setToolTip(item.text())
+        item.setSizeHint(
+            QSize(
+                self._list.viewport().width(),
+                self._list.fontMetrics().height() + ITEM_PAD,
+            )
+        )
         self._list.addItem(item)
         if chat["id"] == self._current_id:
             self._list.setCurrentItem(item)
