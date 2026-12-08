@@ -290,6 +290,7 @@ class ChatController:
                     ports=self._ports_context(),
                     bluetooth=self._bluetooth_context(),
                     printing=self._print_context(),
+                    documents=True,
                 ),
                 single_action=_single_action(
                     self._settings.single_action, bool(images)

@@ -26,6 +26,9 @@ WRITE_TOOLS = {
     "update_note",
     "remove_note",
     "eject_volume",
+    "create_document",
+    "edit_document",
+    "write_cells",
     "prepare_print",
     "print_document",
 }

@@ -54,6 +54,11 @@ from agent_project.devices.tools import (
     device_specs,
     run_device_tool,
 )
+from agent_project.documents.tools import (
+    DOCUMENT_TOOL_NAMES,
+    document_specs,
+    run_document_tool,
+)
 from agent_project.interactive import compile_interactive
 from agent_project.llm import ModelClient
 from agent_project.mcp_client import (
@@ -333,6 +338,8 @@ def specs_for(policy: PolicyState) -> list[dict[str, Any]]:
         specs = [*specs, *bt_specs()]
     if policy.printing is not None:
         specs = [*specs, *print_specs()]
+    if policy.documents:
+        specs = [*specs, *document_specs()]
     return specs
 
 
@@ -379,6 +386,8 @@ def execute_tool(
             return run_bt_tool(name, arguments, confirm, checks)
         if name in PRINT_TOOL_NAMES:
             return run_print_tool(name, arguments, store, confirm, checks)
+        if name in DOCUMENT_TOOL_NAMES:
+            return run_document_tool(name, arguments, store, confirm, checks)
         if name in SENSITIVE_TOOLS:
             blocked = checks.sensitive_block()
             if blocked is not None:

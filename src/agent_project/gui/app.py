@@ -86,6 +86,7 @@ from agent_project.consts import (
     PROVIDERS,
     SECTION_CHATS,
     SECTION_NONE,
+    STATUS_OK,
     TOOL_PRINT_DOCUMENT,
     TOOL_SHOW_INTERACTIVE,
     TOOL_SHOW_WIDGET,
@@ -118,6 +119,7 @@ from agent_project.gui.devices_panel import DevicesPanel
 from agent_project.gui.drag_region import DragRegion
 from agent_project.gui.empty_state import EmptyState
 from agent_project.gui.error_bubble import ErrorBubble
+from agent_project.gui.file_card import FileCard
 from agent_project.gui.glass import GlassController
 from agent_project.gui.glass import reduce_motion as system_reduce_motion
 from agent_project.gui.icon_rail import IconRail
@@ -660,6 +662,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     def _show_tool(self, name: str, arguments: Any, observation: str) -> None:
         if name == TOOL_PRINT_DOCUMENT:
             self._show_print_result(arguments, observation)
+        self._show_file_card(observation)
         if self._activity is not None:
             self._activity.finish_call(name, arguments, observation)
 
@@ -673,6 +676,29 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         card = self._print_cards.get(str(call.get("print_id")))
         if card is not None:
             card.show_result(str(reply.get("message", "")))
+
+    def _show_file_card(self, observation: str) -> None:
+        """A card for a document, spreadsheet or PDF the agent just wrote."""
+        try:
+            reply = json.loads(observation)
+        except json.JSONDecodeError:
+            return
+        if not isinstance(reply, dict) or reply.get("status") != STATUS_OK:
+            return
+        kind, path = reply.get("file_kind"), reply.get("path")
+        if not isinstance(kind, str) or not isinstance(path, str):
+            return
+        card = FileCard(path, kind, str(reply.get("message", "")))
+        card.open_requested.connect(self._open_written_file)
+        self._log.add_card(card)
+
+    def _open_written_file(self, virtual: str) -> None:
+        try:
+            target = resolve_for_open(self._chat.store, virtual)
+        except OpenTargetError as error:
+            self._toast.show_message(str(error))
+            return
+        open_actions.open_host(target.host)
 
     def _finish_run(self, steps: int) -> None:
         if self._activity is not None:

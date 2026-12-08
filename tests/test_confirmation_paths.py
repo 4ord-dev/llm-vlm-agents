@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from docx import Document
+from openpyxl import load_workbook
 
 import agent_project.tools as tools_module
 from agent_project.agent import run_agent
@@ -19,9 +21,13 @@ from agent_project.consts import (
     STATUS_OK,
     TOOL_ACTIONS,
     TOOL_ADD_MCP_SERVER,
+    TOOL_ADD_SHEET,
     TOOL_CALL_MCP_TOOL,
+    TOOL_CREATE_DOCUMENT,
     TOOL_CREATE_NOTE,
+    TOOL_CREATE_SPREADSHEET,
     TOOL_DELETE_FILE,
+    TOOL_EDIT_DOCUMENT,
     TOOL_PRINT_DOCUMENT,
     TOOL_REMOVE_MCP_SERVER,
     TOOL_REMOVE_NOTE,
@@ -29,6 +35,7 @@ from agent_project.consts import (
     TOOL_SET_DESK_MCP,
     TOOL_UPDATE_MCP_SERVER,
     TOOL_UPDATE_NOTE,
+    TOOL_WRITE_CELLS,
 )
 from agent_project.llm import MockClient
 from agent_project.mounts import Store
@@ -60,6 +67,35 @@ def _make_note(store: Store) -> None:
 def _make_file(store: Store) -> None:
     host = Path(store.resolve("/data")[1])
     (host / "old-file.md").write_text("bye\n", encoding="utf-8")
+
+
+DOC_PATH = "/data/doc.docx"
+SHEET_PATH = "/data/book.xlsx"
+
+
+def _make_doc(store: Store) -> None:
+    execute_tool(
+        store,
+        TOOL_CREATE_DOCUMENT,
+        {"path": DOC_PATH, "blocks": [{"type": "paragraph", "text": "old text"}]},
+    )
+
+
+def _make_sheet(store: Store) -> None:
+    execute_tool(
+        store,
+        TOOL_CREATE_SPREADSHEET,
+        {"path": SHEET_PATH, "sheets": [{"name": "S", "rows": [["a"]]}]},
+    )
+
+
+def _doc_text(store: Store) -> str:
+    document = Document(str(store.resolve(DOC_PATH)[1]))
+    return " ".join(p.text for p in document.paragraphs)
+
+
+def _sheet_names(store: Store) -> list[str]:
+    return load_workbook(store.resolve(SHEET_PATH)[1]).sheetnames
 
 
 def _nothing(_store: Store) -> None:
@@ -98,6 +134,32 @@ CASES = [
         "/data $ mkdir newdir",
         _nothing,
         lambda store, _calls: Path(store.resolve("/data")[1], "newdir").is_dir(),
+    ),
+    Case(
+        TOOL_EDIT_DOCUMENT,
+        {
+            "path": DOC_PATH,
+            "ops": [{"op": "replace_text", "find": "old", "replace": "new"}],
+        },
+        DOC_PATH,
+        _make_doc,
+        lambda store, _calls: "new text" in _doc_text(store),
+    ),
+    Case(
+        TOOL_WRITE_CELLS,
+        {"path": SHEET_PATH, "sheet": "S", "start_cell": "A2", "rows": [["b"]]},
+        SHEET_PATH,
+        _make_sheet,
+        lambda store, _calls: (
+            load_workbook(store.resolve(SHEET_PATH)[1])["S"]["A2"].value == "b"
+        ),
+    ),
+    Case(
+        TOOL_ADD_SHEET,
+        {"path": SHEET_PATH, "name": "T"},
+        SHEET_PATH,
+        _make_sheet,
+        lambda store, _calls: _sheet_names(store) == ["S", "T"],
     ),
     Case(
         TOOL_ADD_MCP_SERVER,

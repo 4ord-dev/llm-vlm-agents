@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import openai
+from docx.opc.exceptions import PackageNotFoundError
 
 from agent_project.confirm import ConfirmationGate, run_gated
 from agent_project.consts import (
@@ -20,6 +21,8 @@ from agent_project.consts import (
     TOOL_PREPARE_PRINT,
     TOOL_PRINT_DOCUMENT,
 )
+from agent_project.documents.constants import DOCX_SUFFIX
+from agent_project.documents.docx_io import blocks_to_markdown, read_blocks
 from agent_project.documents.tabular import TableError, read_table
 from agent_project.mounts import Store, StorePathError
 from agent_project.policy import PolicyState
@@ -78,8 +81,8 @@ PRINT_TOOL_NAMES = frozenset(_ARGS)
 _DESCRIPTIONS = {
     TOOL_LIST_PRINTERS: "List printers: queue name, display name, default, state.",
     TOOL_PREPARE_PRINT: (
-        "Render an image, PDF, text, markdown, CSV/XLSX range or inline text/table "
-        "to a PDF with a preview card. It prints nothing."
+        "Render an image, PDF, DOCX, text, markdown, CSV/XLSX range or inline "
+        "text/table to a PDF with a preview card. It prints nothing."
     ),
     TOOL_PRINT_DOCUMENT: (
         "Send a prepared document to its printer. Python asks the owner first."
@@ -119,6 +122,11 @@ def _render(args: PreparePrintArgs, store: Store, pdf: Path, preview: Path) -> R
         return render_image(host, pdf, preview, args.paper, args.orientation, args.fit)
     if suffix == PDF_SOURCE_SUFFIX:
         return render_pdf(host, pdf, preview)
+    if suffix == DOCX_SUFFIX:
+        text = blocks_to_markdown(read_blocks(host))
+        return render_text(
+            text, pdf, preview, args.paper, args.orientation, markdown=True
+        )
     if suffix in MARKDOWN_SUFFIXES or suffix in TEXT_SUFFIXES:
         text = host.read_text(encoding="utf-8", errors="replace")
         return render_text(
@@ -153,7 +161,7 @@ def _prepare(
     preview = spool.root / f"{print_id}{PREVIEW_SUFFIX}"
     try:
         rendered = _render(args, store, pdf, preview)
-    except (RenderError, TableError, OSError) as error:
+    except (RenderError, TableError, PackageNotFoundError, OSError) as error:
         source = args.source or args.title
         return observation(
             STATUS_INVALID, BAD_SOURCE.format(source=source, reason=error)

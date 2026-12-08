@@ -388,7 +388,7 @@ QHeaderView::section {{
 }}
 QLabel#hint {{ color: {c["text_secondary"]}; }}
 QLabel#page-title {{ font-size: {f.title}px; font-weight: 600; padding: {s.xs}px {s.xs}px {s.sm}px; }}
-QFrame#print-card {{
+QFrame#print-card, QFrame#file-card {{
     background: {c["chrome_fill"]};
     border: 1px solid {c["glass_stroke_soft"]};
     border-radius: {GUI_BT_CARD_RADIUS}px;

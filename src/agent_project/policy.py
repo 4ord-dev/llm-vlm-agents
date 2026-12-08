@@ -23,6 +23,7 @@ class PolicyState:
     ports: PortsContext | None = None
     bluetooth: BluetoothContext | None = None
     printing: PrintContext | None = None
+    documents: bool = False
 
     def taint(self, marker: str) -> None:
         """Remember the first injected instruction seen in this run."""

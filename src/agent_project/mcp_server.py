@@ -27,10 +27,18 @@ from agent_project.consts import (
     STATUS_DENIED,
     STATUS_INVALID,
     STATUS_OK,
+    TOOL_ADD_SHEET,
+    TOOL_CREATE_DOCUMENT,
+    TOOL_CREATE_SPREADSHEET,
+    TOOL_EDIT_DOCUMENT,
+    TOOL_EXPORT_PDF,
     TOOL_LIST_PRINTERS,
     TOOL_PREPARE_PRINT,
     TOOL_PRINT_DOCUMENT,
+    TOOL_READ_DOCUMENT,
+    TOOL_READ_SHEET,
     TOOL_UPDATE_NOTE,
+    TOOL_WRITE_CELLS,
 )
 from agent_project.devices.backends.base import BackendError
 from agent_project.devices.constants import LEVEL_ASK, TOOL_LIST_DEVICES
@@ -260,7 +268,68 @@ def make_mcp_server(
         """Print a prepared document. Always asks the owner; never silent."""
         return delegate(TOOL_PRINT_DOCUMENT, {"print_id": print_id})
 
+    def read_document_tool(path: str, offset: int = 0) -> str:
+        """Read-only: read a .docx as numbered blocks."""
+        return delegate(TOOL_READ_DOCUMENT, {"path": path, "offset": offset})
+
+    def read_sheet_tool(
+        path: str, sheet: str = "", cell_range: str = "", offset: int = 0
+    ) -> str:
+        """Read-only: read rows of a .xlsx or .csv file."""
+        arguments: dict[str, Any] = {"path": path, "offset": offset}
+        for key, value in (("sheet", sheet), ("cell_range", cell_range)):
+            if value:
+                arguments[key] = value
+        return delegate(TOOL_READ_SHEET, arguments)
+
+    def create_document_tool(
+        path: str, blocks: list[dict[str, Any]], title: str = ""
+    ) -> str:
+        """Create a new .docx from blocks. Never replaces a file."""
+        arguments: dict[str, Any] = {"path": path, "blocks": blocks}
+        if title:
+            arguments["title"] = title
+        return delegate(TOOL_CREATE_DOCUMENT, arguments)
+
+    def edit_document_tool(path: str, ops: list[dict[str, Any]]) -> str:
+        """Change a .docx. Needs an owner grant that MCP cannot give."""
+        return delegate(TOOL_EDIT_DOCUMENT, {"path": path, "ops": ops})
+
+    def create_spreadsheet_tool(
+        path: str, sheets: list[dict[str, Any]], header: bool = True
+    ) -> str:
+        """Create a new .xlsx. Never replaces a file."""
+        return delegate(
+            TOOL_CREATE_SPREADSHEET,
+            {"path": path, "sheets": sheets, "header": header},
+        )
+
+    def write_cells_tool(
+        path: str, sheet: str, start_cell: str, rows: list[list[str]]
+    ) -> str:
+        """Write cells into a .xlsx. Needs an owner grant that MCP cannot give."""
+        return delegate(
+            TOOL_WRITE_CELLS,
+            {"path": path, "sheet": sheet, "start_cell": start_cell, "rows": rows},
+        )
+
+    def add_sheet_tool(path: str, name: str) -> str:
+        """Add a sheet to a .xlsx. Needs an owner grant that MCP cannot give."""
+        return delegate(TOOL_ADD_SHEET, {"path": path, "name": name})
+
+    def export_pdf_tool(path: str, paper: str = "A4") -> str:
+        """Write a PDF next to a document, sheet, markdown or text file."""
+        return delegate(TOOL_EXPORT_PDF, {"path": path, "paper": paper})
+
     handlers = {
+        "read_document": read_document_tool,
+        "read_sheet": read_sheet_tool,
+        "create_document": create_document_tool,
+        "edit_document": edit_document_tool,
+        "create_spreadsheet": create_spreadsheet_tool,
+        "write_cells": write_cells_tool,
+        "add_sheet": add_sheet_tool,
+        "export_pdf": export_pdf_tool,
         "list_store": list_store_tool,
         "search_store": search_store_tool,
         "read_file": read_file_tool,
