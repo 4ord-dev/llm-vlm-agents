@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
+import shiboken6
 from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
@@ -19,7 +20,6 @@ from PySide6.QtCore import (
     Qt,
     QVariantAnimation,
 )
-import shiboken6
 from PySide6.QtWidgets import QAbstractButton, QGraphicsOpacityEffect, QWidget
 
 from agent_project.gui.theme import TOKENS
