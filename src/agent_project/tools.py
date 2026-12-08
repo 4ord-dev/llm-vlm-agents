@@ -105,6 +105,7 @@ from agent_project.note_drawer import (
     update_note,
 )
 from agent_project.policy import PolicyState, injection_text
+from agent_project.ports.tools import PORT_TOOL_NAMES, port_specs, run_port_tool
 from agent_project.results import ToolObservation, observation
 from agent_project.shell_tool import run_shell
 from agent_project.store_tools import list_store, read_file, search_store
@@ -320,7 +321,9 @@ def specs_for(policy: PolicyState) -> list[dict[str, Any]]:
             if spec["function"]["name"] != TOOL_SHOW_INTERACTIVE
         ]
     if policy.devices is not None:
-        return [*specs, *device_specs()]
+        specs = [*specs, *device_specs()]
+    if policy.ports is not None:
+        specs = [*specs, *port_specs()]
     return specs
 
 
@@ -361,6 +364,8 @@ def execute_tool(
     try:
         if name in DEVICE_TOOL_NAMES:
             return run_device_tool(name, arguments, confirm, checks)
+        if name in PORT_TOOL_NAMES:
+            return run_port_tool(name, arguments, confirm, checks)
         if name in SENSITIVE_TOOLS:
             blocked = checks.sensitive_block()
             if blocked is not None:

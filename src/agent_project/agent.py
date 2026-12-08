@@ -45,6 +45,7 @@ from agent_project.interactive import reset_interactive_count
 from agent_project.llm import ModelClient, image_part, profile_of
 from agent_project.mounts import Store, StorePathError
 from agent_project.policy import PolicyState
+from agent_project.ports.constants import PORT_TOOL_ACTIONS
 from agent_project.results import ToolObservation, observation
 from agent_project.tools import execute_tool, specs_for
 from agent_project.tracing import append_trace
@@ -542,7 +543,11 @@ def _run_tool_call(
     _count_tool_model_calls(call["name"], result, run)
     result = _widget_retry_hint(call, arguments, result, run)
     subject = result.confirm_subject or result.virtual_path
-    action = TOOL_ACTIONS.get(call["name"]) or DEVICE_TOOL_ACTIONS.get(call["name"])
+    action = (
+        TOOL_ACTIONS.get(call["name"])
+        or DEVICE_TOOL_ACTIONS.get(call["name"])
+        or PORT_TOOL_ACTIONS.get(call["name"])
+    )
     _record_auto_grant(call["name"], result, run)
     if (
         result.status == STATUS_CONFIRMATION_REQUIRED

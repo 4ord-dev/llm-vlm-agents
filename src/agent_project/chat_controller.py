@@ -25,6 +25,8 @@ from agent_project.devices.factory import device_hub
 from agent_project.llm import ModelClient
 from agent_project.mounts import Mount, Store
 from agent_project.policy import PolicyState
+from agent_project.ports.context import PortsContext
+from agent_project.ports.factory import ports_backend
 from agent_project.scope import RuntimeScope
 from agent_project.session import (
     chat_has_content,
@@ -185,6 +187,12 @@ class ChatController:
             return None
         return DeviceContext(hub, self._settings.device_permission)
 
+    def _ports_context(self) -> PortsContext | None:
+        """The ports backend and permission level, or None while off."""
+        if not self._settings.feature_ports:
+            return None
+        return PortsContext(ports_backend(), self._settings.device_permission)
+
     def set_scope(self, scope: RuntimeScope) -> None:
         self._scope = scope
         self._trace_override = None
@@ -250,6 +258,7 @@ class ChatController:
                 policy=PolicyState(
                     allow_interactive=self._settings.allow_interactive,
                     devices=self._device_context(),
+                    ports=self._ports_context(),
                 ),
                 single_action=_single_action(
                     self._settings.single_action, bool(images)

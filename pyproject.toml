@@ -34,6 +34,11 @@ devices = [
     "websockets>=13",
     "zeroconf>=0.132",
 ]
+ports = [
+    "psutil>=6.0",
+    "pyusb>=1.2",
+    "screeninfo>=0.8",
+]
 
 [dependency-groups]
 dev = [

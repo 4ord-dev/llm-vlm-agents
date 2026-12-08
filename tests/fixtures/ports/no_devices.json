@@ -1,0 +1,59 @@
+{
+  "SPUSBHostDataType": [
+    {
+      "_name": "USB 4.0 Bus",
+      "Driver": "AppleT6050USBXHCIAUSS",
+      "USBKeyHardwareType": "Built-in",
+      "USBKeyLocationID": "0x08000000"
+    },
+    {
+      "_name": "USB 3.1 Bus",
+      "Driver": "AppleT8142USBXHCI",
+      "USBKeyHardwareType": "Built-in",
+      "USBKeyLocationID": "0x02000000"
+    },
+    {
+      "_name": "USB 3.1 Bus",
+      "Driver": "AppleT8142USBXHCI",
+      "USBKeyHardwareType": "Built-in",
+      "USBKeyLocationID": "0x01000000"
+    },
+    {
+      "_name": "USB 3.1 Bus",
+      "Driver": "AppleT8142USBXHCI",
+      "USBKeyHardwareType": "Built-in",
+      "USBKeyLocationID": "0x00000000"
+    }
+  ],
+  "SPDisplaysDataType": [
+    {
+      "_name": "Apple M5 Pro",
+      "spdisplays_mtlgpufamilysupport": "spdisplays_metal4",
+      "spdisplays_ndrvs": [
+        {
+          "_name": "Color LCD",
+          "_spdisplays_display-product-id": "a05e",
+          "_spdisplays_display-vendor-id": "610",
+          "_spdisplays_display-week": "0",
+          "_spdisplays_display-year": "0",
+          "_spdisplays_displayID": "1",
+          "_spdisplays_pixels": "3024 x 1964",
+          "_spdisplays_resolution": "1512 x 982 @ 120.00Hz",
+          "spdisplays_ambient_brightness": "spdisplays_yes",
+          "spdisplays_connection_type": "spdisplays_internal",
+          "spdisplays_display_type": "spdisplays_built-in-liquid-retina-xdr",
+          "spdisplays_main": "spdisplays_yes",
+          "spdisplays_mirror": "spdisplays_off",
+          "spdisplays_online": "spdisplays_yes",
+          "spdisplays_pixelresolution": "spdisplays_3024x1964Retina"
+        }
+      ],
+      "spdisplays_vendor": "sppci_vendor_Apple",
+      "sppci_bus": "spdisplays_builtin",
+      "sppci_cores": "16",
+      "sppci_device_type": "spdisplays_gpu",
+      "sppci_model": "Apple M5 Pro"
+    }
+  ],
+  "volumes": []
+}

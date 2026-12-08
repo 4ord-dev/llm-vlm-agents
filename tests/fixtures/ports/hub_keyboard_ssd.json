@@ -1,0 +1,104 @@
+{
+  "SPUSBHostDataType": [
+    {
+      "_name": "USB 4.0 Bus",
+      "Driver": "AppleT6050USBXHCIAUSS",
+      "USBKeyHardwareType": "Built-in",
+      "USBKeyLocationID": "0x08000000",
+      "_items": [
+        {
+          "_name": "USB3.0 Hub",
+          "manufacturer": "Generic",
+          "location_id": "0x08100000",
+          "device_speed": "super_speed",
+          "bus_power": "900",
+          "_items": [
+            {
+              "_name": "Keyboard K380",
+              "manufacturer": "Logitech",
+              "location_id": "0x08110000",
+              "device_speed": "full_speed",
+              "bus_power": "100"
+            },
+            {
+              "_name": "Portable SSD T7",
+              "manufacturer": "Samsung",
+              "location_id": "0x08120000",
+              "device_speed": "super_speed_plus",
+              "bus_power": "896"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_name": "USB 3.1 Bus",
+      "Driver": "AppleT8142USBXHCI",
+      "USBKeyHardwareType": "Built-in",
+      "USBKeyLocationID": "0x02000000"
+    },
+    {
+      "_name": "USB 3.1 Bus",
+      "Driver": "AppleT8142USBXHCI",
+      "USBKeyHardwareType": "Built-in",
+      "USBKeyLocationID": "0x01000000"
+    },
+    {
+      "_name": "USB 3.1 Bus",
+      "Driver": "AppleT8142USBXHCI",
+      "USBKeyHardwareType": "Built-in",
+      "USBKeyLocationID": "0x00000000"
+    }
+  ],
+  "volumes": [
+    {
+      "DeviceIdentifier": "disk4s1",
+      "VolumeName": "T7 Demo",
+      "MountPoint": "/Volumes/T7 Demo",
+      "TotalSize": 500107862016,
+      "BusProtocol": "USB",
+      "Internal": false,
+      "Ejectable": true,
+      "RemovableMedia": false
+    },
+    {
+      "DeviceIdentifier": "disk0s1",
+      "VolumeName": "Macintosh HD",
+      "MountPoint": "/",
+      "TotalSize": 994662584320,
+      "BusProtocol": "Apple Fabric",
+      "Internal": true,
+      "Ejectable": false
+    }
+  ],
+  "SPDisplaysDataType": [
+    {
+      "_name": "Apple M5 Pro",
+      "spdisplays_mtlgpufamilysupport": "spdisplays_metal4",
+      "spdisplays_ndrvs": [
+        {
+          "_name": "Color LCD",
+          "_spdisplays_display-product-id": "a05e",
+          "_spdisplays_display-vendor-id": "610",
+          "_spdisplays_display-week": "0",
+          "_spdisplays_display-year": "0",
+          "_spdisplays_displayID": "1",
+          "_spdisplays_pixels": "3024 x 1964",
+          "_spdisplays_resolution": "1512 x 982 @ 120.00Hz",
+          "spdisplays_ambient_brightness": "spdisplays_yes",
+          "spdisplays_connection_type": "spdisplays_internal",
+          "spdisplays_display_type": "spdisplays_built-in-liquid-retina-xdr",
+          "spdisplays_main": "spdisplays_yes",
+          "spdisplays_mirror": "spdisplays_off",
+          "spdisplays_online": "spdisplays_yes",
+          "spdisplays_pixelresolution": "spdisplays_3024x1964Retina"
+        }
+      ],
+      "spdisplays_vendor": "sppci_vendor_Apple",
+      "sppci_bus": "spdisplays_builtin",
+      "sppci_cores": "16",
+      "sppci_device_type": "spdisplays_gpu",
+      "sppci_model": "Apple M5 Pro"
+    }
+  ]
+}
