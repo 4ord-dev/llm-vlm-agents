@@ -81,6 +81,9 @@ from agent_project.consts import (
     TRANSLUCENCY_OFF,
 )
 from agent_project.corpus_tool import corpus_host
+from agent_project.devices.backends.base import BackendError
+from agent_project.devices.factory import device_hub
+from agent_project.devices.hub import DeviceHub
 from agent_project.errors import is_settings_problem
 from agent_project.gui import open_actions
 from agent_project.gui.actions import (
@@ -98,6 +101,7 @@ from agent_project.gui.citations import PreviewDialog
 from agent_project.gui.composer_panel import ComposerPanel
 from agent_project.gui.confirm_dialog import ConfirmDialog
 from agent_project.gui.demo_support import DemoSupport
+from agent_project.gui.devices_panel import DevicesPanel
 from agent_project.gui.drag_region import DragRegion
 from agent_project.gui.empty_state import EmptyState
 from agent_project.gui.error_bubble import ErrorBubble
@@ -230,7 +234,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         workspace_menu = subset_menu(self, self._actions, WORKSPACE_ACTIONS)
         app_menu = None if _IS_MAC else self._app_menu()
         self._chat_list = ChatListPanel()
-        sections = build_sections(self._chat_list)
+        self._devices_panel = DevicesPanel(self._hub_or_none)
+        sections = build_sections(self._chat_list, self._devices_panel)
         self._dock = SideDock(sections)
         self._rail = IconRail(workspace_menu, app_menu, sections)
         self._rail.new_chat.connect(self._new_chat)
@@ -253,6 +258,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         for widget in (self, self._topbar, self._rail, self._empty):
             self._drag.watch(widget)
         self._toast = Toast(self)
+        self._devices_panel.message.connect(self._toast.show_message)
         self._log.citation_opened.connect(self._open_citation)
         self._log.tooltip_for = self._citation_tooltip
         self._log.retry_requested.connect(self._retry)
@@ -263,6 +269,12 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._apply_appearance()
         self._init_demo()
         self._update_status()
+
+    def _hub_or_none(self) -> DeviceHub | None:
+        try:
+            return device_hub()
+        except BackendError:
+            return None
 
     def _lay_out(self) -> None:
         gap = TOKENS.spacing.md
@@ -731,8 +743,12 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         super().closeEvent(event)
 
     def _open_settings(self) -> None:
+        hub = self._hub_or_none()
         dialog = SettingsDialog(
-            self._chat.settings, self, on_intensity=self._apply_glass_intensity
+            self._chat.settings,
+            self,
+            on_intensity=self._apply_glass_intensity,
+            known_devices=hub.list_devices() if hub else None,
         )
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         self._refresh_mcp()
@@ -740,6 +756,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._apply_glass_intensity(self._chat.settings.glass_intensity)
             return
         self._chat.set_settings(dialog.saved_settings())
+        if hub is not None:
+            dialog.devices_page.apply_to(hub)
         self._notify_save()
         self._apply_appearance()
         self._update_status()

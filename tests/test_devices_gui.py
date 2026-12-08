@@ -1,0 +1,154 @@
+"""Devices panel, Settings tab and the window's wiring."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import QThreadPool
+from PySide6.QtWidgets import QApplication, QInputDialog, QLabel
+
+from agent_project import keychain
+from agent_project.consts import COMPANION_LAUNCH_COMMAND
+from agent_project.devices.backends.mock import PHONE_NAME, MockBackend
+from agent_project.devices.constants import LEVEL_FULL, MOCK_CODE
+from agent_project.devices.factory import install_hub
+from agent_project.devices.hub import DeviceHub
+from agent_project.gui.devices_panel import DevicesPanel
+from agent_project.gui.devices_settings import DevicesSettingsPage
+from agent_project.settings import AppSettings
+
+
+@pytest.fixture(autouse=True)
+def no_keychain(monkeypatch):
+    monkeypatch.setattr(keychain, "_backend", lambda: None)
+
+
+@pytest.fixture
+def hub(tmp_path: Path):
+    backend = MockBackend()
+    made = DeviceHub(backend, tmp_path / "devices.json")
+    made.backend = backend
+    yield made
+    made.close()
+
+
+def _answer(monkeypatch, text: str) -> None:
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a: (text, True)))
+
+
+def _settle() -> None:
+    QThreadPool.globalInstance().waitForDone()
+    QApplication.processEvents()
+
+
+def test_unavailable_hub_shows_a_notice_and_disables_discover(qapp) -> None:
+    panel = DevicesPanel(lambda: None)
+    panel.refresh()
+    assert not panel._notice.isHidden()
+    assert not panel.discover_button.isEnabled()
+
+
+def test_empty_state_has_a_copyable_launch_command(qapp, hub) -> None:
+    panel = DevicesPanel(lambda: hub)
+    panel.refresh()
+    assert not panel._empty.isHidden()
+    assert panel.command.text() == COMPANION_LAUNCH_COMMAND
+    panel._copy_command()
+    assert QApplication.clipboard().text() == COMPANION_LAUNCH_COMMAND
+
+
+def test_discover_pair_ping_and_send_from_the_panel(qapp, hub, monkeypatch) -> None:
+    messages: list[str] = []
+    panel = DevicesPanel(lambda: hub)
+    panel.message.connect(messages.append)
+    panel.refresh()
+    panel.discover_button.click()
+    _settle()
+    assert panel._empty.isHidden()
+    assert sorted(panel.row_buttons) == ["dev-1", "dev-2", "dev-3"]
+    assert list(panel.row_buttons["dev-1"]) == ["pair"]
+
+    monkeypatch.setattr(
+        QInputDialog, "getText", staticmethod(lambda *a: ("000000", True))
+    )
+    panel.row_buttons["dev-1"]["pair"].click()
+    _settle()
+    assert messages and "not accepted" in messages[-1]
+    monkeypatch.setattr(
+        QInputDialog, "getText", staticmethod(lambda *a: (MOCK_CODE, True))
+    )
+    panel.row_buttons["dev-1"]["pair"].click()
+    _settle()
+    assert list(panel.row_buttons["dev-1"]) == ["ping", "message", "disconnect"]
+
+    panel.row_buttons["dev-1"]["ping"].click()
+    _settle()
+    _answer(monkeypatch, "Demo starts now")
+    panel.row_buttons["dev-1"]["message"].click()
+    _settle()
+    assert hub.backend.delivered[-1] == (
+        PHONE_NAME,
+        "notify",
+        {"title": "Agentic", "text": "Demo starts now"},
+    )
+    assert "notify" in panel.log.toPlainText()
+    panel.row_buttons["dev-1"]["disconnect"].click()
+    _settle()
+    assert not hub.device("dev-1").online
+
+
+def test_rows_show_the_sim_badge_and_status(qapp, hub) -> None:
+    hub.discover(1)
+    panel = DevicesPanel(lambda: hub)
+    panel.refresh()
+    labels = {item.text() for item in panel.findChildren(QLabel)}
+    assert f"{PHONE_NAME}  [SIM]" in labels
+    assert "online" in labels
+
+
+def test_settings_page_round_trips_level_and_features(qapp, hub) -> None:
+    hub.discover(1)
+    settings = _base_settings()
+    page = DevicesSettingsPage(settings, hub.list_devices())
+    page.feature_boxes["feature_devices"].setChecked(True)
+    page.permission.setCurrentIndex(page.permission.findData(LEVEL_FULL))
+    page.read_into(settings)
+    assert settings.feature_devices and settings.device_permission == LEVEL_FULL
+
+
+def test_trust_and_forget_apply_only_when_saved(qapp, hub) -> None:
+    hub.discover(1)
+    page = DevicesSettingsPage(_base_settings(), hub.list_devices())
+    page.trusted_boxes["dev-1"].setChecked(True)
+    page.forget_buttons["dev-2"].click()
+    assert not hub.device("dev-1").trusted
+    assert any(item.id == "dev-2" for item in hub.list_devices())
+    page.apply_to(hub)
+    assert hub.device("dev-1").trusted
+    assert all(item.id != "dev-2" for item in hub.list_devices())
+
+
+def _base_settings() -> AppSettings:
+    from agent_project.settings import load_settings
+
+    return load_settings()
+
+
+def test_window_exposes_the_hub_context_only_when_the_feature_is_on(
+    make_window, hub
+) -> None:
+    install_hub(hub)
+    try:
+        window = make_window()
+        assert window._chat._device_context() is None
+        window._chat.set_settings(
+            replace(
+                window._chat.settings, feature_devices=True, device_permission="full"
+            )
+        )
+        context = window._chat._device_context()
+        assert context.hub is hub and context.level == "full"
+    finally:
+        install_hub(None)

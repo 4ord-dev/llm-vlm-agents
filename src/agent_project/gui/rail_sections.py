@@ -79,7 +79,9 @@ class LockedSection(QWidget):
         layout.addStretch(1)
 
 
-def build_sections(chats_panel: QWidget) -> list[RailSection]:
+def build_sections(
+    chats_panel: QWidget, devices_panel: QWidget | None = None
+) -> list[RailSection]:
     """The default sections, in rail order. Chats is always on."""
     return [
         RailSection(
@@ -97,7 +99,7 @@ def build_sections(chats_panel: QWidget) -> list[RailSection]:
             GUI_RAIL_DEVICES_TIP,
             1,
             "Ctrl+Alt+2",
-            lambda: EmptySection(GUI_RAIL_DEVICES_TIP),
+            lambda: devices_panel or EmptySection(GUI_RAIL_DEVICES_TIP),
             lambda settings: settings.feature_devices,
         ),
         RailSection(
