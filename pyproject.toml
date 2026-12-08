@@ -30,6 +30,10 @@ glass = [
     "pyobjc-framework-cocoa>=12.1; sys_platform == 'darwin'",
     "pyobjc-framework-quartz>=12.1; sys_platform == 'darwin'",
 ]
+devices = [
+    "websockets>=13",
+    "zeroconf>=0.132",
+]
 
 [dependency-groups]
 dev = [

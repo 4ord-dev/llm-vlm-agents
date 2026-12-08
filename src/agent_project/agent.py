@@ -22,7 +22,6 @@ from agent_project.consts import (
     NO_VISION_TOOL_MESSAGE,
     NOT_EXECUTED_MESSAGE,
     PARALLEL_ACTION_LINE,
-    SENSITIVE_TOOLS,
     SINGLE_ACTION_LINE,
     STATUS_CONFIRMATION_REQUIRED,
     STATUS_INVALID,
@@ -41,6 +40,7 @@ from agent_project.consts import (
     TOOL_SHOW_WIDGET,
     WIDGET_HELP_INVALID_LIMIT,
 )
+from agent_project.devices.constants import DEVICE_TOOL_ACTIONS
 from agent_project.interactive import reset_interactive_count
 from agent_project.llm import ModelClient, image_part, profile_of
 from agent_project.mounts import Store, StorePathError
@@ -439,6 +439,22 @@ def _owner_answer(
     return granted
 
 
+def _record_auto_grant(tool: str, result: ToolObservation, run: _Run) -> None:
+    """A device action the owner's permission level allowed without a question."""
+    if result.auto_policy is None or run.trace_path is None:
+        return
+    append_trace(
+        run.trace_path,
+        "confirmation",
+        {
+            "tool": tool,
+            "subject": result.confirm_subject,
+            "status_before": "auto",
+            "answer": f"auto (policy: {result.auto_policy})",
+        },
+    )
+
+
 def _count_tool_model_calls(tool: str, result: Any, run: _Run) -> None:
     """Add the model calls a tool made (ask_corpus) to the run's totals and trace."""
     for made in result.model_calls:
@@ -526,14 +542,16 @@ def _run_tool_call(
     _count_tool_model_calls(call["name"], result, run)
     result = _widget_retry_hint(call, arguments, result, run)
     subject = result.confirm_subject or result.virtual_path
+    action = TOOL_ACTIONS.get(call["name"]) or DEVICE_TOOL_ACTIONS.get(call["name"])
+    _record_auto_grant(call["name"], result, run)
     if (
         result.status == STATUS_CONFIRMATION_REQUIRED
-        and call["name"] in SENSITIVE_TOOLS
+        and action is not None
         and subject
         and ask_confirm is not None
         and _owner_answer(call["name"], subject, ask_confirm, run)
     ):
-        confirm.grant(TOOL_ACTIONS[call["name"]], subject)
+        confirm.grant(action, subject)
         result = execute_tool(
             store, call["name"], arguments, gate=confirm, policy=checks
         )

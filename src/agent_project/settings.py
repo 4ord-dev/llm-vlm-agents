@@ -33,6 +33,7 @@ from agent_project.consts import (
     TRANSLUCENCY_AUTO,
     TRANSLUCENCY_OFF,
 )
+from agent_project.devices.constants import LEVEL_DEFAULT
 from agent_project.llm import ModelProfile, OpenAICompatClient
 from agent_project.mounts import Mount, Store, StorePathError, normalize_virtual_path
 from agent_project.paths import global_home
@@ -111,6 +112,7 @@ class AppSettings:
     glass_intensity: int = GLASS_INTENSITY_DEFAULT
     reduce_motion: bool = False
     feature_devices: bool = False
+    device_permission: str = LEVEL_DEFAULT
     feature_ports: bool = False
     feature_bluetooth: bool = False
     env_locked: frozenset[str] = frozenset()

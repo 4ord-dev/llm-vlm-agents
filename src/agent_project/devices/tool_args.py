@@ -1,0 +1,77 @@
+"""Argument models of the device tools."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from agent_project.devices.constants import (
+    DISCOVER_DEFAULT_S,
+    DISCOVER_MAX_S,
+    MAX_ARGS_JSON_CHARS,
+    PAIR_CODE_PATTERN,
+)
+
+DEVICE_ID = Field(min_length=1, max_length=32, description="Id from list_devices.")
+
+
+class ListDevicesArgs(BaseModel):
+    """List the devices the desk knows."""
+
+
+class DiscoverDevicesArgs(BaseModel):
+    """Look for companion devices on the local network."""
+
+    timeout_s: int = Field(
+        default=int(DISCOVER_DEFAULT_S), ge=1, le=int(DISCOVER_MAX_S)
+    )
+
+
+class PairDeviceArgs(BaseModel):
+    """Pair with a device using the six digits it shows."""
+
+    device_id: str = DEVICE_ID
+    code: str = Field(pattern=PAIR_CODE_PATTERN, description="Six-digit code.")
+
+
+class DeviceInfoArgs(BaseModel):
+    """Ask a paired device about itself."""
+
+    device_id: str = DEVICE_ID
+
+
+class SendToDeviceArgs(BaseModel):
+    """Send one whitelisted command to a paired device."""
+
+    device_id: str = DEVICE_ID
+    command: Literal[
+        "ping",
+        "info",
+        "notify",
+        "show_text",
+        "clipboard_get",
+        "clipboard_set",
+        "list_skills",
+        "run_skill",
+    ]
+    args_json: str = Field(
+        default="{}",
+        max_length=MAX_ARGS_JSON_CHARS,
+        description=(
+            'JSON object. notify: {"title","text"}; show_text: {"text"}; '
+            'clipboard_set: {"text"}; run_skill: {"name"}.'
+        ),
+    )
+
+
+class DisconnectDeviceArgs(BaseModel):
+    """Drop the live connection to a device. The pairing stays."""
+
+    device_id: str = DEVICE_ID
+
+
+class ForgetDeviceArgs(BaseModel):
+    """Remove a device and its pairing key."""
+
+    device_id: str = DEVICE_ID

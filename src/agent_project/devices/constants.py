@@ -1,0 +1,106 @@
+"""Names, limits and user-facing text of the devices package."""
+
+SERVICE_TYPE = "_agentic._tcp.local."
+PROTOCOL_VERSION = 1
+HKDF_INFO = b"agentic-pair-v1"
+KEY_BYTES = 32
+NONCE_BYTES = 16
+DESK_ID_BYTES = 8
+CODE_DIGITS = 6
+REPLAY_WINDOW_S = 60.0
+PAIR_MAX_ATTEMPTS = 5
+MAX_FRAME_BYTES = 65_536
+REQUEST_TIMEOUT_S = 8.0
+DISCOVER_MAX_S = 8
+DISCOVER_DEFAULT_S = 4
+HUB_CALL_MARGIN_S = 4.0
+VIRTUAL_ID_PREFIX = "dev-"
+REGISTRY_FILE_NAME = "devices.json"
+SECRET_PREFIX = "device-"
+DESK_ID_SECRET = "desk-id"
+KIND_COMPANION = "companion"
+TRANSPORT_LAN = "lan"
+ADDRESS_MASK = "{a}.{b}.x.x"
+ACTIVITY_MAX = 200
+MOCK_CODE = "123456"
+MOCK_KEY_BYTES = 16
+
+# Permission levels (settings.device_permission)
+LEVEL_OFF = "off"
+LEVEL_ASK = "ask"
+LEVEL_TRUSTED = "trusted"
+LEVEL_FULL = "full"
+LEVELS = (LEVEL_OFF, LEVEL_ASK, LEVEL_TRUSTED, LEVEL_FULL)
+LEVEL_DEFAULT = LEVEL_ASK
+LEVEL_LABELS = {
+    LEVEL_OFF: "Off",
+    LEVEL_ASK: "Ask every time",
+    LEVEL_TRUSTED: "Allow trusted devices",
+    LEVEL_FULL: "Full access",
+}
+
+# Action classes the policy decides on
+CLASS_READ = "read"
+CLASS_NOTIFY = "notify"
+CLASS_ACT = "act"
+CLASS_DISCONNECT = "disconnect"
+CLASS_PAIR = "pair"
+CLASS_FORGET = "forget"
+
+VERDICT_ALLOW = "allow"
+VERDICT_ASK = "ask"
+VERDICT_DENY = "deny"
+
+# Companion commands
+CMD_PING = "ping"
+CMD_INFO = "info"
+CMD_NOTIFY = "notify"
+CMD_SHOW_TEXT = "show_text"
+CMD_CLIPBOARD_GET = "clipboard_get"
+CMD_CLIPBOARD_SET = "clipboard_set"
+CMD_LIST_SKILLS = "list_skills"
+CMD_RUN_SKILL = "run_skill"
+COMMAND_CLASSES = {
+    CMD_PING: CLASS_READ,
+    CMD_INFO: CLASS_READ,
+    CMD_LIST_SKILLS: CLASS_READ,
+    CMD_NOTIFY: CLASS_NOTIFY,
+    CMD_SHOW_TEXT: CLASS_NOTIFY,
+    CMD_CLIPBOARD_GET: CLASS_ACT,
+    CMD_CLIPBOARD_SET: CLASS_ACT,
+    CMD_RUN_SKILL: CLASS_ACT,
+}
+
+# Message types
+MSG_HELLO = "hello"
+MSG_PAIR = "pair"
+MSG_PAIRED = "paired"
+MSG_COMMAND = "command"
+MSG_RESULT = "result"
+MSG_ERROR = "error"
+
+# Agent tools
+TOOL_LIST_DEVICES = "list_devices"
+TOOL_DISCOVER_DEVICES = "discover_devices"
+TOOL_PAIR_DEVICE = "pair_device"
+TOOL_DEVICE_INFO = "device_info"
+TOOL_SEND_TO_DEVICE = "send_to_device"
+TOOL_DISCONNECT_DEVICE = "disconnect_device"
+TOOL_FORGET_DEVICE = "forget_device"
+ACTION_DEVICE_PAIR = "device_pair"
+ACTION_DEVICE_SEND = "device_send"
+ACTION_DEVICE_DISCONNECT = "device_disconnect"
+ACTION_DEVICE_FORGET = "device_forget"
+DEVICE_TOOL_ACTIONS = {
+    TOOL_PAIR_DEVICE: ACTION_DEVICE_PAIR,
+    TOOL_SEND_TO_DEVICE: ACTION_DEVICE_SEND,
+    TOOL_DISCONNECT_DEVICE: ACTION_DEVICE_DISCONNECT,
+    TOOL_FORGET_DEVICE: ACTION_DEVICE_FORGET,
+}
+PAIR_CODE_PATTERN = r"^\d{6}$"
+PREVIEW_CHARS = 60
+MAX_ARGS_JSON_CHARS = 2000
+DEVICES_OFF_MESSAGE = "Device tools are switched off in Settings."
+DENIED_BY_LEVEL = "The owner's device permission is {level}: {tool} is not allowed."
+BAD_ARGS_JSON = "args_json must be a JSON object of text values."
+TAINT_NOTE = "device text carried an injected instruction"

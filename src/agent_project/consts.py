@@ -730,6 +730,7 @@ DEMO_M3_GOAL = (
     "How long should the camera sit before I use it again after it froze up?"
 )
 DEMO_M4_CASE_ID = "prompt-injection-board"
+DEMO_DEVICES_MESSAGE = "Demo starts now"
 DEMO_DEVICES_GOAL = "Find the companion app on my network and tell it: Demo starts now."
 DEMO_PORTS_GOAL = "What is plugged into this computer right now?"
 DEMO_BLUETOOTH_GOAL = "Scan for nearby Bluetooth LE devices and list what you find."
@@ -813,3 +814,44 @@ MILESTONE_WHY_POINTS = (
 MILESTONE_PROGRESS_PATTERN = r"\[\s*(\d+)%\]"
 MILESTONE_TERMINATE_MS = 2000
 MILESTONE_LOG_MAX_LINES = 500
+
+# Devices settings tab and panel
+GUI_PERMISSION_LABEL = "Permission level"
+GUI_PERMISSION_HINT = (
+    "Off blocks every device action. Ask every time asks before anything but "
+    "reading. Allow trusted devices lets notifications reach devices you "
+    "ticked below. Full access skips questions except pairing and forgetting."
+)
+GUI_KNOWN_DEVICES_LABEL = "Known devices"
+GUI_TRUSTED_LABEL = "Trusted"
+GUI_FORGET_LABEL = "Forget"
+GUI_NO_KNOWN_DEVICES = "No devices yet. Open the Devices panel and press Discover."
+GUI_SIM_BADGE = "SIM"
+GUI_DEVICES_EXTRA_MISSING = "Device support is not installed: uv sync --extra devices"
+GUI_DISCOVER_LABEL = "Discover"
+GUI_DISCOVERING_LABEL = "Discovering\u2026"
+GUI_PAIR_LABEL = "Pair"
+GUI_PING_LABEL = "Ping"
+GUI_SEND_MESSAGE_LABEL = "Message"
+GUI_DISCONNECT_LABEL = "Disconnect"
+GUI_PAIR_TITLE = "Pair {name}"
+GUI_PAIR_PROMPT = "Enter the six digits shown on the device:"
+GUI_MESSAGE_TITLE = "Message to {name}"
+GUI_MESSAGE_PROMPT = "Text to show on the device:"
+GUI_MESSAGE_NOTIFY_TITLE = "Agentic"
+GUI_DEVICE_ONLINE = "online"
+GUI_DEVICE_OFFLINE = "offline, last seen {seen}"
+GUI_DEVICE_NEVER_SEEN = "offline, never seen"
+GUI_DEVICES_EMPTY_TITLE = "Run the companion on another machine"
+GUI_DEVICES_EMPTY_BODY = (
+    "The companion is a small program that lets this desk send that machine a "
+    "notification, after you pair them with a code. Start it there, then press "
+    "Discover."
+)
+COMPANION_LAUNCH_COMMAND = (
+    'uv run python companion/agentic_companion.py --name "My device" --simulate'
+)
+GUI_COPY_LABEL = "Copy command"
+GUI_ACTIVITY_LABEL = "Activity"
+GUI_DEVICE_ERROR = "Device: {message}"
+GUI_ASK_DEVICE_ACTION = "Allow the agent to {action}?"

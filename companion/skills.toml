@@ -1,0 +1,5 @@
+# Skills this companion may run when the desk asks. Nothing else can be run.
+# Each skill is a fixed argument list; no shell is involved.
+
+[skill.say-hello]
+argv = ["echo", "hello from the companion"]

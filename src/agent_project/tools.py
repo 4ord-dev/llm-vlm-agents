@@ -47,6 +47,11 @@ from agent_project.consts import (
     TOOL_WIDGET_HELP,
 )
 from agent_project.corpus_tool import ask_corpus
+from agent_project.devices.tools import (
+    DEVICE_TOOL_NAMES,
+    device_specs,
+    run_device_tool,
+)
 from agent_project.interactive import compile_interactive
 from agent_project.llm import ModelClient
 from agent_project.mcp_client import (
@@ -307,11 +312,16 @@ TOOL_SPECS: list[dict[str, Any]] = [
 
 def specs_for(policy: PolicyState) -> list[dict[str, Any]]:
     """Tool specs the model may see. Switched-off tools are hidden."""
-    if policy.allow_interactive:
-        return TOOL_SPECS
-    return [
-        spec for spec in TOOL_SPECS if spec["function"]["name"] != TOOL_SHOW_INTERACTIVE
-    ]
+    specs = TOOL_SPECS
+    if not policy.allow_interactive:
+        specs = [
+            spec
+            for spec in specs
+            if spec["function"]["name"] != TOOL_SHOW_INTERACTIVE
+        ]
+    if policy.devices is not None:
+        return [*specs, *device_specs()]
+    return specs
 
 
 def _blocked_marker(result: ToolObservation) -> str | None:
@@ -349,6 +359,8 @@ def execute_tool(
     confirm = gate or ConfirmationGate()
     checks = policy or PolicyState(require_inspect=False)
     try:
+        if name in DEVICE_TOOL_NAMES:
+            return run_device_tool(name, arguments, confirm, checks)
         if name in SENSITIVE_TOOLS:
             blocked = checks.sensitive_block()
             if blocked is not None:

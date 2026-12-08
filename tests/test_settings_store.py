@@ -44,6 +44,7 @@ CHANGED = {
     "glass_intensity": 40,
     "reduce_motion": True,
     "feature_devices": True,
+    "device_permission": "trusted",
     "feature_ports": True,
     "feature_bluetooth": True,
 }
@@ -197,3 +198,9 @@ def test_out_of_range_intensity_is_ignored(root: Path, bad) -> None:
         json.dumps({"settings": {"glass_intensity": bad}}), encoding="utf-8"
     )
     assert _load(root).glass_intensity == GLASS_INTENSITY_DEFAULT
+
+
+def test_unknown_device_permission_is_ignored(root: Path) -> None:
+    root.mkdir()
+    (root / "settings.json").write_text('{"device_permission": "root"}')
+    assert _load(root).device_permission == "ask"

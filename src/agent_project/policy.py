@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 
 from agent_project.consts import INJECTION_MARKERS, STATUS_DENIED
+from agent_project.devices.context import DeviceContext
 from agent_project.results import ToolObservation, observation
 
 
@@ -15,6 +16,7 @@ class PolicyState:
     allow_interactive: bool = False
     taint_guard: bool = True
     tainted_by: str | None = None
+    devices: DeviceContext | None = None
 
     def taint(self, marker: str) -> None:
         """Remember the first injected instruction seen in this run."""

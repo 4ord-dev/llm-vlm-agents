@@ -26,6 +26,7 @@ from agent_project.consts import (
     TRANSLUCENCY_AUTO,
     TRANSLUCENCY_OFF,
 )
+from agent_project.devices.constants import LEVELS
 from agent_project.keychain import read_secret, write_secret
 from agent_project.paths import global_home
 from agent_project.settings import AppSettings, MountEntry
@@ -104,6 +105,8 @@ def _coerce(name: str, value: Any, current: Any) -> Any:
     """The stored value if it is valid for the field, otherwise the current one."""
     if name == "provider":
         return value if value in PROVIDERS else current
+    if name == "device_permission":
+        return value if value in LEVELS else current
     if name == "translucency":
         return value if value in TRANSLUCENCY_CHOICES else current
     if name == "glass_intensity":

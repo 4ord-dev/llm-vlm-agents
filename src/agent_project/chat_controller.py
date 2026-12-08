@@ -19,6 +19,9 @@ from agent_project.consts import (
     STOP_CANCELLED,
     TRACES_DIR_NAME,
 )
+from agent_project.devices.backends.base import BackendError
+from agent_project.devices.context import DeviceContext
+from agent_project.devices.factory import device_hub
 from agent_project.llm import ModelClient
 from agent_project.mounts import Mount, Store
 from agent_project.policy import PolicyState
@@ -172,6 +175,16 @@ class ChatController:
             self._scope.config_root / TRACES_DIR_NAME / DEFAULT_TRACE_NAME
         )
 
+    def _device_context(self) -> DeviceContext | None:
+        """The hub and permission level, or None while the feature is off."""
+        if not self._settings.feature_devices:
+            return None
+        try:
+            hub = device_hub()
+        except BackendError:
+            return None
+        return DeviceContext(hub, self._settings.device_permission)
+
     def set_scope(self, scope: RuntimeScope) -> None:
         self._scope = scope
         self._trace_override = None
@@ -234,7 +247,10 @@ class ChatController:
                 attached_images=images or [],
                 messages=self.messages,
                 gate=self.gate,
-                policy=PolicyState(allow_interactive=self._settings.allow_interactive),
+                policy=PolicyState(
+                    allow_interactive=self._settings.allow_interactive,
+                    devices=self._device_context(),
+                ),
                 single_action=_single_action(
                     self._settings.single_action, bool(images)
                 ),

@@ -1,0 +1,256 @@
+"""The companion and the LAN backend over a real websocket on 127.0.0.1."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from websockets.asyncio.client import connect
+from websockets.asyncio.server import serve
+
+from agent_project.devices import protocol
+from agent_project.devices.backends.base import BackendError
+from agent_project.devices.backends.lan import LanBackend
+from agent_project.devices.models import Device
+
+ROOT = Path(__file__).resolve().parent.parent
+CODE = "424242"
+DESK = "desk-test"
+
+
+def _load_companion():
+    spec = importlib.util.spec_from_file_location(
+        "agentic_companion", ROOT / "companion" / "agentic_companion.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["agentic_companion"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+companion_module = _load_companion()
+
+
+def _companion(tmp_path: Path, **options):
+    skills = tmp_path / "skills.toml"
+    skills.write_text('[skill.hello]\nargv = ["echo", "hi"]\n')
+    return companion_module.Companion(
+        "Test phone-sim",
+        tmp_path / "state",
+        code=CODE,
+        simulate=True,
+        skills_path=skills,
+        **options,
+    )
+
+
+def _device(port: int) -> Device:
+    return Device(
+        id="dev-1", key="k", name="Test phone-sim", address=f"127.0.0.1:{port}"
+    )
+
+
+def _serve(companion, scenario):
+    async def main():
+        async with serve(companion.handle, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            return await scenario(port)
+
+    return asyncio.run(main())
+
+
+def test_both_protocol_implementations_agree() -> None:
+    sn, cn = "aa" * 16, "bb" * 16
+    key = protocol.derive_key(CODE, sn, cn)
+    assert companion_module.derive_key(CODE, sn, cn) == key
+    message = {"id": "1", "ts": 1.0, "nonce": "n", "type": "command", "body": {"a": 1}}
+    assert companion_module.sign(key, message) == protocol.sign(key, message)
+
+
+def test_pair_then_notify_and_skills(tmp_path: Path) -> None:
+    companion = _companion(tmp_path)
+
+    async def scenario(port: int):
+        backend, device = LanBackend(), _device(port)
+        with pytest.raises(BackendError, match="not accepted"):
+            await backend.pair(device, "000000", DESK)
+        key = await backend.pair(device, CODE, DESK)
+        args = {"title": "Agentic", "text": "Demo starts now"}
+        sent = await backend.request(device, key, DESK, "notify", args)
+        skills = await backend.request(device, key, DESK, "list_skills", {})
+        ran = await backend.request(device, key, DESK, "run_skill", {"name": "hello"})
+        return sent, skills, ran
+
+    sent, skills, ran = _serve(companion, scenario)
+    assert sent == {"delivered": True}
+    assert skills == {"skills": ["hello"]}
+    assert ran["exit"] == 0 and "hi" in ran["output"]
+    assert companion.notifications == [("Agentic", "Demo starts now")]
+
+
+def test_unpaired_desk_and_unknown_or_disabled_commands_are_refused(
+    tmp_path: Path,
+) -> None:
+    companion = _companion(tmp_path)
+
+    async def scenario(port: int):
+        backend, device = LanBackend(), _device(port)
+        with pytest.raises(BackendError, match="not paired"):
+            await backend.request(device, b"k" * 32, DESK, "ping", {})
+        key = await backend.pair(device, CODE, DESK)
+        with pytest.raises(BackendError, match="not available"):
+            await backend.request(device, key, DESK, "clipboard_get", {})
+        with pytest.raises(BackendError, match="not available"):
+            await backend.request(device, key, DESK, "rm -rf /", {})
+        with pytest.raises(BackendError, match="No skill"):
+            await backend.request(device, key, DESK, "run_skill", {"name": "evil"})
+
+    _serve(companion, scenario)
+
+
+async def _handshake(port: int):
+    socket = await connect(f"ws://127.0.0.1:{port}")
+    client_nonce = protocol.new_nonce()
+    await socket.send(
+        json.dumps(
+            {"type": "hello", "desk_id": DESK, "desk": DESK, "nonce": client_nonce}
+        )
+    )
+    hello = json.loads(await socket.recv())
+    return socket, client_nonce, hello["nonce"]
+
+
+def test_tampered_mac_is_rejected(tmp_path: Path) -> None:
+    companion = _companion(tmp_path)
+
+    async def scenario(port: int):
+        key = await LanBackend().pair(_device(port), CODE, DESK)
+        socket, _cn, _sn = await _handshake(port)
+        message = protocol.make_message(
+            key, "command", {"command": "notify", "args": {"text": "hi"}}
+        )
+        message["body"]["args"]["text"] = "tampered"
+        await socket.send(json.dumps(message))
+        reply = json.loads(await socket.recv())
+        await socket.close()
+        return reply
+
+    reply = _serve(companion, scenario)
+    assert reply["type"] == "error" and "MAC" in reply["reason"]
+    assert companion.notifications == []
+
+
+def test_replayed_message_is_rejected(tmp_path: Path) -> None:
+    companion = _companion(tmp_path)
+
+    async def scenario(port: int):
+        key = await LanBackend().pair(_device(port), CODE, DESK)
+        message = protocol.make_message(
+            key, "command", {"command": "notify", "args": {"text": "once"}}
+        )
+        replies = []
+        for _ in range(2):
+            socket, _cn, _sn = await _handshake(port)
+            await socket.send(json.dumps(message))
+            replies.append(json.loads(await socket.recv()))
+            await socket.close()
+        return replies
+
+    first, second = _serve(companion, scenario)
+    assert first["type"] == "result"
+    assert second["type"] == "error" and "replayed" in second["reason"]
+    assert len(companion.notifications) == 1
+
+
+def test_stale_message_is_rejected(tmp_path: Path) -> None:
+    companion = _companion(tmp_path)
+
+    async def scenario(port: int):
+        key = await LanBackend().pair(_device(port), CODE, DESK)
+        old = protocol.make_message(
+            key, "command", {"command": "ping", "args": {}}, now=1.0
+        )
+        socket, _cn, _sn = await _handshake(port)
+        await socket.send(json.dumps(old))
+        reply = json.loads(await socket.recv())
+        await socket.close()
+        return reply
+
+    assert "stale" in _serve(companion, scenario)["reason"]
+
+
+def test_five_wrong_codes_rotate_the_code(tmp_path: Path) -> None:
+    companion = _companion(tmp_path)
+
+    async def scenario(port: int):
+        backend, device = LanBackend(), _device(port)
+        for _ in range(5):
+            with pytest.raises(BackendError):
+                await backend.pair(device, "111111", DESK)
+
+    _serve(companion, scenario)
+    assert companion.code != CODE
+
+
+def test_pairing_survives_a_restart(tmp_path: Path) -> None:
+    first = _companion(tmp_path)
+
+    async def pair(port: int):
+        return await LanBackend().pair(_device(port), CODE, DESK)
+
+    key = _serve(first, pair)
+    second = _companion(tmp_path)
+
+    async def send(port: int):
+        return await LanBackend().request(_device(port), key, DESK, "ping", {})
+
+    assert _serve(second, send) == {"pong": True}
+
+
+def _serve_in_thread(companion):
+    """Serve on a thread's own loop; returns (port, stop)."""
+    import threading
+
+    loop = asyncio.new_event_loop()
+    ready = threading.Event()
+    box: dict = {}
+
+    async def start() -> None:
+        server = await serve(companion.handle, "127.0.0.1", 0)
+        box["port"] = server.sockets[0].getsockname()[1]
+        ready.set()
+
+    def run() -> None:
+        loop.create_task(start())
+        loop.run_forever()
+
+    threading.Thread(target=run, daemon=True).start()
+    ready.wait(5)
+    return box["port"], lambda: loop.call_soon_threadsafe(loop.stop)
+
+
+def test_hub_with_the_lan_backend_over_a_thread_loop(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from agent_project import keychain
+    from agent_project.devices.hub import DeviceHub
+    from agent_project.devices.models import Found
+
+    monkeypatch.setattr(keychain, "_backend", lambda: None)
+    companion = _companion(tmp_path)
+    port, stop = _serve_in_thread(companion)
+    hub = DeviceHub(LanBackend(), tmp_path / "devices.json")
+    try:
+        found = Found("k", "Test phone-sim", f"127.0.0.1:{port}", ("notify",), True)
+        hub._merge(found)
+        hub.pair("dev-1", CODE)
+        hub.send("dev-1", "notify", {"title": "T", "text": "hello"})
+        assert companion.notifications == [("T", "hello")]
+        assert hub.device("dev-1").simulated
+    finally:
+        hub.close()
+        stop()
