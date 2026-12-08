@@ -6,6 +6,7 @@ from agent_project.bluetooth.context import BluetoothContext
 from agent_project.consts import INJECTION_MARKERS, STATUS_DENIED
 from agent_project.devices.context import DeviceContext
 from agent_project.ports.context import PortsContext
+from agent_project.printing.context import PrintContext
 from agent_project.results import ToolObservation, observation
 
 
@@ -21,6 +22,7 @@ class PolicyState:
     devices: DeviceContext | None = None
     ports: PortsContext | None = None
     bluetooth: BluetoothContext | None = None
+    printing: PrintContext | None = None
 
     def taint(self, marker: str) -> None:
         """Remember the first injected instruction seen in this run."""

@@ -30,6 +30,7 @@ from agent_project.consts import (
 from agent_project.devices.constants import LEVELS
 from agent_project.keychain import read_secret, write_secret
 from agent_project.paths import global_home
+from agent_project.printing.constants import LEVELS as PRINT_LEVELS
 from agent_project.settings import AppSettings, MountEntry
 
 # field -> name of the *_locked flag that .env sets
@@ -106,6 +107,8 @@ def _coerce(name: str, value: Any, current: Any) -> Any:
     """The stored value if it is valid for the field, otherwise the current one."""
     if name == "provider":
         return value if value in PROVIDERS else current
+    if name == "print_permission":
+        return value if value in PRINT_LEVELS else current
     if name == "device_permission":
         return value if value in LEVELS else current
     if name == "translucency":

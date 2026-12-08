@@ -304,6 +304,10 @@ class ChatTranscript(QScrollArea):
         self._add_block(card, outgoing=False)
         return card
 
+    def add_card(self, card: QWidget) -> None:
+        """Any finished card widget, shown as an agent block."""
+        self._add_block(card, outgoing=False)
+
     def add_legacy_widget(self, title: str, code: str) -> None:
         self._add_block(LegacyWidgetCard(title, code), outgoing=False)
 

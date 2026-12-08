@@ -45,6 +45,7 @@ from agent_project.consts import (
     SECONDS_PER_MINUTE,
     SIDEBAR_AGE_TICK_SECONDS,
     TENTHS_PER_SECOND,
+    TOOL_PRINT_DOCUMENT,
     TOOL_SHOW_INTERACTIVE,
     TOOL_SHOW_WIDGET,
     TUI_ATTACH_WIDTH,
@@ -67,6 +68,7 @@ from agent_project.mcp_catalog import catalog_override, use_catalog
 from agent_project.mcp_service import desk_service
 from agent_project.mounts import StorePathError
 from agent_project.native_dialog import pick_image_file, pick_workspace_file
+from agent_project.printing.spool import describe_job
 from agent_project.scope import RuntimeScope, global_scope
 from agent_project.session import (
     apply_title,
@@ -1376,7 +1378,12 @@ class DeskApp(App[None]):
 
     def _prompt_confirm(self, action: str, path: str) -> None:
         self._prompt_kind = _PROMPT_CONFIRM
-        message = f"Confirm {action} on {path}?  type y or n"
+        preview = describe_job(path) if action == TOOL_PRINT_DOCUMENT else ""
+        message = (
+            f"Print {preview}?  type y or n"
+            if preview
+            else f"Confirm {action} on {path}?  type y or n"
+        )
         if self._turn is not None:
             self._turn.set_confirm(message)
         field = self.query_one("#goal", GoalInput)

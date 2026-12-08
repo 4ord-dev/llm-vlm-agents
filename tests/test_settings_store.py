@@ -50,6 +50,7 @@ CHANGED = {
     "device_permission": "trusted",
     "feature_ports": True,
     "feature_bluetooth": True,
+    "print_permission": "never",
 }
 ENV_NAMES = (
     "API_PROVIDER MODEL_NAME CUSTOM_API_BASE CUSTOM_MODEL LOCAL_API_BASE LOCAL_MODEL "

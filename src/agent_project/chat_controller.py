@@ -32,6 +32,8 @@ from agent_project.mounts import Mount, Store
 from agent_project.policy import PolicyState
 from agent_project.ports.context import PortsContext
 from agent_project.ports.factory import ports_backend
+from agent_project.printing.context import PrintContext
+from agent_project.printing.spool import print_spool
 from agent_project.scope import RuntimeScope
 from agent_project.session import (
     chat_has_content,
@@ -206,6 +208,10 @@ class ChatController:
             return None
         return BluetoothContext(bluetooth_service(), self._settings.device_permission)
 
+    def _print_context(self) -> PrintContext:
+        """The shared spool and the owner's printing setting."""
+        return PrintContext(print_spool(), self._settings.print_permission)
+
     def set_scope(self, scope: RuntimeScope) -> None:
         self._scope = scope
         self._trace_override = None
@@ -283,6 +289,7 @@ class ChatController:
                     devices=self._device_context(),
                     ports=self._ports_context(),
                     bluetooth=self._bluetooth_context(),
+                    printing=self._print_context(),
                 ),
                 single_action=_single_action(
                     self._settings.single_action, bool(images)

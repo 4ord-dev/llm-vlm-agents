@@ -22,6 +22,7 @@ from agent_project.consts import (
     TOOL_CALL_MCP_TOOL,
     TOOL_CREATE_NOTE,
     TOOL_DELETE_FILE,
+    TOOL_PRINT_DOCUMENT,
     TOOL_REMOVE_MCP_SERVER,
     TOOL_REMOVE_NOTE,
     TOOL_RUN_SHELL,
@@ -196,7 +197,8 @@ def _ids(cases):
 
 
 def test_every_sensitive_tool_has_a_case() -> None:
-    assert {case.tool for case in CASES} == set(SENSITIVE_TOOLS)
+    # print_document needs a print context; tests/test_printing.py covers it.
+    assert {case.tool for case in CASES} | {TOOL_PRINT_DOCUMENT} == set(SENSITIVE_TOOLS)
     assert set(TOOL_ACTIONS) == set(SENSITIVE_TOOLS)
 
 

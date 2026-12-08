@@ -258,6 +258,10 @@ ACTION_UPDATE = "update"
 ACTION_MCP_ADMIN = "mcp_admin"
 ACTION_DESK_MCP = "desk_mcp"
 ACTION_MCP_CALL = "mcp_call"
+ACTION_PRINT = "print"
+TOOL_LIST_PRINTERS = "list_printers"
+TOOL_PREPARE_PRINT = "prepare_print"
+TOOL_PRINT_DOCUMENT = "print_document"
 # Sensitive tool -> the grant the owner gives for one call.
 TOOL_ACTIONS = {
     TOOL_DELETE_FILE: ACTION_DELETE,
@@ -269,6 +273,7 @@ TOOL_ACTIONS = {
     TOOL_REMOVE_MCP_SERVER: ACTION_MCP_ADMIN,
     TOOL_SET_DESK_MCP: ACTION_DESK_MCP,
     TOOL_CALL_MCP_TOOL: ACTION_MCP_CALL,
+    TOOL_PRINT_DOCUMENT: ACTION_PRINT,
 }
 CONFIRM_BLOCK_MESSAGE = "Python blocked {tool} until the owner confirms."
 DESK_MCP_SUBJECT = "desk MCP server {state}"
@@ -311,6 +316,9 @@ TOOL_SENSITIVITY = {
     TOOL_SHOW_WIDGET: SENSITIVITY_READ,
     TOOL_WIDGET_HELP: SENSITIVITY_READ,
     TOOL_SHOW_INTERACTIVE: SENSITIVITY_READ,
+    TOOL_LIST_PRINTERS: SENSITIVITY_READ,
+    TOOL_PREPARE_PRINT: SENSITIVITY_REVERSIBLE,
+    TOOL_PRINT_DOCUMENT: SENSITIVITY_SENSITIVE,
 }
 SENSITIVE_TOOLS = frozenset(TOOL_ACTIONS)
 
@@ -997,3 +1005,24 @@ GUI_BT_ROW_ICON = 22
 GUI_BT_CARD_RADIUS = 12
 GUI_BT_DRAWER_MS = 200
 GUI_BT_DOT = 8
+
+# Printing card
+GUI_PRINT_PERMISSION_LABEL = "Printing"
+GUI_PRINT_PERMISSION_HINT = (
+    "Ask every time shows a preview card first. Allow still shows it, "
+    "with a 3 second countdown. Never turns the print tools off."
+)
+GUI_PRINT_TITLE = "Print request"
+GUI_PRINT_PAGES = "{pages} page(s)"
+GUI_PRINT_CANCEL = "Cancel"
+GUI_PRINT_ALLOW = "Allow this time"
+GUI_PRINT_COPIES = "Copies"
+GUI_PRINT_PAPER = "Paper"
+GUI_PRINT_PRINTER = "Printer"
+GUI_PRINT_COUNTDOWN = "Printing in {seconds} s"
+GUI_PRINT_CANCELLED = "Cancelled"
+GUI_PRINT_NO_PREVIEW = "No preview"
+GUI_PRINT_THUMB_PX = 160
+GUI_PRINT_ZOOM_PX = 720
+GUI_PRINT_TICK_MS = 1000
+PRINT_SUBJECT_PREFIX = "print:"

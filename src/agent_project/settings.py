@@ -37,6 +37,7 @@ from agent_project.devices.constants import LEVEL_DEFAULT
 from agent_project.llm import ModelProfile, OpenAICompatClient
 from agent_project.mounts import Mount, Store, StorePathError, normalize_virtual_path
 from agent_project.paths import global_home
+from agent_project.printing.constants import LEVEL_DEFAULT as PRINT_LEVEL_DEFAULT
 
 _KEY_OPENROUTER = "OPENROUTER_API_KEY"
 _KEY_MODEL = "MODEL_NAME"
@@ -115,6 +116,7 @@ class AppSettings:
     device_permission: str = LEVEL_DEFAULT
     feature_ports: bool = False
     feature_bluetooth: bool = False
+    print_permission: str = PRINT_LEVEL_DEFAULT
     env_locked: frozenset[str] = frozenset()
 
 

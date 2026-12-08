@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import time
 from dataclasses import replace
@@ -81,9 +82,11 @@ from agent_project.consts import (
     GUI_WINDOW_MIN_HEIGHT,
     GUI_WINDOW_MIN_WIDTH,
     NEW_CHAT_TITLE,
+    PRINT_SUBJECT_PREFIX,
     PROVIDERS,
     SECTION_CHATS,
     SECTION_NONE,
+    TOOL_PRINT_DOCUMENT,
     TOOL_SHOW_INTERACTIVE,
     TOOL_SHOW_WIDGET,
     TRANSLUCENCY_OFF,
@@ -125,6 +128,7 @@ from agent_project.gui.motion import (
 from agent_project.gui.panels import paint_backdrop
 from agent_project.gui.popups import GlassMenu, install_tooltips
 from agent_project.gui.ports_panel import PortsPanel
+from agent_project.gui.print_card import PrintCard
 from agent_project.gui.rail_sections import build_sections
 from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.shell_layout import ShellLayout
@@ -149,6 +153,10 @@ from agent_project.mcp_service import desk_service
 from agent_project.mounts import StorePathError
 from agent_project.open_targets import OpenTargetError, resolve_for_open
 from agent_project.ports.factory import ports_backend
+from agent_project.printing.constants import ALLOW_COUNTDOWN_S
+from agent_project.printing.constants import LEVEL_ALLOW as PRINT_LEVEL_ALLOW
+from agent_project.printing.printers import list_printers
+from agent_project.printing.spool import print_spool
 from agent_project.scope import RuntimeScope, global_scope
 from agent_project.session import (
     apply_title,
@@ -216,6 +224,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._widget.connect(self._show_widget)
         self._legacy.connect(self._show_legacy)
         self._turn_widgets: list[dict] = []
+        self._print_cards: dict[str, PrintCard] = {}
         use_catalog(self._chat.scope.mcp_catalog())
         self._voice = VoiceControl(self)
         apply_window_flags(self)
@@ -649,8 +658,21 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._update_hud()
 
     def _show_tool(self, name: str, arguments: Any, observation: str) -> None:
+        if name == TOOL_PRINT_DOCUMENT:
+            self._show_print_result(arguments, observation)
         if self._activity is not None:
             self._activity.finish_call(name, arguments, observation)
+
+    def _show_print_result(self, arguments: Any, observation: str) -> None:
+        """Tell the card what `lp` answered."""
+        try:
+            reply = json.loads(observation)
+            call = json.loads(arguments) if isinstance(arguments, str) else arguments
+        except json.JSONDecodeError:
+            return
+        card = self._print_cards.get(str(call.get("print_id")))
+        if card is not None:
+            card.show_result(str(reply.get("message", "")))
 
     def _finish_run(self, steps: int) -> None:
         if self._activity is not None:
@@ -723,7 +745,24 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._prompt.setText(request)
         self._send()
 
+    def _show_print_card(self, subject: str) -> None:
+        """A print request is a card in the chat, not a modal dialog."""
+        spool = print_spool()
+        job = spool.get(subject.removeprefix(PRINT_SUBJECT_PREFIX))
+        if job is None:
+            self._chat.answer_confirm(False)
+            return
+        card = PrintCard(job, list_printers())
+        card.decided.connect(self._chat.answer_confirm)
+        self._print_cards[job.print_id] = card
+        self._log.add_card(card)
+        if self._chat.settings.print_permission == PRINT_LEVEL_ALLOW:
+            card.start_countdown(ALLOW_COUNTDOWN_S)
+
     def _show_confirm(self, action: str, path: str, goal: str) -> None:
+        if action == TOOL_PRINT_DOCUMENT:
+            self._show_print_card(path)
+            return
         dialog = ConfirmDialog(
             action, path, goal, self, self._chat.settings.translucency
         )

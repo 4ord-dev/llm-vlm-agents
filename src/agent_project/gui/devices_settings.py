@@ -24,6 +24,8 @@ from agent_project.consts import (
     GUI_NO_KNOWN_DEVICES,
     GUI_PERMISSION_HINT,
     GUI_PERMISSION_LABEL,
+    GUI_PRINT_PERMISSION_HINT,
+    GUI_PRINT_PERMISSION_LABEL,
     GUI_SIM_BADGE,
     GUI_TRUSTED_LABEL,
 )
@@ -32,6 +34,7 @@ from agent_project.devices.hub import DeviceHub
 from agent_project.devices.models import Device
 from agent_project.gui.form_helpers import HintLabel
 from agent_project.gui.theme import TOKENS
+from agent_project.printing.constants import LEVEL_LABELS as PRINT_LEVEL_LABELS
 from agent_project.settings import AppSettings
 
 
@@ -69,6 +72,15 @@ class DevicesSettingsPage(QWidget):
         )
         layout.addWidget(self.permission)
         layout.addWidget(HintLabel(GUI_PERMISSION_HINT))
+        layout.addWidget(QLabel(GUI_PRINT_PERMISSION_LABEL))
+        self.print_permission = QComboBox()
+        for level, label in PRINT_LEVEL_LABELS.items():
+            self.print_permission.addItem(label, level)
+        self.print_permission.setCurrentIndex(
+            max(self.print_permission.findData(settings.print_permission), 0)
+        )
+        layout.addWidget(self.print_permission)
+        layout.addWidget(HintLabel(GUI_PRINT_PERMISSION_HINT))
         layout.addWidget(QLabel(GUI_KNOWN_DEVICES_LABEL))
         self.trusted_boxes: dict[str, QCheckBox] = {}
         self.forget_buttons: dict[str, QPushButton] = {}
@@ -107,6 +119,7 @@ class DevicesSettingsPage(QWidget):
         for name, box in self.feature_boxes.items():
             setattr(settings, name, box.isChecked())
         settings.device_permission = str(self.permission.currentData())
+        settings.print_permission = str(self.print_permission.currentData())
 
     def apply_to(self, hub: DeviceHub) -> None:
         """Write trust changes and forgets to the hub."""

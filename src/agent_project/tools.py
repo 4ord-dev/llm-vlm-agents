@@ -108,6 +108,7 @@ from agent_project.note_drawer import (
 )
 from agent_project.policy import PolicyState, injection_text
 from agent_project.ports.tools import PORT_TOOL_NAMES, port_specs, run_port_tool
+from agent_project.printing.tools import PRINT_TOOL_NAMES, print_specs, run_print_tool
 from agent_project.results import ToolObservation, observation
 from agent_project.shell_tool import run_shell
 from agent_project.store_tools import list_store, read_file, search_store
@@ -330,6 +331,8 @@ def specs_for(policy: PolicyState) -> list[dict[str, Any]]:
         specs = [*specs, *port_specs()]
     if policy.bluetooth is not None:
         specs = [*specs, *bt_specs()]
+    if policy.printing is not None:
+        specs = [*specs, *print_specs()]
     return specs
 
 
@@ -374,6 +377,8 @@ def execute_tool(
             return run_port_tool(name, arguments, confirm, checks)
         if name in BT_TOOL_NAMES:
             return run_bt_tool(name, arguments, confirm, checks)
+        if name in PRINT_TOOL_NAMES:
+            return run_print_tool(name, arguments, store, confirm, checks)
         if name in SENSITIVE_TOOLS:
             blocked = checks.sensitive_block()
             if blocked is not None:

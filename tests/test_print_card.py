@@ -1,0 +1,109 @@
+"""The print card: options, a single decision, countdown, and the window flow."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtGui import QColor, QImage
+
+from agent_project.gui.print_card import PrintCard
+from agent_project.printing import spool as spool_module
+from agent_project.printing.printers import Printer
+from agent_project.printing.spool import PrintJob, PrintSpool
+
+_PRINTERS = [
+    Printer("RICOH_Aficio_MP_161", "RICOH Aficio MP 161", True, "idle", ""),
+    Printer("Canon_iR", "Canon iR-ADV 4725", False, "idle", "Floor 2"),
+]
+_COUNTDOWN_S = 3
+
+
+def _job(tmp_path: Path) -> PrintJob:
+    preview = tmp_path / "p.png"
+    image = QImage(80, 100, QImage.Format.Format_RGB32)
+    image.fill(QColor("white"))
+    image.save(str(preview))
+    return PrintJob(
+        "pr-1", "Report", tmp_path / "p.pdf", preview, 3, "A4", "RICOH_Aficio_MP_161"
+    )
+
+
+def test_allow_applies_the_options_once(qapp, tmp_path) -> None:
+    job = _job(tmp_path)
+    card = PrintCard(job, _PRINTERS)
+    answers: list[bool] = []
+    card.decided.connect(answers.append)
+    assert card.printer_box.currentData() == "RICOH_Aficio_MP_161"
+    assert card.pages_label.text() == "3 page(s)"
+    card.printer_box.setCurrentIndex(1)
+    card.copies_box.setValue(4)
+    card.paper_box.setCurrentText("A3")
+    card.allow()
+    card.allow()
+    card.cancel()
+    assert answers == [True]
+    assert (job.printer, job.copies, job.paper) == ("Canon_iR", 4, "A3")
+    card.show_result("Sent to Canon_iR \u00b7 job 7")
+    assert "job 7" in card.status.text()
+
+
+def test_cancel_sends_nothing_and_locks_the_card(qapp, tmp_path) -> None:
+    card = PrintCard(_job(tmp_path), _PRINTERS)
+    answers: list[bool] = []
+    card.decided.connect(answers.append)
+    card.cancel()
+    assert answers == [False] and not card.allow_button.isEnabled()
+
+
+def test_countdown_allows_unless_cancelled(qapp, tmp_path) -> None:
+    card = PrintCard(_job(tmp_path), _PRINTERS)
+    answers: list[bool] = []
+    card.decided.connect(answers.append)
+    card.start_countdown(_COUNTDOWN_S)
+    for _ in range(_COUNTDOWN_S):
+        card._tick()
+    assert answers == [True]
+    other = PrintCard(_job(tmp_path), _PRINTERS)
+    seen: list[bool] = []
+    other.decided.connect(seen.append)
+    other.start_countdown(_COUNTDOWN_S)
+    other.cancel()
+    other._tick()
+    assert seen == [False]
+
+
+def test_window_shows_the_card_and_answers_the_agent(
+    make_window, tmp_path, monkeypatch
+) -> None:
+    spool = PrintSpool(tmp_path / "spool")
+    job = _job(tmp_path)
+    spool.add(job)
+    monkeypatch.setattr(spool_module, "_SPOOL", [spool])
+    monkeypatch.setattr("agent_project.gui.app.list_printers", lambda: _PRINTERS)
+    window = make_window()
+    answers: list[bool] = []
+    monkeypatch.setattr(window._chat, "answer_confirm", answers.append)
+    window._show_confirm("print_document", "print:pr-1", "print it")
+    card = window._print_cards["pr-1"]
+    card.allow()
+    assert answers == [True]
+    window._show_tool(
+        "print_document",
+        '{"print_id": "pr-1"}',
+        '{"status": "ok", "message": "Sent to X \\u00b7 job 9"}',
+    )
+    assert "job 9" in card.status.text()
+
+
+def test_print_permission_round_trips_through_settings(make_window) -> None:
+    from agent_project.gui.settings_dialog import SettingsDialog
+    from agent_project.settings import copy_settings
+
+    window = make_window()
+    dialog = SettingsDialog(window._chat.settings)
+    page = dialog.devices_page
+    assert page.print_permission.currentData() == "ask"
+    page.print_permission.setCurrentIndex(page.print_permission.findData("never"))
+    saved = copy_settings(window._chat.settings)
+    page.read_into(saved)
+    assert saved.print_permission == "never"
