@@ -722,7 +722,9 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._send()
 
     def _show_confirm(self, action: str, path: str, goal: str) -> None:
-        dialog = ConfirmDialog(action, path, goal, self)
+        dialog = ConfirmDialog(
+            action, path, goal, self, self._chat.settings.translucency
+        )
         self._chat.answer_confirm(dialog.exec() == QDialog.DialogCode.Accepted)
 
     # ---- model pill -------------------------------------------------------
@@ -916,7 +918,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     # ---- workspaces -------------------------------------------------------
 
     def _new_workspace(self) -> None:
-        wizard = WorkspaceWizard(self)
+        wizard = WorkspaceWizard(self, self._chat.settings.translucency)
         if wizard.exec() != WorkspaceWizard.DialogCode.Accepted:
             return
         if wizard.created_path is None:

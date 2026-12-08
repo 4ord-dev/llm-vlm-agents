@@ -237,6 +237,14 @@ QDialog, QWizard {{
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
         stop:0 {c["bg_top"]}, stop:1 {c["bg_bottom"]});
 }}
+QDialog[glass="true"], QWizard[glass="true"], QWizardPage {{ background: transparent; }}
+QDialog[glass="true"] QLineEdit, QDialog[glass="true"] QPlainTextEdit,
+QDialog[glass="true"] QTextEdit, QDialog[glass="true"] QTableWidget,
+QDialog[glass="true"] QTabWidget::pane, QDialog[glass="true"] QComboBox,
+QDialog[glass="true"] QListWidget, QWizard[glass="true"] QLineEdit,
+QWizard[glass="true"] QListWidget {{
+    background: {c["chrome_fill"]};
+}}
 QWidget#window-root {{ background: transparent; }}
 QMenuBar {{ background: transparent; color: {c["text_primary"]}; }}
 QMenu {{

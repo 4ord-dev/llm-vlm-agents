@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
     QWizardPage,
 )
 
+from agent_project.consts import TRANSLUCENCY_AUTO
+from agent_project.gui.glass_dialog import GlassWizard
 from agent_project.workspace import (
     WorkspaceSpec,
     create_workspace,
@@ -140,9 +142,9 @@ class MountsPage(QWizardPage):
         return rows
 
 
-class WorkspaceWizard(QWizard):
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
+class WorkspaceWizard(GlassWizard):
+    def __init__(self, parent=None, translucency: str = TRANSLUCENCY_AUTO) -> None:
+        super().__init__(parent, translucency)
         self.setWindowTitle("New workspace")
         self.setWizardStyle(QWizard.WizardStyle.ModernStyle)
         self._name = NamePage()

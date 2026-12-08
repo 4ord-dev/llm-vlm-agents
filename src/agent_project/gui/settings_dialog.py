@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
-    QDialog,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
@@ -60,6 +59,7 @@ from agent_project.gui.form_helpers import (
     style_card_list,
 )
 from agent_project.gui.glass import reduce_transparency
+from agent_project.gui.glass_dialog import GlassDialog
 from agent_project.gui.motion import pop
 from agent_project.gui.theme import TOKENS
 from agent_project.mcp_catalog import find_record, parse_args, records
@@ -86,7 +86,7 @@ _LOCAL_HELP = (
 )
 
 
-class SettingsDialog(QDialog):
+class SettingsDialog(GlassDialog):
     def __init__(
         self,
         settings: AppSettings,
@@ -95,7 +95,7 @@ class SettingsDialog(QDialog):
         known_devices: list[Device] | None = None,
         glass_status: str = "",
     ) -> None:
-        super().__init__(parent)
+        super().__init__(parent, settings.translucency, settings.glass_intensity)
         self._on_intensity = on_intensity
         self._glass_status = glass_status
         self.setWindowTitle(GUI_SETTINGS_TITLE)

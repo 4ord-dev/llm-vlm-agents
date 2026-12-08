@@ -2,7 +2,6 @@
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -23,7 +22,9 @@ from agent_project.consts import (
     TOOL_SET_DESK_MCP,
     TOOL_UPDATE_MCP_SERVER,
     TOOL_UPDATE_NOTE,
+    TRANSLUCENCY_AUTO,
 )
+from agent_project.gui.glass_dialog import GlassDialog
 from agent_project.gui.motion import pop
 
 _ACTION_TEXT = {
@@ -41,9 +42,16 @@ _SUBJECT_LABEL = {TOOL_RUN_SHELL: "Folder and exact command"}
 _DEFAULT_SUBJECT_LABEL = "Files that will be affected"
 
 
-class ConfirmDialog(QDialog):
-    def __init__(self, action: str, path: str, goal: str, parent=None) -> None:
-        super().__init__(parent)
+class ConfirmDialog(GlassDialog):
+    def __init__(
+        self,
+        action: str,
+        path: str,
+        goal: str,
+        parent=None,
+        translucency: str = TRANSLUCENCY_AUTO,
+    ) -> None:
+        super().__init__(parent, translucency)
         self.setWindowTitle(GUI_CONFIRM_TITLE)
         self.setModal(True)
         self.setMinimumWidth(GUI_CONFIRM_WIDTH)
