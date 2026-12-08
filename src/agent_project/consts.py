@@ -973,3 +973,27 @@ WIDGET_IDENTICAL_MESSAGE = (
 )
 WIDGET_RENDERED_EXAMPLE = "Rendered example '{name}' instead of your invalid spec."
 WIDGET_STUB_ARGUMENTS = "<invalid widget spec omitted>"
+
+# Bluetooth page (sections, rows, drawer)
+GUI_BT_CONNECTED_GROUP = "Connected"
+GUI_BT_FORGET_LABEL = "Forget"
+GUI_BT_STOP_LABEL = "Stop"
+GUI_BT_UNNAMED_ROW = "{count} unnamed devices"
+GUI_BT_LINKED = "linked to Agentic"
+GUI_BT_STATE_PAIRED = "paired"
+GUI_BT_STATE_NEARBY = "nearby"
+GUI_BT_SETTINGS_URL = "x-apple.systempreferences:com.apple.Bluetooth-Settings.extension"
+GUI_BT_SETTINGS_NOTE = "Opened Bluetooth settings: macOS has no public API for this."
+GUI_BT_DETAIL_SIGNAL = "Signal: {rssi} dBm"
+GUI_BT_DETAIL_BATTERY = "Battery: {percent}%"
+GUI_BT_DETAIL_KINDS = "Radio: {kinds}"
+GUI_BT_SIGNAL_BARS = 4
+GUI_BT_SIGNAL_BAR_WIDTH = 3
+GUI_BT_SIGNAL_BAR_GAP = 2
+GUI_BT_SIGNAL_BAR_STEP = 3
+GUI_BT_SIGNAL_BAR_MIN = 4
+GUI_BT_ROW_HEIGHT = 52
+GUI_BT_ROW_ICON = 22
+GUI_BT_CARD_RADIUS = 12
+GUI_BT_DRAWER_MS = 200
+GUI_BT_DOT = 8

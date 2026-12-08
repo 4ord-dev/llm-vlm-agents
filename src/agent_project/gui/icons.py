@@ -68,6 +68,26 @@ _SHAPES: dict[str, tuple[str, str]] = {
         '<rect x="5" y="11" width="14" height="9" rx="2"/>'
         '<path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     ),
+    "headphones": (
+        _STROKE,
+        '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/>'
+        '<rect x="3.5" y="14" width="4" height="6" rx="1.5"/>'
+        '<rect x="16.5" y="14" width="4" height="6" rx="1.5"/>',
+    ),
+    "phone": (
+        _STROKE,
+        '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
+    ),
+    "printer": (
+        _STROKE,
+        '<path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-5a2 2 0 0 1 2-2h12a2 2 0 0 1 '
+        '2 2v5a1 1 0 0 1-1 1h-2"/><rect x="7" y="14" width="10" height="6"/>',
+    ),
+    "watch": (
+        _STROKE,
+        '<rect x="7" y="7" width="10" height="10" rx="3"/>'
+        '<path d="M9 7l.7-4h4.6l.7 4M9 17l.7 4h4.6l.7-4"/>',
+    ),
     "milestones": (_STROKE, '<path d="M5 21V4M5 4h12l-2.5 4L17 12H5"/>'),
 }
 # (dx, dy) in the 24-unit box that moves the ink centroid to the centre.
@@ -79,6 +99,9 @@ _OFFSETS: dict[str, tuple[float, float]] = {
     "bluetooth": (-0.46, 0.0),
     "milestones": (2.23, 2.59),
     "lock": (0.0, -1.01),
+    "headphones": (0.0, -0.77),
+    "phone": (0.0, -0.3),
+    "printer": (0.0, -0.34),
 }
 _VIEW = 24
 _RENDER_SCALE = 2

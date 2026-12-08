@@ -10,7 +10,11 @@ from dataclasses import dataclass
 
 from PySide6.QtGui import QColor
 
-from agent_project.consts import GLASS_INTENSITY_MAX, GLASS_INTENSITY_MIN
+from agent_project.consts import (
+    GLASS_INTENSITY_MAX,
+    GLASS_INTENSITY_MIN,
+    GUI_BT_CARD_RADIUS,
+)
 
 Rgba = tuple[int, int, int, int]
 
@@ -384,6 +388,21 @@ QHeaderView::section {{
 }}
 QLabel#hint {{ color: {c["text_secondary"]}; }}
 QLabel#page-title {{ font-size: {f.title}px; font-weight: 600; padding: {s.xs}px {s.xs}px {s.sm}px; }}
+QFrame#bt-card {{
+    background: {c["chrome_fill"]};
+    border: 1px solid {c["glass_stroke_soft"]};
+    border-radius: {GUI_BT_CARD_RADIUS}px;
+}}
+QFrame#bt-sep {{ background: {c["glass_stroke_soft"]}; border: none; }}
+QPushButton#bt-row {{
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    text-align: left;
+}}
+QPushButton#bt-row[connected="true"] {{ background: {c["selection"]}; }}
+QWidget#bt-drawer {{ background: transparent; }}
 QLabel#section-title {{ font-size: {f.section}px; font-weight: 600; }}
 QLabel#greeting {{ font-size: {f.title}px; font-weight: 600; }}
 QLabel#greeting-sub {{ color: {c["text_secondary"]}; font-size: {f.body + 1}px; }}

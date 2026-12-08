@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from test_glass_status import FakeGlassLibrary
 
 from agent_project.consts import GLASS_PROPERTY
 from agent_project.gui import glass
 from agent_project.gui.confirm_dialog import ConfirmDialog
 from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.wizard import WorkspaceWizard
-from tests.test_glass_status import FakeGlassLibrary
 
 
 def _fake_native(monkeypatch, library) -> None:

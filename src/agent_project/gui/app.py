@@ -516,6 +516,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         if self._chat.busy:
             self._chat.cancel()
             return
+        if self._bluetooth_panel.close_drawer():
+            return
         if self._rail.current_section():
             self._rail.select_section(SECTION_NONE)
 

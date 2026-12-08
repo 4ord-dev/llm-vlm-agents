@@ -1,17 +1,16 @@
-"""The Bluetooth side panel: nearby, known, classic, services, simulated switch."""
+"""The Bluetooth side panel: Connected, Known and Nearby as grouped lists."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
+from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QAction, QDesktopServices, QMouseEvent
 from PySide6.QtWidgets import (
-    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QProgressBar,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -24,35 +23,57 @@ from agent_project.bluetooth.constants import (
     RSSI_FLOOR,
     SCAN_DEFAULT_S,
 )
-from agent_project.bluetooth.models import BleDevice, ClassicDevice, Service
+from agent_project.bluetooth.models import Service
 from agent_project.bluetooth.service import BluetoothService
+from agent_project.bluetooth.state import BtDevice, BtView
 from agent_project.consts import (
-    GUI_BT_CLASSIC_GROUP,
     GUI_BT_CONNECT_LABEL,
     GUI_BT_CONNECTED,
+    GUI_BT_CONNECTED_GROUP,
     GUI_BT_CONNECTED_STATE,
+    GUI_BT_DETAIL_BATTERY,
+    GUI_BT_DETAIL_KINDS,
+    GUI_BT_DETAIL_SIGNAL,
     GUI_BT_DETAILS_LABEL,
     GUI_BT_DISCONNECT_LABEL,
     GUI_BT_ERROR,
+    GUI_BT_FORGET_LABEL,
     GUI_BT_KNOWN_GROUP,
+    GUI_BT_LINKED,
     GUI_BT_NEARBY_GROUP,
     GUI_BT_NONE,
     GUI_BT_NOT_CONNECTED_DETAILS,
-    GUI_BT_RSSI,
     GUI_BT_SCAN_LABEL,
-    GUI_BT_SCANNING_LABEL,
+    GUI_BT_SETTINGS_NOTE,
+    GUI_BT_SETTINGS_URL,
     GUI_BT_SIMULATED_LABEL,
-    GUI_BT_UNKNOWN_RSSI,
+    GUI_BT_STATE_NEARBY,
+    GUI_BT_STATE_PAIRED,
+    GUI_BT_STOP_LABEL,
+    GUI_BT_UNNAMED_ROW,
     GUI_SIM_BADGE,
 )
+from agent_project.gui.activity_bar import ActivityBar
 from agent_project.gui.background import run_in_background
+from agent_project.gui.bluetooth_rows import (
+    DeviceEntry,
+    DeviceRow,
+    Drawer,
+    GroupCard,
+    device_secondary,
+    icon_name,
+    signal_bars,
+)
+from agent_project.gui.icons import set_button_icon
+from agent_project.gui.popups import GlassMenu
 from agent_project.gui.theme import TOKENS
 
 PERCENT = 100
+_UNNAMED_ICON = "bluetooth"
 
 
 def signal_percent(rssi: int | None) -> int:
-    """RSSI mapped onto a 0-100 bar."""
+    """RSSI mapped onto a 0-100 scale."""
     if rssi is None:
         return 0
     clamped = max(RSSI_FLOOR, min(RSSI_CEILING, rssi))
@@ -73,6 +94,16 @@ def services_text(services: list[Service]) -> str:
     return "\n".join(lines)
 
 
+class _Backdrop(QWidget):
+    """The list's background: a click on empty space closes the open drawer."""
+
+    clicked = Signal()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt naming
+        self.clicked.emit()
+        super().mousePressEvent(event)
+
+
 class BluetoothPanel(QWidget):
     """All radio work happens in background jobs; the window never waits."""
 
@@ -88,103 +119,160 @@ class BluetoothPanel(QWidget):
         self._service_provider = service_provider
         self._set_simulated = set_simulated
         self._busy = False
-        self._nearby: list[BleDevice] = []
+        self._scanning = False
+        self._open: DeviceEntry | None = None
         self._hint = ""
-        self._classic_list: list[ClassicDevice] = []
+        self.entries: list[DeviceEntry] = []
+        self.groups: list[GroupCard] = []
+        self.connect_buttons: dict[str, QPushButton] = {}
         margin = TOKENS.spacing.md
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(margin, margin, margin, margin)
+        outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(TOKENS.spacing.sm)
         top = QHBoxLayout()
         self.scan_button = QPushButton(GUI_BT_SCAN_LABEL)
         self.scan_button.clicked.connect(self.scan)
         top.addWidget(self.scan_button)
-        self.simulated_box = QCheckBox(GUI_BT_SIMULATED_LABEL)
-        self.simulated_box.setChecked(simulated())
-        self.simulated_box.toggled.connect(self._toggle_simulated)
-        top.addWidget(self.simulated_box)
         top.addStretch(1)
+        self.more_button = QPushButton()
+        self.more_button.setObjectName("round-button")
+        set_button_icon(self.more_button, "more")
+        self.simulated_action = QAction(GUI_BT_SIMULATED_LABEL, self)
+        self.simulated_action.setCheckable(True)
+        self.simulated_action.setChecked(simulated())
+        self.simulated_action.toggled.connect(self._toggle_simulated)
+        self.more_button.clicked.connect(self._show_menu)
+        top.addWidget(self.more_button)
         outer.addLayout(top)
-        self.spinner = QProgressBar()
-        self.spinner.setRange(0, 0)
-        self.spinner.hide()
+        self.spinner = ActivityBar()
         outer.addWidget(self.spinner)
         self.hint = QLabel()
         self.hint.setObjectName("hint")
         self.hint.setWordWrap(True)
         self.hint.hide()
         outer.addWidget(self.hint)
-        self._rows = QVBoxLayout()
-        self._rows.setSpacing(TOKENS.spacing.sm)
-        holder = QWidget()
-        holder.setLayout(self._rows)
+        self._backdrop = _Backdrop()
+        self._backdrop.clicked.connect(self.close_drawer)
+        self._rows = QVBoxLayout(self._backdrop)
+        self._rows.setContentsMargins(0, 0, 0, margin)
+        self._rows.setSpacing(TOKENS.spacing.lg)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setWidget(holder)
+        scroll.setWidget(self._backdrop)
         outer.addWidget(scroll, 1)
-        self.connect_buttons: dict[str, QPushButton] = {}
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().showEvent(event)
-        self._draw()
+        self.refresh()
+
+    def _show_menu(self) -> None:
+        menu = GlassMenu(self)
+        menu.addAction(self.simulated_action)
+        menu.exec(self.more_button.mapToGlobal(self.more_button.rect().bottomLeft()))
 
     # ---- background work --------------------------------------------------
 
-    def _job(self, work, after: Callable[[object], None] | None = None) -> None:
+    def _run(
+        self, work: Callable[[], Any], after: Callable[[Any], None] | None = None
+    ) -> None:
+        """Run `work`, then re-read the merged view, all off the UI thread."""
+        service = self._service_provider()
+
+        def job() -> tuple[Any, BtView]:
+            return work(), service.view()
+
         def done(result, error: str) -> None:
             self._busy = False
-            self.spinner.hide()
+            self._scanning = False
+            self.spinner.stop()
             self.scan_button.setText(GUI_BT_SCAN_LABEL)
-            self.scan_button.setEnabled(True)
             if error:
                 self.message.emit(GUI_BT_ERROR.format(message=error))
-            elif after is not None:
-                after(result)
-            self._draw()
+                self.refresh()
+                return
+            if after is not None:
+                after(result[0])
+            self._render(result[1])
 
         self._busy = True
-        self.spinner.show()
-        self.scan_button.setEnabled(False)
-        run_in_background(work, done)
+        self.spinner.start()
+        run_in_background(job, done)
 
-    def scan(self) -> None:
-        """Listen for SCAN_DEFAULT_S seconds."""
+    def refresh(self) -> None:
+        """Re-read the system's view of the devices."""
         if self._busy:
             return
-        service = self._service_provider()
-        self.scan_button.setText(GUI_BT_SCANNING_LABEL)
+        self._run(lambda: None)
 
-        def work():
-            found, hint = service.scan(SCAN_DEFAULT_S)
-            return found, hint, service.classic()
+    def scan(self) -> None:
+        """Listen for SCAN_DEFAULT_S seconds; the same button stops it."""
+        service = self._service_provider()
+        if self._scanning:
+            service.stop_scan()
+            return
+        if self._busy:
+            return
+        self._scanning = True
+        self.scan_button.setText(GUI_BT_STOP_LABEL)
 
         def after(result) -> None:
-            self._nearby, self._hint, self._classic_list = (
-                result[0],
-                result[1] or "",
-                result[2],
-            )
+            self._hint = result[1] or ""
 
-        self._job(work, after)
+        self._run(lambda: service.scan(SCAN_DEFAULT_S), after)
 
     def _toggle_simulated(self, checked: bool) -> None:
         self._set_simulated(checked)
-        self._nearby, self._hint = [], ""
-        self._draw()
+        self._hint = ""
+        self.refresh()
 
-    def connect_device(self, device: BleDevice) -> None:
-        """Connect and remember; the panel is the owner's own click."""
+    # ---- device actions ---------------------------------------------------
+
+    def connect_device(self, device: BtDevice) -> None:
+        """Connect an LE device; classic ones are handled in System Settings."""
+        if not device.le_id:
+            self._open_system_settings()
+            return
         service = self._service_provider()
-        self._job(
-            lambda: service.connect(device.id),
+        self._run(
+            lambda: service.connect(device.le_id),
             lambda _tree: self.message.emit(GUI_BT_CONNECTED.format(name=device.name)),
         )
 
-    def disconnect_device(self, device: BleDevice) -> None:
+    def disconnect_device(self, device: BtDevice) -> None:
+        if not device.le_id:
+            self._open_system_settings()
+            return
         service = self._service_provider()
-        self._job(lambda: service.disconnect(device.id))
+        self._run(lambda: service.disconnect(device.le_id))
+
+    def forget_device(self, device: BtDevice) -> None:
+        """Drop an LE device from our registry; classic pairing is the system's."""
+        if not device.le_id or not device.remembered:
+            self._open_system_settings()
+            return
+        service = self._service_provider()
+        self._run(lambda: service.forget(device.le_id))
+
+    def _open_system_settings(self) -> None:
+        QDesktopServices.openUrl(QUrl(GUI_BT_SETTINGS_URL))
+        self.message.emit(GUI_BT_SETTINGS_NOTE)
+
+    # ---- drawers ----------------------------------------------------------
+
+    def close_drawer(self) -> bool:
+        """Collapse the open drawer; True when there was one."""
+        entry, self._open = self._open, None
+        if entry is None or not entry.drawer.is_open():
+            return False
+        entry.drawer.close_drawer()
+        return True
+
+    def _opened(self, entry: DeviceEntry) -> None:
+        if self._open is not None and self._open is not entry:
+            self._open.drawer.close_drawer()
+        self._open = entry
 
     # ---- drawing ----------------------------------------------------------
 
@@ -195,79 +283,122 @@ class BluetoothPanel(QWidget):
                 widget.hide()
                 widget.setParent(None)
                 widget.deleteLater()
+        self.entries, self.groups = [], []
+        self._open = None
         self.connect_buttons = {}
 
-    def _group(self, title: str, rows: list[QWidget]) -> None:
-        heading = QLabel(title)
-        heading.setObjectName("greeting-sub")
-        self._rows.addWidget(heading)
-        if not rows:
-            none = QLabel(GUI_BT_NONE)
-            none.setObjectName("hint")
-            self._rows.addWidget(none)
-        for row in rows:
-            self._rows.addWidget(row)
-
-    def _draw(self) -> None:
-        service = self._service_provider()
+    def _render(self, view: BtView) -> None:
         self._clear()
         self.hint.setText(self._hint)
         self.hint.setVisible(bool(self._hint))
-        live = {d.id for d in service.known() if d.connected}
-        nearby = [replace(d, connected=d.id in live) for d in self._nearby]
-        self._group(GUI_BT_NEARBY_GROUP, [self._row(d, service) for d in nearby])
-        known = [d for d in service.known() if d.id not in {n.id for n in nearby}]
-        self._group(GUI_BT_KNOWN_GROUP, [self._row(d, service) for d in known])
-        self._group(
-            GUI_BT_CLASSIC_GROUP, [self._classic(d) for d in self._classic_list]
+        if view.connected:
+            self._add_group(
+                GUI_BT_CONNECTED_GROUP,
+                [self._device_entry(d, GUI_BT_CONNECTED_GROUP) for d in view.connected],
+            )
+        self._add_group(
+            GUI_BT_KNOWN_GROUP,
+            [self._device_entry(d, GUI_BT_KNOWN_GROUP) for d in view.known],
         )
+        nearby = [self._device_entry(d, GUI_BT_NEARBY_GROUP) for d in view.nearby]
+        if view.unnamed:
+            nearby.append(self._unnamed_entry(view.unnamed))
+        self._add_group(GUI_BT_NEARBY_GROUP, nearby)
         note = QLabel(PAIR_NOTE)
         note.setObjectName("hint")
         note.setWordWrap(True)
         self._rows.addWidget(note)
         self._rows.addStretch(1)
 
-    def _row(self, device: BleDevice, service: BluetoothService) -> QWidget:
-        card = QFrame()
-        card.setObjectName("why-card")
-        layout = QVBoxLayout(card)
-        badge = f"  [{GUI_SIM_BADGE}]" if device.simulated else ""
-        state = f"  \u00b7 {GUI_BT_CONNECTED_STATE}" if device.connected else ""
-        title = QLabel(device.name + badge + state)
-        title.setWordWrap(True)
-        layout.addWidget(title)
-        bar = QProgressBar()
-        bar.setRange(0, PERCENT)
-        bar.setValue(signal_percent(device.rssi))
-        bar.setFormat(
-            GUI_BT_RSSI.format(rssi=device.rssi)
-            if device.rssi is not None
-            else GUI_BT_UNKNOWN_RSSI
-        )
-        layout.addWidget(bar)
-        details = QLabel(services_text(service.services(device.id)))
-        details.setObjectName("hint")
-        details.setWordWrap(True)
-        details.hide()
-        layout.addWidget(details)
-        actions = QHBoxLayout()
-        label = GUI_BT_DISCONNECT_LABEL if device.connected else GUI_BT_CONNECT_LABEL
-        handler = self.disconnect_device if device.connected else self.connect_device
-        button = QPushButton(label)
-        button.clicked.connect(lambda _c=False: handler(device))
-        self.connect_buttons[device.id] = button
-        actions.addWidget(button)
-        toggle = QPushButton(GUI_BT_DETAILS_LABEL)
-        toggle.clicked.connect(lambda: details.setVisible(not details.isVisible()))
-        actions.addWidget(toggle)
-        actions.addStretch(1)
-        layout.addLayout(actions)
-        return card
+    def _add_group(self, title: str, entries: list[DeviceEntry]) -> None:
+        if not entries:
+            empty = QLabel(GUI_BT_NONE)
+            empty.setObjectName("hint")
+            self._rows.addWidget(self._titled(title, empty))
+            return
+        group = GroupCard(title, entries)
+        self.groups.append(group)
+        self.entries.extend(entries)
+        for entry in entries:
+            entry.toggled.connect(self._opened)
+        self._rows.addWidget(group)
 
     @staticmethod
-    def _classic(device: ClassicDevice) -> QWidget:
-        kind = f" \u00b7 {device.kind}" if device.kind else ""
-        state = f" \u00b7 {GUI_BT_CONNECTED_STATE}" if device.connected else ""
-        label = QLabel(device.name + kind + state)
-        label.setWordWrap(True)
-        return label
+    def _titled(title: str, body: QWidget) -> QWidget:
+        holder = QWidget()
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(0, 0, 0, 0)
+        heading = QLabel(title)
+        heading.setObjectName("section-title")
+        layout.addWidget(heading)
+        layout.addWidget(body)
+        return holder
+
+    def _device_entry(self, device: BtDevice, section: str) -> DeviceEntry:
+        state = {
+            GUI_BT_CONNECTED_GROUP: GUI_BT_CONNECTED_STATE,
+            GUI_BT_KNOWN_GROUP: GUI_BT_STATE_PAIRED,
+            GUI_BT_NEARBY_GROUP: GUI_BT_STATE_NEARBY,
+        }[section]
+        if device.app_link:
+            state = f"{state} \u00b7 {GUI_BT_LINKED}"
+        name = device.name + (f"  [{GUI_SIM_BADGE}]" if device.simulated else "")
+        heard = section == GUI_BT_NEARBY_GROUP and device.rssi is not None
+        row = DeviceRow(
+            name,
+            device_secondary(device, state),
+            icon_name(device.minor_type),
+            signal_bars(signal_percent(device.rssi)) if heard else None,
+            connected=section == GUI_BT_CONNECTED_GROUP,
+        )
+        drawer = Drawer()
+        self._fill_drawer(drawer, device, section)
+        drawer.finish_actions()
+        entry = DeviceEntry(row, drawer, key=device.le_id or device.name)
+        if "connect" in drawer.buttons:
+            self.connect_buttons[entry.key] = drawer.buttons["connect"]
+        return entry
+
+    def _fill_drawer(self, drawer: Drawer, device: BtDevice, section: str) -> None:
+        if section == GUI_BT_CONNECTED_GROUP:
+            drawer.add_action("disconnect", GUI_BT_DISCONNECT_LABEL).clicked.connect(
+                lambda: self.disconnect_device(device)
+            )
+            drawer.add_action("details", GUI_BT_DETAILS_LABEL).clicked.connect(
+                lambda: drawer.show_note(self._details(device))
+            )
+            return
+        drawer.add_action("connect", GUI_BT_CONNECT_LABEL).clicked.connect(
+            lambda: self.connect_device(device)
+        )
+        if section == GUI_BT_KNOWN_GROUP:
+            drawer.add_action("forget", GUI_BT_FORGET_LABEL).clicked.connect(
+                lambda: self.forget_device(device)
+            )
+
+    def _details(self, device: BtDevice) -> str:
+        lines = [GUI_BT_DETAIL_KINDS.format(kinds=", ".join(sorted(device.kinds)))]
+        if device.rssi is not None:
+            lines.append(GUI_BT_DETAIL_SIGNAL.format(rssi=device.rssi))
+        if device.battery is not None:
+            lines.append(GUI_BT_DETAIL_BATTERY.format(percent=device.battery))
+        if device.le_id:
+            tree = self._service_provider().services(device.le_id)
+            lines.append(services_text(tree))
+        return "\n".join(lines)
+
+    def _unnamed_entry(self, devices: tuple[BtDevice, ...]) -> DeviceEntry:
+        row = DeviceRow(
+            GUI_BT_UNNAMED_ROW.format(count=len(devices)), "", _UNNAMED_ICON, None
+        )
+        row.detail_label.hide()
+        drawer = Drawer()
+        drawer.show_note(
+            "\n".join(
+                GUI_BT_DETAIL_SIGNAL.format(rssi=d.rssi)
+                if d.rssi is not None
+                else GUI_BT_DETAIL_KINDS.format(kinds=d.name or "?")
+                for d in devices
+            )
+        )
+        return DeviceEntry(row, drawer, key="unnamed")
