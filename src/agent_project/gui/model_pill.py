@@ -15,6 +15,7 @@ from agent_project.consts import (
     GUI_STATS_IDLE,
     PROVIDERS,
 )
+from agent_project.gui.popups import GlassMenu
 
 _SEPARATOR = " · "
 
@@ -46,7 +47,7 @@ class ModelPill(QPushButton):
         self.setToolTip(text)
 
     def build_menu(self) -> QMenu:
-        menu = QMenu(self)
+        menu = GlassMenu(self)
         group = QActionGroup(menu)
         for provider in PROVIDERS:
             model = self._models.get(provider) or GUI_NO_MODEL_LABEL

@@ -20,6 +20,7 @@ from agent_project.consts import (
 )
 from agent_project.gui.chat_groups import group_chats
 from agent_project.gui.panels import GlassPanel
+from agent_project.gui.popups import GlassMenu
 from agent_project.gui.theme import TOKENS
 
 # QListWidget::item pads each row by spacing.sm on top and bottom (theme.py).
@@ -78,7 +79,7 @@ class ChatListPanel(GlassPanel):
         return NEW_CHAT_TITLE
 
     def context_menu(self, session_id: str) -> QMenu:
-        menu = QMenu(self)
+        menu = GlassMenu(self)
         menu.addAction(
             GUI_RENAME_ACTION, lambda: self.rename_requested.emit(session_id)
         )

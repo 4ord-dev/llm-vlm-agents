@@ -1,0 +1,152 @@
+"""Monochrome SVG icons drawn into QIcons, tinted from the theme tokens.
+
+Text glyphs sit wherever the font puts them. These icons are centred on their
+ink, and a test measures that.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from PySide6.QtCore import QByteArray, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QAbstractButton
+
+from agent_project.gui.theme import TOKENS
+
+_STROKE = (
+    'fill="none" stroke="currentColor" stroke-width="1.75" '
+    'stroke-linecap="round" stroke-linejoin="round"'
+)
+_FILL = 'fill="currentColor" stroke="none"'
+_SHAPES: dict[str, tuple[str, str]] = {
+    "plus": (_STROKE, '<path d="M12 5v14M5 12h14"/>'),
+    "mic": (
+        _STROKE,
+        '<rect x="9" y="3" width="6" height="11" rx="3"/>'
+        '<path d="M6 11a6 6 0 0 0 12 0M12 17v4"/>',
+    ),
+    "mic-active": (
+        _STROKE,
+        '<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>',
+    ),
+    "send": (_STROKE, '<path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/>'),
+    "stop": (_FILL, '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/>'),
+    "new-chat": (
+        _STROKE,
+        '<path d="M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>'
+        '<path d="M17.5 3.5l3 3L12 15l-4 1 1-4z"/>',
+    ),
+    "chats": (_STROKE, '<path d="M4 7h16M4 12h16M4 17h16"/>'),
+    "workspace": (
+        _STROKE,
+        '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2'
+        'H5a2 2 0 0 1-2-2z"/>',
+    ),
+    "settings": (
+        _STROKE,
+        '<path d="M4 8h16M4 16h16"/><circle cx="9" cy="8" r="2.2"/>'
+        '<circle cx="15" cy="16" r="2.2"/>',
+    ),
+    "more": (
+        _FILL,
+        '<circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/>'
+        '<circle cx="18.5" cy="12" r="1.7"/>',
+    ),
+    "devices": (
+        _STROKE,
+        '<rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2.5 20h19"/>',
+    ),
+    "ports": (
+        _STROKE,
+        '<path d="M8 3v5M16 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>',
+    ),
+    "bluetooth": (_STROKE, '<path d="M7 7l10 10-5 5V2l5 5L7 17"/>'),
+    "milestones": (_STROKE, '<path d="M5 21V4M5 4h12l-2.5 4L17 12H5"/>'),
+}
+# (dx, dy) in the 24-unit box that moves the ink centroid to the centre.
+_OFFSETS: dict[str, tuple[float, float]] = {
+    "send": (0.0, 2.04),
+    "workspace": (0.23, -0.44),
+    "devices": (0.0, -1.31),
+    "ports": (-0.06, 1.25),
+    "bluetooth": (-0.46, 0.0),
+    "milestones": (2.23, 2.59),
+}
+_VIEW = 24
+_RENDER_SCALE = 2
+
+
+def icon_names() -> list[str]:
+    return list(_SHAPES)
+
+
+def _svg(name: str, color: QColor) -> bytes:
+    attributes, body = _SHAPES[name]
+    dx, dy = _OFFSETS.get(name, (0.0, 0.0))
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_VIEW} {_VIEW}">'
+        f'<g {attributes} transform="translate({dx} {dy})">{body}</g></svg>'
+    )
+    return svg.replace("currentColor", color.name(QColor.NameFormat.HexRgb)).encode()
+
+
+@lru_cache(maxsize=256)
+def _pixmap(name: str, rgba: tuple[int, int, int, int], size: int) -> QPixmap:
+    color = QColor(*rgba)
+    renderer = QSvgRenderer(QByteArray(_svg(name, color)))
+    pixels = size * _RENDER_SCALE
+    pixmap = QPixmap(pixels, pixels)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    renderer.render(painter)
+    painter.end()
+    pixmap.setDevicePixelRatio(_RENDER_SCALE)
+    return pixmap
+
+
+def icon_pixmap(
+    name: str,
+    color: tuple[int, int, int, int] | None = None,
+    size: int | None = None,
+) -> QPixmap:
+    """The icon as a pixmap at `size` logical pixels (twice that in pixels)."""
+    return _pixmap(name, color or TOKENS.text_primary, size or TOKENS.layout.icon_size)
+
+
+def icon(name: str, color: tuple[int, int, int, int] | None = None) -> QIcon:
+    """A QIcon for buttons: normal and disabled tints."""
+    result = QIcon()
+    result.addPixmap(icon_pixmap(name, color), QIcon.Mode.Normal)
+    result.addPixmap(icon_pixmap(name, TOKENS.text_muted), QIcon.Mode.Disabled)
+    return result
+
+
+def set_button_icon(
+    button: QAbstractButton,
+    name: str,
+    color: tuple[int, int, int, int] | None = None,
+) -> None:
+    """Show an icon on a button with no text, at the standard size."""
+    button.setText("")
+    button.setIcon(icon(name, color))
+    button.setIconSize(QSize(TOKENS.layout.icon_size, TOKENS.layout.icon_size))
+    button.setProperty("iconName", name)
+
+
+def ink_centroid(pixmap: QPixmap, threshold: int = 128) -> tuple[float, float]:
+    """Centre of the pixels with alpha above `threshold`, in logical pixels."""
+    image = pixmap.toImage()
+    xs = ys = count = 0
+    for y in range(image.height()):
+        for x in range(image.width()):
+            if image.pixelColor(x, y).alpha() > threshold:
+                xs += x
+                ys += y
+                count += 1
+    if not count:
+        return 0.0, 0.0
+    ratio = pixmap.devicePixelRatio()
+    return (xs / count + 0.5) / ratio, (ys / count + 0.5) / ratio

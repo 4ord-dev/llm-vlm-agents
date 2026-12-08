@@ -3,21 +3,20 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout
 
 from agent_project.consts import (
     GUI_ATTACH_FILE_ACTION,
-    GUI_ATTACH_GLYPH,
     GUI_ATTACH_PASTE_ACTION,
     GUI_PROMPT_PLACEHOLDER,
-    GUI_SEND_GLYPH,
     GUI_SEND_LABEL,
-    GUI_STOP_GLYPH,
     GUI_STOP_LABEL,
 )
 from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.composer import Composer
+from agent_project.gui.icons import set_button_icon
 from agent_project.gui.panels import GlassPanel
+from agent_project.gui.popups import GlassMenu
 from agent_project.gui.theme import TOKENS
 
 
@@ -37,11 +36,12 @@ class ComposerPanel(GlassPanel):
         self.prompt = Composer()
         self.prompt.setObjectName("composer-input")
         self.prompt.setPlaceholderText(GUI_PROMPT_PLACEHOLDER)
-        self.plus = QPushButton(GUI_ATTACH_GLYPH)
+        self.plus = QPushButton()
+        set_button_icon(self.plus, "plus")
         self.plus.setObjectName("composer-button")
         self.plus.setToolTip(GUI_ATTACH_FILE_ACTION)
         self.plus.setAccessibleName(GUI_ATTACH_FILE_ACTION)
-        self._plus_menu = QMenu(self)
+        self._plus_menu = GlassMenu(self)
         self._plus_menu.addAction(GUI_ATTACH_FILE_ACTION, self.attach_file.emit)
         self._plus_menu.addAction(GUI_ATTACH_PASTE_ACTION, self.paste_image.emit)
         self.plus.setMenu(self._plus_menu)
@@ -50,6 +50,9 @@ class ComposerPanel(GlassPanel):
         self.send_button = QPushButton()
         self.send_button.setObjectName("send")
         self.send_button.clicked.connect(self.send_or_stop)
+        for button in (self.plus, self.mic, self.send_button):
+            size = TOKENS.layout.composer_button
+            button.setFixedSize(size, size)
         self.set_busy(False)
         margin = TOKENS.spacing.md
         outer = QVBoxLayout(self)
@@ -70,7 +73,9 @@ class ComposerPanel(GlassPanel):
     def set_busy(self, busy: bool) -> None:
         self.prompt.setEnabled(not busy)
         label = GUI_STOP_LABEL if busy else GUI_SEND_LABEL
-        self.send_button.setText(GUI_STOP_GLYPH if busy else GUI_SEND_GLYPH)
+        set_button_icon(
+            self.send_button, "stop" if busy else "send", TOKENS.bg_bottom
+        )
         self.send_button.setToolTip(label)
         self.send_button.setAccessibleName(label)
         self.send_button.setProperty("busy", busy)

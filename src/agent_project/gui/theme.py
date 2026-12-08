@@ -65,7 +65,12 @@ class Layout:
     list_row: int = 36
     list_max_rows: int = 6
     list_frame: int = 2
-    send_button: int = 40
+    composer_button: int = 36
+    icon_size: int = 20
+    tooltip_offset: int = 18
+    tooltip_max_width: int = 320
+    popup_margin: int = 6
+    composer_fade: int = 14
     shadow_blur: int = 14
     narrow_window: int = 900
     window_width: int = 1180
@@ -113,10 +118,6 @@ class Tokens:
 
 TOKENS = Tokens()
 
-_FONT_FAMILY = (
-    '".AppleSystemUIFont", "SF Pro Text", "Helvetica Neue", "Segoe UI", sans-serif'
-)
-
 
 def pill_radius(height: int, tokens: Tokens = TOKENS) -> int:
     """Corner radius for a fully rounded element. Qt draws square past half height."""
@@ -133,7 +134,6 @@ def build_qss(tokens: Tokens = TOKENS) -> str:
     r, s, f, lay = tokens.radii, tokens.spacing, tokens.fonts, tokens.layout
     return f"""
 QWidget {{
-    font-family: {_FONT_FAMILY};
     font-size: {f.body}px;
     color: {c["text_primary"]};
 }}
@@ -142,19 +142,11 @@ QDialog, QWizard {{
         stop:0 {c["bg_top"]}, stop:1 {c["bg_bottom"]});
 }}
 QWidget#window-root {{ background: transparent; }}
-QToolTip {{
-    background: {c["menu_fill"]};
-    color: {c["text_primary"]};
-    border: 1px solid {c["glass_stroke"]};
-    border-radius: {r.control}px;
-    padding: {s.xs}px {s.sm}px;
-}}
 QMenuBar {{ background: transparent; color: {c["text_primary"]}; }}
 QMenu {{
-    background: {c["menu_fill"]};
-    border: 1px solid {c["glass_stroke"]};
-    border-radius: {r.control}px;
-    padding: {s.xs + 2}px;
+    background: transparent;
+    border: none;
+    padding: {lay.popup_margin + s.xs}px;
 }}
 QMenu::item {{ padding: {s.xs + 2}px {s.lg}px; border-radius: {r.control - 4}px; }}
 QMenu::item:selected {{ background: {c["selection"]}; }}
@@ -200,7 +192,6 @@ QPushButton#icon-button {{
     max-width: {lay.rail_button}px;
     min-height: {lay.rail_button}px;
     max-height: {lay.rail_button}px;
-    font-size: {f.body + 4}px;
 }}
 QPushButton#icon-button::menu-indicator {{ image: none; width: 0; }}
 QPushButton#icon-button:hover {{ background: {c["hover_fill"]}; }}
@@ -211,28 +202,24 @@ QPushButton#icon-button:checked {{
 QPushButton#composer-button {{
     background: transparent;
     border: 1px solid transparent;
-    border-radius: {pill_radius(lay.send_button - s.xs)}px;
+    border-radius: {pill_radius(lay.composer_button)}px;
     padding: 0;
-    min-width: {lay.send_button - s.xs}px;
-    max-width: {lay.send_button - s.xs}px;
-    min-height: {lay.send_button - s.xs}px;
-    max-height: {lay.send_button - s.xs}px;
-    font-size: {f.body + 4}px;
+    min-width: {lay.composer_button}px;
+    max-width: {lay.composer_button}px;
+    min-height: {lay.composer_button}px;
+    max-height: {lay.composer_button}px;
 }}
 QPushButton#composer-button::menu-indicator {{ image: none; width: 0; }}
 QPushButton#composer-button:hover {{ background: {c["hover_fill"]}; }}
 QPushButton#send {{
     background: {c["text_primary"]};
-    color: {c["bg_bottom"]};
     border: none;
-    border-radius: {lay.send_button // 2}px;
+    border-radius: {lay.composer_button // 2}px;
     padding: 0;
-    min-width: {lay.send_button}px;
-    max-width: {lay.send_button}px;
-    min-height: {lay.send_button}px;
-    max-height: {lay.send_button}px;
-    font-size: {f.body + 4}px;
-    font-weight: 700;
+    min-width: {lay.composer_button}px;
+    max-width: {lay.composer_button}px;
+    min-height: {lay.composer_button}px;
+    max-height: {lay.composer_button}px;
 }}
 QPushButton#send:disabled {{ background: {c["glass_fill_strong"]}; color: {c["text_muted"]}; }}
 QPushButton#send[busy="true"] {{ background: {c["danger"]}; color: {c["text_primary"]}; }}

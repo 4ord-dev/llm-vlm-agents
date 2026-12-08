@@ -6,9 +6,6 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QLabel, QMenu, QPushButton, QVBoxLayout
 
 from agent_project.consts import (
-    GUI_APP_MENU_GLYPH,
-    GUI_CHATS_GLYPH,
-    GUI_NEW_CHAT_GLYPH,
     GUI_RAIL_CHATS_TIP,
     GUI_RAIL_MCP_OFF_TIP,
     GUI_RAIL_MCP_ON_TIP,
@@ -16,15 +13,15 @@ from agent_project.consts import (
     GUI_RAIL_NEW_CHAT_TIP,
     GUI_RAIL_SETTINGS_TIP,
     GUI_RAIL_WORKSPACE_TIP,
-    GUI_SETTINGS_GLYPH,
-    GUI_WORKSPACE_GLYPH,
 )
+from agent_project.gui.icons import set_button_icon
 from agent_project.gui.panels import GlassPanel
 from agent_project.gui.theme import TOKENS
 
 
-def _button(glyph: str, tip: str, *, checkable: bool = False) -> QPushButton:
-    button = QPushButton(glyph)
+def _button(icon_name: str, tip: str, *, checkable: bool = False) -> QPushButton:
+    button = QPushButton()
+    set_button_icon(button, icon_name)
     button.setObjectName("icon-button")
     button.setToolTip(tip)
     button.setAccessibleName(tip)
@@ -41,12 +38,12 @@ class IconRail(GlassPanel):
     def __init__(self, workspace_menu: QMenu, app_menu: QMenu | None) -> None:
         super().__init__(TOKENS.radii.panel)
         self.setFixedWidth(TOKENS.layout.rail_width)
-        self._new = _button(GUI_NEW_CHAT_GLYPH, GUI_RAIL_NEW_CHAT_TIP)
-        self._chats = _button(GUI_CHATS_GLYPH, GUI_RAIL_CHATS_TIP, checkable=True)
+        self._new = _button("new-chat", GUI_RAIL_NEW_CHAT_TIP)
+        self._chats = _button("chats", GUI_RAIL_CHATS_TIP, checkable=True)
         self._chats.setChecked(True)
-        self._workspaces = _button(GUI_WORKSPACE_GLYPH, GUI_RAIL_WORKSPACE_TIP)
+        self._workspaces = _button("workspace", GUI_RAIL_WORKSPACE_TIP)
         self._workspaces.setMenu(workspace_menu)
-        self._settings = _button(GUI_SETTINGS_GLYPH, GUI_RAIL_SETTINGS_TIP)
+        self._settings = _button("settings", GUI_RAIL_SETTINGS_TIP)
         self._dot = QLabel()
         self._dot.setFixedSize(TOKENS.layout.dot, TOKENS.layout.dot)
         self._app_menu = None
@@ -63,7 +60,7 @@ class IconRail(GlassPanel):
         layout.addWidget(self._dot, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addWidget(self._settings, 0, Qt.AlignmentFlag.AlignHCenter)
         if app_menu is not None:
-            self._app_menu = _button(GUI_APP_MENU_GLYPH, GUI_RAIL_MENU_TIP)
+            self._app_menu = _button("more", GUI_RAIL_MENU_TIP)
             self._app_menu.setMenu(app_menu)
             layout.addWidget(self._app_menu, 0, Qt.AlignmentFlag.AlignHCenter)
         self.set_mcp_running(False)

@@ -1,0 +1,114 @@
+"""Composer and tooltip polish: icons, equal buttons, glass popups, height."""
+
+import os
+import re
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QEvent, QPoint  # noqa: E402
+from PySide6.QtGui import QHelpEvent  # noqa: E402
+from PySide6.QtWidgets import QMenu, QPushButton  # noqa: E402
+
+from agent_project.consts import GUI_COMPOSER_MAX_LINES  # noqa: E402
+from agent_project.gui import icons  # noqa: E402
+from agent_project.gui.popups import GlassMenu, TooltipFilter  # noqa: E402
+from agent_project.gui.theme import GLASS_QSS, TOKENS  # noqa: E402
+
+_CENTRE_TOLERANCE_PX = 0.5
+_GUI_SOURCES = Path(__file__).parents[1] / "src" / "agent_project" / "gui"
+
+
+def test_icons_are_centred_on_their_ink(qapp) -> None:
+    middle = TOKENS.layout.icon_size / 2
+    for name in icons.icon_names():
+        x, y = icons.ink_centroid(icons.icon_pixmap(name))
+        assert abs(x - middle) <= _CENTRE_TOLERANCE_PX, name
+        assert abs(y - middle) <= _CENTRE_TOLERANCE_PX, name
+
+
+def test_composer_buttons_share_one_size_and_have_no_text(make_window) -> None:
+    window = make_window()
+    panel = window._composer
+    size = TOKENS.layout.composer_button
+    for button in (panel.plus, panel.mic, panel.send_button):
+        assert (button.width(), button.height()) == (size, size) or (
+            button.minimumWidth(),
+            button.minimumHeight(),
+        ) == (size, size)
+        assert button.text() == ""
+        assert not button.icon().isNull()
+
+
+def test_rail_buttons_use_icons_not_text(make_window) -> None:
+    window = make_window()
+    for button in window._rail.findChildren(QPushButton):
+        assert button.text() == ""
+        assert not button.icon().isNull()
+
+
+def test_no_plain_qmenu_is_built_in_the_gui() -> None:
+    for source in _GUI_SOURCES.glob("*.py"):
+        if source.name == "popups.py":
+            continue
+        assert not re.search(r"=\s*QMenu\(", source.read_text(encoding="utf-8")), source
+
+
+def test_menus_are_glass(make_window) -> None:
+    window = make_window()
+    menus = window._rail.findChildren(QMenu) + window._composer.findChildren(QMenu)
+    assert menus
+    assert all(isinstance(menu, GlassMenu) for menu in menus)
+
+
+def test_qss_has_no_native_tooltip_rule() -> None:
+    assert "QToolTip" not in GLASS_QSS
+
+
+def test_tooltip_filter_shows_the_glass_card(make_window, qapp) -> None:
+    window = make_window()
+    window.show()
+    tooltips = TooltipFilter(qapp)
+    button = window._composer.send_button
+    event = QHelpEvent(
+        QEvent.Type.ToolTip, QPoint(3, 3), button.mapToGlobal(QPoint(3, 3))
+    )
+    assert tooltips.eventFilter(button, event) is True
+    assert tooltips.tip.isVisible()
+    assert tooltips.tip.text() == button.toolTip()
+    tooltips.eventFilter(button, QEvent(QEvent.Type.Leave))
+    assert not tooltips.tip.isVisible()
+
+
+def test_composer_is_not_native_glass(make_window) -> None:
+    window = make_window()
+    window.show()
+    assert id(window._composer) not in window._glass.panel_active
+
+
+def test_composer_grows_clamps_and_shrinks(make_window) -> None:
+    window = make_window()
+    window.show()
+    prompt = window._prompt
+    empty = prompt.height()
+    assert empty >= TOKENS.layout.composer_button
+    prompt.setPlainText("\n".join(["line"] * 3))
+    three = prompt.height()
+    assert three > empty
+    prompt.setPlainText("\n".join(["line"] * (GUI_COMPOSER_MAX_LINES + 4)))
+    capped = prompt.height()
+    assert capped > three
+    prompt.setPlainText("\n".join(["line"] * (GUI_COMPOSER_MAX_LINES + 9)))
+    assert prompt.height() == capped
+    prompt.setPlainText("")
+    assert prompt.height() == empty
+
+
+def test_composer_grows_upward(make_window, qapp) -> None:
+    window = make_window()
+    window.show()
+    qapp.processEvents()
+    bottom = window._composer.geometry().bottom()
+    window._prompt.setPlainText("a\nb\nc\nd")
+    qapp.processEvents()
+    assert window._composer.geometry().bottom() == bottom

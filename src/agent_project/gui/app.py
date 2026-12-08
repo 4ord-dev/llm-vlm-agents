@@ -101,6 +101,7 @@ from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.glass import GlassController
 from agent_project.gui.icon_rail import IconRail
 from agent_project.gui.panels import paint_backdrop
+from agent_project.gui.popups import GlassMenu, install_tooltips
 from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.theme import GLASS_QSS, TOKENS
 from agent_project.gui.toast import Toast
@@ -240,7 +241,6 @@ class AgenticWindow(UiPersistence, QWidget):
         self._log.settings_requested.connect(self._open_settings)
         self._log.widget_fix_requested.connect(self._ask_widget_fix)
         self._glass.attach(self._chat_list, TOKENS.radii.panel)
-        self._glass.attach(self._composer, TOKENS.radii.composer)
         self._menubar = self._global_menu_bar() if _IS_MAC else None
         self._apply_translucency()
         self._update_status()
@@ -309,7 +309,7 @@ class AgenticWindow(UiPersistence, QWidget):
         }
 
     def _app_menu(self) -> QMenu:
-        menu = QMenu(self)
+        menu = GlassMenu(self)
         fill_menu(menu, self._actions, [self._voice.speak_action])
         menu.aboutToShow.connect(self._refresh_mcp)
         return menu
@@ -344,7 +344,7 @@ class AgenticWindow(UiPersistence, QWidget):
         if handle is not None:
             handle.screenChanged.connect(lambda _screen: self._update_safe_area())
         self._glass.activate(self, TOKENS.radii.window)
-        for panel in (self._chat_list, self._composer):
+        for panel in (self._chat_list,):
             panel.set_native_glass(self._glass.panel_active.get(id(panel), False))
 
     def paintEvent(self, _event) -> None:  # noqa: N802
@@ -904,6 +904,7 @@ def run_gui() -> None:
     app = QApplication.instance() or QApplication([])
     app.setApplicationName(APP_NAME)
     app.setStyleSheet(GLASS_QSS)
+    install_tooltips(app)
     window = AgenticWindow()
     window.show()
     raise SystemExit(app.exec())

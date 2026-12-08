@@ -43,6 +43,7 @@ from agent_project.consts import (
     GUI_SETTINGS_ACTION,
     GUI_STOP_LABEL,
 )
+from agent_project.gui.popups import GlassMenu
 
 # id -> (title, shortcut or None)
 _SPECS: dict[str, tuple[str, QKeySequence.StandardKey | Qt.Key | None]] = {
@@ -140,7 +141,7 @@ def fill_edit_menu(menu: QMenu, actions: dict[str, QAction]) -> None:
 def subset_menu(
     parent: QWidget, actions: dict[str, QAction], ids: tuple[str, ...]
 ) -> QMenu:
-    menu = QMenu(parent)
+    menu = GlassMenu(parent)
     for action_id in ids:
         menu.addAction(actions[action_id])
     return menu

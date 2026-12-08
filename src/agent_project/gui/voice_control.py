@@ -9,11 +9,10 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QPushButton
 
 from agent_project.consts import (
-    GUI_MIC_BUSY_GLYPH,
-    GUI_MIC_GLYPH,
     GUI_MIC_TIP,
     VOICE_LISTEN_SECONDS,
 )
+from agent_project.gui.icons import set_button_icon
 from agent_project.voice import (
     Listener,
     Speaker,
@@ -36,10 +35,12 @@ class VoiceControl(QObject):
         super().__init__(parent)
         self._speaker: Speaker | None = None
         self._listener: Listener | None = None
+        self._listening = False
         self.speak_action = QAction(_SPEAK_LABEL, self)
         self.speak_action.setCheckable(True)
         self.speak_action.toggled.connect(self._speak_toggled)
-        self.mic_button = QPushButton(GUI_MIC_GLYPH)
+        self.mic_button = QPushButton()
+        set_button_icon(self.mic_button, "mic")
         self.mic_button.setToolTip(GUI_MIC_TIP)
         self.mic_button.setAccessibleName(GUI_MIC_TIP)
         self.mic_button.clicked.connect(self.listen)
@@ -74,10 +75,10 @@ class VoiceControl(QObject):
 
     def listen(self) -> None:
         """Record on a worker thread and emit the transcript."""
-        if not self.mic_button.isEnabled():
+        if self._listening:
             return
-        self.mic_button.setEnabled(False)
-        self.mic_button.setText(GUI_MIC_BUSY_GLYPH)
+        self._listening = True
+        set_button_icon(self.mic_button, "mic-active")
         threading.Thread(target=self._listen_worker, daemon=True).start()
 
     def _listen_worker(self) -> None:
@@ -95,5 +96,5 @@ class VoiceControl(QObject):
             self._finished.emit()
 
     def _mic_idle(self) -> None:
-        self.mic_button.setEnabled(True)
-        self.mic_button.setText(GUI_MIC_GLYPH)
+        self._listening = False
+        set_button_icon(self.mic_button, "mic")

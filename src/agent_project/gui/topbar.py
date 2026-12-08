@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from agent_project.consts import GUI_EXPORT_PILL, GUI_PILL_ARROW
 from agent_project.gui.model_pill import ModelPill
+from agent_project.gui.popups import GlassMenu
 from agent_project.gui.theme import TOKENS
 
 
@@ -19,7 +20,7 @@ class TopBar(QWidget):
         self.model_pill = ModelPill()
         self.share_pill = QPushButton(f"{GUI_EXPORT_PILL} {GUI_PILL_ARROW}")
         self.share_pill.setObjectName("pill")
-        self._share_menu = QMenu(self)
+        self._share_menu = GlassMenu(self)
         for action in export_actions:
             self._share_menu.addAction(action)
         self.share_pill.setMenu(self._share_menu)
