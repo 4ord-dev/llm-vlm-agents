@@ -41,7 +41,10 @@ class TopBar(QWidget):
         layout.addWidget(left, 1)
         layout.addWidget(self.model_pill, 0, Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(right, 1)
-        self.setFixedHeight(TOKENS.layout.topbar_height)
+        self.set_height(TOKENS.layout.titlebar_min)
+
+    def set_height(self, height: int) -> None:
+        self.setFixedHeight(height)
 
     def set_workspace(self, name: str | None) -> None:
         self.workspace_pill.setVisible(bool(name))

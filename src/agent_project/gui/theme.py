@@ -61,8 +61,10 @@ class Layout:
     rail_button: int = 40
     list_panel_width: int = 280
     column_max_width: int = 760
-    topbar_height: int = 52
     titlebar_min: int = 38
+    list_row: int = 36
+    list_max_rows: int = 6
+    list_frame: int = 2
     send_button: int = 40
     shadow_blur: int = 14
     narrow_window: int = 900
@@ -309,6 +311,11 @@ QTabBar::tab {{
 }}
 QTabBar::tab:selected {{ color: {c["text_primary"]}; border-bottom: 2px solid {c["accent"]}; }}
 QListWidget {{ background: transparent; border: none; outline: none; }}
+QListWidget#card-list {{
+    background: {c["glass_fill"]};
+    border: 1px solid {c["glass_stroke_soft"]};
+    border-radius: {r.control}px;
+}}
 QListWidget::item {{
     padding: {s.sm}px {s.md - 2}px;
     border-radius: {r.control - 2}px;

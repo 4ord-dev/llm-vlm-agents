@@ -29,6 +29,8 @@ from agent_project.consts import (
     GUI_COMBO_POPUP_MIN_WIDTH,
     GUI_INPUT_MIN_WIDTH,
     GUI_LOCKED_PLACEHOLDER,
+    GUI_NO_MCP_SERVERS,
+    GUI_NO_MOUNTS,
     GUI_SETTINGS_HEIGHT,
     GUI_SETTINGS_TITLE,
     GUI_SETTINGS_WIDTH,
@@ -42,6 +44,12 @@ from agent_project.consts import (
     TRANSLUCENCY_AUTO,
     TRANSLUCENCY_OFF,
 )
+from agent_project.gui.form_helpers import (
+    HintLabel,
+    fit_list,
+    style_card_list,
+)
+from agent_project.gui.theme import TOKENS
 from agent_project.mcp_catalog import find_record, parse_args, records
 from agent_project.mcp_client import (
     add_mcp_server,
@@ -74,7 +82,7 @@ class SettingsDialog(QDialog):
         self._settings = copy_settings(settings)
         self._selected_mount = ""
         self._selected_mcp = ""
-        tabs = QTabWidget()
+        tabs = self._tabs = QTabWidget()
         tabs.addTab(_scrolled(self._general_page()), "General")
         tabs.addTab(_scrolled(self._mcp_page()), "MCP servers")
         save = QPushButton("Save")
@@ -103,14 +111,11 @@ class SettingsDialog(QDialog):
     def _general_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        self._error = QLabel()
-        self._error.setObjectName("hint")
-        self._error.setWordWrap(True)
-        self._mcp_status = QLabel()
-        self._mcp_status.setWordWrap(True)
-        self._mcp_urls = QLabel()
-        self._mcp_urls.setObjectName("hint")
-        self._mcp_urls.setWordWrap(True)
+        layout.setSpacing(TOKENS.spacing.md)
+        self._error = HintLabel()
+        self._mcp_status = HintLabel()
+        self._mcp_status.setObjectName("")
+        self._mcp_urls = HintLabel()
         self._mcp_urls.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
@@ -176,6 +181,7 @@ class SettingsDialog(QDialog):
         local_box.addWidget(local_help)
         local_box.addLayout(local_form)
         self._mount_list = QListWidget()
+        style_card_list(self._mount_list)
         self._mount_list.itemClicked.connect(self._pick_mount)
         self._mount_virtual = QLineEdit()
         self._mount_host = QLineEdit()
@@ -223,19 +229,15 @@ class SettingsDialog(QDialog):
     def _mcp_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        self._mcp_error = QLabel()
-        self._mcp_error.setObjectName("hint")
-        self._mcp_error.setWordWrap(True)
-        self._mcp_result = QLabel()
-        self._mcp_result.setObjectName("hint")
-        self._mcp_result.setWordWrap(True)
-        help_label = QLabel(
+        layout.setSpacing(TOKENS.spacing.md)
+        self._mcp_error = HintLabel()
+        self._mcp_result = HintLabel()
+        help_label = self._mcp_help = HintLabel(
             "stdio launches a command on this machine. "
             "http calls one URL. Servers from MCP_SERVERS stay fixed."
         )
-        help_label.setObjectName("hint")
-        help_label.setWordWrap(True)
         self._mcp_list = QListWidget()
+        style_card_list(self._mcp_list)
         self._mcp_list.itemClicked.connect(self._pick_mcp)
         self._mcp_name = QLineEdit()
         self._mcp_transport = QComboBox()
@@ -293,6 +295,7 @@ class SettingsDialog(QDialog):
             row = QListWidgetItem(f"{item.virtual}{mark}")
             row.setData(Qt.ItemDataRole.UserRole, item.virtual)
             self._mount_list.addItem(row)
+        fit_list(self._mount_list, GUI_NO_MOUNTS)
 
     def _pick_mount(self, item: QListWidgetItem) -> None:
         virtual = str(item.data(Qt.ItemDataRole.UserRole) or "")
@@ -377,6 +380,7 @@ class SettingsDialog(QDialog):
             row = QListWidgetItem(f"{item.name} · {item.transport}{mark}")
             row.setData(Qt.ItemDataRole.UserRole, item.name)
             self._mcp_list.addItem(row)
+        fit_list(self._mcp_list, GUI_NO_MCP_SERVERS)
 
     def _pick_mcp(self, item: QListWidgetItem) -> None:
         name = str(item.data(Qt.ItemDataRole.UserRole) or "")

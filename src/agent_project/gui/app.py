@@ -244,10 +244,11 @@ class AgenticWindow(QWidget):
     def _lay_out(self) -> None:
         gap = TOKENS.spacing.md
         self._root = QHBoxLayout(self)
-        self._root.setContentsMargins(gap, gap, gap, gap)
+        self._root.setContentsMargins(gap, 0, gap, gap)
         self._root.setSpacing(gap)
         column = QVBoxLayout()
         column.setSpacing(TOKENS.spacing.sm)
+        column.setContentsMargins(0, 0, 0, 0)
         column.addWidget(self._topbar)
         column.addLayout(self._stack, 1)
         dock = QHBoxLayout()
@@ -258,8 +259,19 @@ class AgenticWindow(QWidget):
             TOKENS.layout.column_max_width + 2 * TOKENS.layout.shadow_blur
         )
         column.addLayout(dock)
-        self._root.addWidget(self._rail)
-        self._root.addWidget(self._chat_list)
+        self._rail_inset = QWidget()
+        self._rail_inset.setFixedHeight(gap)
+        panels = QHBoxLayout()
+        panels.setContentsMargins(0, 0, 0, 0)
+        panels.setSpacing(gap)
+        panels.addWidget(self._rail)
+        panels.addWidget(self._chat_list)
+        left = QVBoxLayout()
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(0)
+        left.addWidget(self._rail_inset)
+        left.addLayout(panels, 1)
+        self._root.addLayout(left)
         self._root.addLayout(column, 1)
 
     def _build_pill(self) -> None:
@@ -324,6 +336,9 @@ class AgenticWindow(QWidget):
         if self._glass_started:
             return
         self._glass_started = True
+        handle = self.windowHandle()
+        if handle is not None:
+            handle.screenChanged.connect(lambda _screen: self._update_safe_area())
         self._glass.activate(self, TOKENS.radii.window)
         for panel in (self._chat_list, self._composer):
             panel.set_native_glass(self._glass.panel_active.get(id(panel), False))
@@ -343,8 +358,10 @@ class AgenticWindow(QWidget):
         self._rail.set_chats_checked(not narrow)
 
     def _update_safe_area(self) -> None:
-        gap = TOKENS.spacing.md
-        self._root.setContentsMargins(gap, gap + safe_top_margin(self), gap, gap)
+        """The top bar is the title-bar row; only the rail starts below the lights."""
+        safe = safe_top_margin(self)
+        self._topbar.set_height(max(safe, TOKENS.layout.titlebar_min))
+        self._rail_inset.setFixedHeight(max(safe, TOKENS.spacing.md))
 
     def _toggle_chats(self) -> None:
         self._rail.set_chats_checked(not self._chat_list.isVisible())

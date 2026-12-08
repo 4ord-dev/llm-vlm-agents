@@ -11,7 +11,8 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QtMsgType, qInstallMessageHandler  # noqa: E402
-from PySide6.QtWidgets import (  # noqa: E402
+from PySide6.QtWidgets import (
+    QApplication,
     QMenu,
     QStatusBar,
     QToolBar,
@@ -243,3 +244,29 @@ def test_group_chats_by_day_and_query() -> None:
     assert [label for label, _ in groups] == ["Today", "Yesterday", "Older"]
     only = group_chats(chats, "PRINTER", now=now)
     assert [c["id"] for _, items in only for c in items] == ["a", "c"]
+
+
+def test_empty_mcp_list_leaves_no_hole(make_window) -> None:
+    from agent_project.gui.form_helpers import fit_list
+    from agent_project.gui.settings_dialog import SettingsDialog
+
+    window = make_window()
+    dialog = SettingsDialog(window._chat.settings)
+    dialog._tabs.setCurrentIndex(1)
+    dialog.show()
+    dialog._mcp_list.clear()
+    fit_list(dialog._mcp_list, "empty")
+    QApplication.processEvents()
+    page = dialog._mcp_name.parentWidget()
+    help_bottom = dialog._mcp_help.mapTo(page, dialog._mcp_help.rect().bottomLeft())
+    form_top = dialog._mcp_name.mapTo(page, dialog._mcp_name.rect().topLeft())
+    layout = TOKENS.layout
+    allowed = (
+        TOKENS.spacing.lg
+        + layout.list_row
+        + 2 * layout.list_frame
+        + 2 * TOKENS.spacing.md
+    )
+    assert form_top.y() - help_bottom.y() <= allowed
+    assert dialog._mcp_list.count() == 1
+    assert not dialog._mcp_error.isVisible()

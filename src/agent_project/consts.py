@@ -625,3 +625,7 @@ DOUBLE_CLICK_ACTION_KEY = "AppleActionOnDoubleClick"
 DOUBLE_CLICK_MAXIMIZE = "Maximize"
 DOUBLE_CLICK_MINIMIZE = "Minimize"
 DOUBLE_CLICK_NONE = "None"
+
+# Settings lists
+GUI_NO_MCP_SERVERS = "No servers yet. Add one below."
+GUI_NO_MOUNTS = "No mounts yet. Add one below."

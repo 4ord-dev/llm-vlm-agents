@@ -74,3 +74,17 @@ def test_double_click_none_does_nothing(make_window, monkeypatch) -> None:
     monkeypatch.setattr(window, "showMaximized", lambda: zooms.append("max"))
     window._drag.zoom()
     assert zooms == []
+
+
+def test_topbar_is_the_titlebar_row(make_window, monkeypatch) -> None:
+    from agent_project.gui import app as gui_app
+    from agent_project.gui.theme import TOKENS
+
+    monkeypatch.setattr(gui_app, "safe_top_margin", lambda _window: 52)
+    window = make_window()
+    window.show()
+    QApplication.processEvents()
+    bar = window._topbar
+    assert bar.height() == max(52, TOKENS.layout.titlebar_min)
+    assert bar.mapTo(window, bar.rect().topLeft()).y() == 0
+    assert window._rail_inset.height() == 52
