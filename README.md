@@ -617,3 +617,33 @@ macOS: the first run asks to accept incoming connections (firewall) and, for
 discovery, Local Network access. Both permissions belong to the app that starts the
 process (Terminal when you use `uv run`). A packaged app would need
 `NSLocalNetworkUsageDescription` and `NSBonjourServices = ["_agentic._tcp"]`.
+
+## Ports (optional, off by default)
+
+Turn on **Settings → Devices → Ports** to let the agent look at what is plugged
+into the computer. The Ports page in the rail lists USB devices, displays and
+external volumes, refreshes every five seconds while it is open, and has an
+Eject button that asks first.
+
+Agent tools (only exposed while the feature is on; the permission level from the
+Devices tab applies):
+
+| Tool | Class | Notes |
+|---|---|---|
+| `list_port_devices` | read | USB devices and external volumes, virtual ids only |
+| `describe_port_device(id)` | read | one item |
+| `list_displays` | read | resolution, refresh, connection type, main/mirror |
+| `eject_volume(id)` | asks | only volumes the backend listed as external; never a raw path |
+| `open_display_settings` | asks | opens System Settings › Displays |
+
+Backends: `MacPortsBackend` (`system_profiler -json`, `diskutil … -plist`, 8 s
+timeout, 10 s cache), `FallbackPortsBackend` (Linux/Windows; optional
+`uv sync --extra ports` for `pyusb`, `psutil`, `screeninfo`; missing libraries
+are reported as "not available") and `MockPortsBackend` for tests, driven by
+`tests/fixtures/ports/*.json`.
+
+Honesty notes: macOS does not say whether a device uses a USB-A or USB-C
+connector. The app shows the bus and speed, and writes "USB-C / Thunderbolt" only
+when the device sits on a USB 4 or Thunderbolt bus. Serial numbers are never
+read. Mirror/extend control is not available (it needs CoreGraphics); use
+`open_display_settings`.

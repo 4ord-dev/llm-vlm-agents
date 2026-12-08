@@ -92,9 +92,22 @@ def test_devices_scenario_pairs_and_notifies_after_two_questions(
     assert "Demo starts now" in result.answer
 
 
+def test_ports_scenario_reads_without_asking(tmp_path: Path, monkeypatch) -> None:
+    from agent_project.ports.backends.mock import MockPortsBackend
+    from agent_project.ports.factory import install_ports_backend
+
+    fixture = Path(__file__).parent / "fixtures" / "ports" / "hdmi_display.json"
+    install_ports_backend(MockPortsBackend(fixture))
+    try:
+        result = run_scenario(find_scenario("ports"), tmp_path)
+    finally:
+        install_ports_backend(None)
+    assert "displays" in result.answer
+
+
 def test_unscripted_scenario_raises(tmp_path: Path) -> None:
     with pytest.raises(LookupError):
-        run_scenario(find_scenario("ports"), tmp_path)
+        run_scenario(find_scenario("bluetooth"), tmp_path)
 
 
 def test_cli_list_run_and_unknown(capsys) -> None:
@@ -102,5 +115,5 @@ def test_cli_list_run_and_unknown(capsys) -> None:
     assert "m2-confirm" in capsys.readouterr().out
     assert run_demo_command("run m2-confirm") == 0
     assert "Owner asked" in capsys.readouterr().out
-    assert run_demo_command("run ports") == 1
+    assert run_demo_command("run bluetooth") == 1
     assert run_demo_command("run nope") == 2

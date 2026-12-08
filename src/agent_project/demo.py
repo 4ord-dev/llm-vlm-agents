@@ -39,6 +39,7 @@ from agent_project.consts import (
     DEMO_M4_ID,
     DEMO_M4_TITLE,
     DEMO_NOT_READY,
+    DEMO_PORTS_ANSWER,
     DEMO_PORTS_GOAL,
     DEMO_PORTS_ID,
     DEMO_PORTS_TITLE,
@@ -62,6 +63,9 @@ from agent_project.devices.context import DeviceContext
 from agent_project.devices.hub import DeviceHub
 from agent_project.llm import MockClient
 from agent_project.policy import PolicyState
+from agent_project.ports.constants import TOOL_LIST_DISPLAYS, TOOL_LIST_PORT_DEVICES
+from agent_project.ports.context import PortsContext
+from agent_project.ports.factory import ports_backend
 from agent_project.vision_eval import (
     load_cases,
     make_eval_store,
@@ -113,7 +117,6 @@ def scenarios() -> list[Scenario]:
             DEMO_PORTS_TITLE,
             DEMO_PORTS_GOAL,
             feature="feature_ports",
-            scripted=False,
         ),
         Scenario(
             DEMO_BLUETOOTH_ID,
@@ -209,6 +212,24 @@ def _run_devices(
         hub.close()
 
 
+def _ports_replies() -> list[dict]:
+    return [
+        scripted_reply(tool_calls=[scripted_call("p1", TOOL_LIST_PORT_DEVICES, {})]),
+        scripted_reply(tool_calls=[scripted_call("p2", TOOL_LIST_DISPLAYS, {})]),
+        scripted_reply(text=DEMO_PORTS_ANSWER),
+    ]
+
+
+def _run_ports(scenario: Scenario, work: Path) -> AgentResult:
+    return run_agent(
+        scenario.prompt,
+        MockClient(_ports_replies()),
+        make_eval_store(work),
+        policy=PolicyState(ports=PortsContext(ports_backend(), LEVEL_ASK)),
+        single_action=True,
+    )
+
+
 def run_scenario(
     scenario: Scenario,
     work: Path,
@@ -219,6 +240,8 @@ def run_scenario(
         raise LookupError(DEMO_NOT_READY)
     if scenario.id == DEMO_DEVICES_ID:
         return _run_devices(scenario, work, ask_confirm)
+    if scenario.id == DEMO_PORTS_ID:
+        return _run_ports(scenario, work)
     store = make_eval_store(work)
     seed_data_folder(scenario, Path(store.resolve("/data")[1]))
     if scenario.id == DEMO_M4_ID:
