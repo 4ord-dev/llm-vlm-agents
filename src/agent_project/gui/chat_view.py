@@ -195,6 +195,7 @@ class ChatTranscript(QScrollArea):
         self._layout = QVBoxLayout(self._host)
         self._layout.setSpacing(TOKENS.spacing.md)
         self._insets = (0, 0)
+        self._edges: tuple[int, int] | None = None
         self._fade = EdgeFade(self.viewport())
         self._center_column(self.width())
         self._layout.addStretch(1)
@@ -207,6 +208,7 @@ class ChatTranscript(QScrollArea):
         self._regeometry.timeout.connect(self._refresh_bodies)
         bar = self.verticalScrollBar()
         bar.rangeChanged.connect(self._range_changed)
+        bar.rangeChanged.connect(lambda *_: self._center_column(self.width()))
         bar.actionTriggered.connect(self._user_scrolled)
         bar.sliderMoved.connect(self._user_scrolled)
 
@@ -228,13 +230,34 @@ class ChatTranscript(QScrollArea):
         self._center_column(self.width())
         self._fade.set_insets(top, bottom)
 
+    def set_column_edges(self, left: int, right: int) -> None:
+        """The composer's visible glass edges: replies line up with them."""
+        self._edges = (left, right)
+        self._center_column(self.width())
+
+    def _side_margins(self, width: int) -> tuple[int, int]:
+        if self._edges is None:
+            side = max(TOKENS.spacing.lg, (width - TOKENS.layout.column_max_width) // 2)
+            return side, side
+        left, right = self._edges
+        return left, max(self.viewport().width() - right, 0)
+
     def _center_column(self, width: int) -> None:
-        """Keep replies in a centred column no wider than the layout token."""
-        side = max(TOKENS.spacing.lg, (width - TOKENS.layout.column_max_width) // 2)
+        """Line replies up with the composer, whatever the scrollbar does."""
+        left, right = self._side_margins(width)
         margin = TOKENS.spacing.md
         top, bottom = self._insets
         clear_top = top + TOKENS.layout.edge_fade if top else margin
-        self._layout.setContentsMargins(side, clear_top, side, bottom + margin)
+        wanted = (left, clear_top, right, bottom + margin)
+        current = self._layout.contentsMargins()
+        if wanted == (
+            current.left(),
+            current.top(),
+            current.right(),
+            current.bottom(),
+        ):
+            return
+        self._layout.setContentsMargins(*wanted)
 
     def follow_bottom(self) -> None:
         """Jump to the end and keep following new content."""

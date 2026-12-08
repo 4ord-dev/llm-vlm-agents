@@ -327,6 +327,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._column = ChatColumn(self._body, self._topbar, self._composer)
         self._column.resized.connect(self._composer.fit_to)
         self._column.insets_changed.connect(self._log.set_insets)
+        self._column.glass_changed.connect(self._log.set_column_edges)
         self._column.insets_changed.connect(self._empty.set_insets)
         self._column.setParent(self)
         self._rail.setParent(self)

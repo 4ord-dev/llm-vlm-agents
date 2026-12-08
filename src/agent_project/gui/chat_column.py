@@ -16,6 +16,7 @@ class ChatColumn(QWidget):
 
     resized = Signal(int)
     insets_changed = Signal(int, int)
+    glass_changed = Signal(int, int)
 
     def __init__(self, body: QWidget, topbar: QWidget, composer: QWidget) -> None:
         super().__init__()
@@ -58,4 +59,7 @@ class ChatColumn(QWidget):
             composer_width,
             composer_height,
         )
+        shadow = TOKENS.layout.shadow_blur
+        left = (width - composer_width) // 2 + shadow
+        self.glass_changed.emit(left, left + composer_width - 2 * shadow)
         self.insets_changed.emit(top, composer_height)
