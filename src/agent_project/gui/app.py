@@ -63,7 +63,6 @@ from agent_project.consts import (
     GUI_ACTION_SETTINGS,
     GUI_ACTION_STOP,
     GUI_ACTION_TOGGLE_CHATS,
-    GUI_COLUMN_STRETCH,
     GUI_EXPORT_DONE,
     GUI_EXPORT_FAILED,
     GUI_EXPORT_FILTER_JSON,
@@ -104,6 +103,7 @@ from agent_project.gui.actions import (
 )
 from agent_project.gui.activity import ActivityPanel
 from agent_project.gui.bluetooth_panel import BluetoothPanel
+from agent_project.gui.chat_column import ChatColumn
 from agent_project.gui.chat_list import ChatListPanel
 from agent_project.gui.chat_view import ChatTranscript
 from agent_project.gui.citations import PreviewDialog
@@ -270,7 +270,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._log = ChatTranscript()
         self._empty = EmptyState()
         self._empty.suggested.connect(self._suggest)
-        self._stack = QStackedLayout()
+        self._body = QWidget()
+        self._stack = QStackedLayout(self._body)
         self._stack.addWidget(self._empty)
         self._stack.addWidget(self._log)
         self._log.empty_changed.connect(self._show_empty)
@@ -306,19 +307,10 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._root = QHBoxLayout(self)
         self._root.setContentsMargins(gap, 0, gap, gap)
         self._root.setSpacing(gap)
-        column = QVBoxLayout()
-        column.setSpacing(TOKENS.spacing.sm)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.addWidget(self._topbar)
-        column.addLayout(self._stack, 1)
-        dock = QHBoxLayout()
-        dock.addStretch(1)
-        dock.addWidget(self._composer, GUI_COLUMN_STRETCH)
-        dock.addStretch(1)
-        self._composer.setMaximumWidth(
-            TOKENS.layout.column_max_width + 2 * TOKENS.layout.shadow_blur
-        )
-        column.addLayout(dock)
+        self._column = ChatColumn(self._body, self._topbar, self._composer)
+        self._column.resized.connect(self._composer.fit_to)
+        self._column.insets_changed.connect(self._log.set_insets)
+        self._column.insets_changed.connect(self._empty.set_insets)
         self._rail_inset = QWidget()
         self._rail_inset.setFixedHeight(gap)
         panels = QHBoxLayout()
@@ -332,7 +324,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         left.addWidget(self._rail_inset)
         left.addLayout(panels, 1)
         self._root.addLayout(left)
-        self._root.addLayout(column, 1)
+        self._root.addWidget(self._column, 1)
 
     def _build_pill(self) -> None:
         pill = self._topbar.model_pill
@@ -434,7 +426,6 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._update_safe_area()
-        self._fit_composer()
         self._hud.place()
         narrow = self.width() <= TOKENS.layout.narrow_window
         if narrow == self._narrow:
@@ -448,6 +439,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         """The top bar is the title-bar row; only the rail starts below the lights."""
         safe = safe_top_margin(self)
         self._topbar.set_height(max(safe, TOKENS.layout.titlebar_min))
+        self._column.relayout()
         self._rail_inset.setFixedHeight(max(safe, TOKENS.spacing.md))
 
     def _toggle_chats(self) -> None:
@@ -947,15 +939,12 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._pending = [item for item in self._pending if item != virtual]
         self._refresh_chips()
 
-    def _fit_composer(self) -> None:
-        self._composer.fit_to(self.height() - self._topbar.height())
-
     def _refresh_chips(self) -> None:
         items: list[tuple[str, Path | None]] = []
         for virtual in self._pending:
             items.append((virtual, self._host_for(virtual)))
         self._chips.set_items(items)
-        self._fit_composer()
+        self._composer.fit_to(self._column.content_height())
 
     def _host_for(self, virtual: str) -> Path | None:
         corpus = corpus_host(virtual)

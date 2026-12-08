@@ -1,0 +1,61 @@
+"""The chat column: the body fills it, the top bar and composer float above."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QEvent, QObject, Signal
+from PySide6.QtWidgets import QWidget
+
+from agent_project.consts import GUI_COLUMN_STRETCH
+from agent_project.gui.theme import TOKENS
+
+_STRETCH_SIDES = 2
+
+
+class ChatColumn(QWidget):
+    """Lays the three layers out by hand so messages scroll under the overlays."""
+
+    resized = Signal(int)
+    insets_changed = Signal(int, int)
+
+    def __init__(self, body: QWidget, topbar: QWidget, composer: QWidget) -> None:
+        super().__init__()
+        self._body, self._topbar, self._composer = body, topbar, composer
+        for child in (body, topbar, composer):
+            child.setParent(self)
+        composer.setMaximumWidth(
+            TOKENS.layout.column_max_width + 2 * TOKENS.layout.shadow_blur
+        )
+        body.lower()
+        topbar.raise_()
+        composer.raise_()
+        composer.installEventFilter(self)
+
+    def content_height(self) -> int:
+        """Column height below the top bar: what the composer's cap is a share of."""
+        return self.height() - self._topbar.height()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if watched is self._composer and event.type() == QEvent.Type.LayoutRequest:
+            self.relayout()
+        return False
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        super().resizeEvent(event)
+        self.relayout()
+
+    def relayout(self) -> None:
+        width, height = self.width(), self.height()
+        self._body.setGeometry(0, 0, width, height)
+        top = self._topbar.height()
+        self._topbar.setGeometry(0, 0, width, top)
+        self.resized.emit(self.content_height())
+        share = width * GUI_COLUMN_STRETCH // (GUI_COLUMN_STRETCH + _STRETCH_SIDES)
+        composer_width = min(self._composer.maximumWidth(), share)
+        composer_height = self._composer.sizeHint().height()
+        self._composer.setGeometry(
+            (width - composer_width) // 2,
+            height - composer_height,
+            composer_width,
+            composer_height,
+        )
+        self.insets_changed.emit(top, composer_height)

@@ -21,6 +21,7 @@ class EmptyState(QWidget):
         sub = QLabel(GUI_GREETING_SUB)
         sub.setObjectName("greeting-sub")
         layout = QVBoxLayout(self)
+        self._layout = layout
         layout.setSpacing(TOKENS.spacing.md)
         layout.addStretch(1)
         layout.addWidget(greeting, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -45,6 +46,10 @@ class EmptyState(QWidget):
         self._why = WhyCard()
         layout.addWidget(self._why, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addStretch(2)
+
+    def set_insets(self, top: int, bottom: int) -> None:
+        """Centre the greeting in the space between the top bar and composer."""
+        self._layout.setContentsMargins(0, top, 0, bottom)
 
     def set_presenter(self, on: bool) -> None:
         self._why.setVisible(on)

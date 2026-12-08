@@ -32,6 +32,7 @@ from agent_project.consts import (
 from agent_project.gui.activity import ActivityPanel
 from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.citations import CitationBar
+from agent_project.gui.edge_fade import EdgeFade
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.legacy_widget import LegacyWidgetCard
 from agent_project.gui.motion import message_appear
@@ -171,6 +172,8 @@ class ChatTranscript(QScrollArea):
         self._host.setObjectName("transcript-host")
         self._layout = QVBoxLayout(self._host)
         self._layout.setSpacing(TOKENS.spacing.md)
+        self._insets = (0, 0)
+        self._fade = EdgeFade(self.viewport())
         self._center_column(self.width())
         self._layout.addStretch(1)
         self.setWidget(self._host)
@@ -184,12 +187,21 @@ class ChatTranscript(QScrollArea):
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().resizeEvent(event)
         self._center_column(event.size().width())
+        self._fade.refresh()
+
+    def set_insets(self, top: int, bottom: int) -> None:
+        """Overlay heights: messages rest clear of them but scroll underneath."""
+        self._insets = (top, bottom)
+        self._center_column(self.width())
+        self._fade.set_insets(top, bottom)
 
     def _center_column(self, width: int) -> None:
         """Keep replies in a centred column no wider than the layout token."""
         side = max(TOKENS.spacing.lg, (width - TOKENS.layout.column_max_width) // 2)
         margin = TOKENS.spacing.md
-        self._layout.setContentsMargins(side, margin, side, margin)
+        top, bottom = self._insets
+        clear_top = top + TOKENS.layout.edge_fade if top else margin
+        self._layout.setContentsMargins(side, clear_top, side, bottom + margin)
 
     def follow_bottom(self) -> None:
         """Jump to the end and keep following new content."""

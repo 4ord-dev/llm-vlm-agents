@@ -141,7 +141,7 @@ def test_long_paste_stops_at_half_the_window_without_a_scrollbar(
     qapp.processEvents()
     qapp.processEvents()
     window.layout().activate()
-    content = window.height() - window._topbar.height()
+    content = window._column.content_height()
     ratio = window._composer.height() / content
     assert 0.45 <= ratio <= GUI_COMPOSER_MAX_FRACTION + 0.005
     bar = window._prompt.verticalScrollBar()
