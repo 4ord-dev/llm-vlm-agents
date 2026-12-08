@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout
 from agent_project.consts import (
     GUI_ATTACH_FILE_ACTION,
     GUI_ATTACH_PASTE_ACTION,
+    GUI_COMPOSER_MAX_FRACTION,
     GUI_PROMPT_PLACEHOLDER,
     GUI_SEND_LABEL,
     GUI_STOP_LABEL,
@@ -84,3 +85,9 @@ class ComposerPanel(GlassPanel):
         style = self.send_button.style()
         style.unpolish(self.send_button)
         style.polish(self.send_button)
+
+    def fit_to(self, content_height: int) -> None:
+        """Let the whole panel grow to a fraction of the chat column's height."""
+        chrome = self.sizeHint().height() - self.prompt.height()
+        room = round(content_height * GUI_COMPOSER_MAX_FRACTION) - chrome
+        self.prompt.set_max_height(room)

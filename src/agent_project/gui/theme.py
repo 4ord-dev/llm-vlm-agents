@@ -52,6 +52,7 @@ class FontSizes:
     tiny: int = 11
     small: int = 12
     body: int = 14
+    composer: int = 15
     title: int = 26
 
 
@@ -326,7 +327,8 @@ QLineEdit#search {{ border-radius: {pill_radius(lay.pill_height)}px; padding: {s
 QPlainTextEdit#composer-input {{
     background: transparent;
     border: none;
-    padding: {s.xs}px {s.xs}px;
+    padding: 0;
+    font-size: {f.composer}px;
 }}
 QPlainTextEdit#code {{
     background: {c["code_fill"]};

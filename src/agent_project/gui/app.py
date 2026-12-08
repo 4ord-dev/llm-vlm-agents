@@ -434,6 +434,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._update_safe_area()
+        self._fit_composer()
         self._hud.place()
         narrow = self.width() <= TOKENS.layout.narrow_window
         if narrow == self._narrow:
@@ -946,11 +947,15 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._pending = [item for item in self._pending if item != virtual]
         self._refresh_chips()
 
+    def _fit_composer(self) -> None:
+        self._composer.fit_to(self.height() - self._topbar.height())
+
     def _refresh_chips(self) -> None:
         items: list[tuple[str, Path | None]] = []
         for virtual in self._pending:
             items.append((virtual, self._host_for(virtual)))
         self._chips.set_items(items)
+        self._fit_composer()
 
     def _host_for(self, virtual: str) -> Path | None:
         corpus = corpus_host(virtual)

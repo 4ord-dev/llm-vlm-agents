@@ -6,11 +6,11 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QEvent, QPoint  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QHelpEvent  # noqa: E402
 from PySide6.QtWidgets import QMenu, QPushButton  # noqa: E402
 
-from agent_project.consts import GUI_COMPOSER_MAX_LINES  # noqa: E402
+from agent_project.consts import GUI_COMPOSER_MAX_FRACTION  # noqa: E402
 from agent_project.gui import icons  # noqa: E402
 from agent_project.gui.popups import GlassMenu, TooltipFilter  # noqa: E402
 from agent_project.gui.theme import GLASS_QSS, TOKENS  # noqa: E402
@@ -95,10 +95,10 @@ def test_composer_grows_clamps_and_shrinks(make_window) -> None:
     prompt.setPlainText("\n".join(["line"] * 3))
     three = prompt.height()
     assert three > empty
-    prompt.setPlainText("\n".join(["line"] * (GUI_COMPOSER_MAX_LINES + 4)))
+    prompt.setPlainText("\n".join(["line"] * (40)))
     capped = prompt.height()
     assert capped > three
-    prompt.setPlainText("\n".join(["line"] * (GUI_COMPOSER_MAX_LINES + 9)))
+    prompt.setPlainText("\n".join(["line"] * (60)))
     assert prompt.height() == capped
     prompt.setPlainText("")
     assert prompt.height() == empty
@@ -112,3 +112,43 @@ def test_composer_grows_upward(make_window, qapp) -> None:
     window._prompt.setPlainText("a\nb\nc\nd")
     qapp.processEvents()
     assert window._composer.geometry().bottom() == bottom
+
+
+def _centre_y(widget, panel) -> float:
+    return widget.mapTo(panel, widget.rect().center()).y()
+
+
+def test_single_line_text_is_centred_on_the_button_row(make_window, qapp) -> None:
+    window = make_window()
+    window.show()
+    qapp.processEvents()
+    prompt, panel = window._prompt, window._composer
+    prompt.setPlainText("x")
+    caret = prompt.cursorRect()
+    caret_y = prompt.viewport().mapTo(panel, caret.center()).y()
+    assert abs(caret_y - _centre_y(window._composer.plus, panel)) <= 1
+    assert prompt.font().pixelSize() == TOKENS.fonts.composer == 15
+
+
+def test_long_paste_stops_at_half_the_window_without_a_scrollbar(
+    make_window, qapp
+) -> None:
+    window = make_window()
+    window.resize(1180, 800)
+    window.show()
+    qapp.processEvents()
+    window._prompt.setPlainText("\n".join(["line"] * 60))
+    qapp.processEvents()
+    qapp.processEvents()
+    window.layout().activate()
+    content = window.height() - window._topbar.height()
+    ratio = window._composer.height() / content
+    assert 0.45 <= ratio <= GUI_COMPOSER_MAX_FRACTION + 0.005
+    bar = window._prompt.verticalScrollBar()
+    assert bar.maximum() > 0
+    assert (
+        window._prompt.verticalScrollBarPolicy()
+        == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    )
+    window._prompt.setPlainText("")
+    assert window._prompt.height() == TOKENS.layout.composer_button

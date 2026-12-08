@@ -18,9 +18,8 @@ from PySide6.QtGui import (
     QTextCursor,
     QTextLayout,
 )
-from PySide6.QtWidgets import QPlainTextEdit
+from PySide6.QtWidgets import QFrame, QPlainTextEdit
 
-from agent_project.consts import GUI_COMPOSER_MAX_LINES
 from agent_project.gui.theme import TOKENS, qt_color
 
 _ENTER_KEYS = (Qt.Key.Key_Return, Qt.Key.Key_Enter)
@@ -33,6 +32,13 @@ class Composer(QPlainTextEdit):
     def __init__(self) -> None:
         super().__init__()
         self.setTabChangesFocus(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.document().setDocumentMargin(0)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        font = self.font()
+        font.setPixelSize(TOKENS.fonts.composer)
+        self.setFont(font)
+        self._max_height = TOKENS.layout.composer_button
         self.document().documentLayout().documentSizeChanged.connect(self._fit_height)
         self._fit_height()
 
@@ -132,27 +138,25 @@ class Composer(QPlainTextEdit):
         painter.fillRect(self.viewport().rect(), gradient)
         painter.end()
 
+    def set_max_height(self, height: int) -> None:
+        """Cap the box (px); long text scrolls inside it with faded edges."""
+        self._max_height = max(height, TOKENS.layout.composer_button)
+        self._fit_height()
+
     def _fit_height(self) -> None:
-        """Track the content: grow to the line cap, shrink back as text goes."""
-        metrics = self.fontMetrics()
+        """Track the content: grow up to the cap, shrink back as text goes.
+
+        One line sits exactly centred on the button row: the viewport margins
+        carry the offset, so the caret and the placeholder share it.
+        """
+        spacing = self.fontMetrics().lineSpacing()
+        inset = max((TOKENS.layout.composer_button - spacing) // 2, 0)
+        self.setViewportMargins(0, inset, 0, inset)
         # A plain-text layout reports its height in lines, wrapped ones included.
         lines = max(
             math.ceil(self.document().documentLayout().documentSize().height()), 1
         )
-        shown = min(lines, GUI_COMPOSER_MAX_LINES) * metrics.lineSpacing()
-        margins = self.contentsMargins()
-        padding = (
-            margins.top()
-            + margins.bottom()
-            + 2 * self.frameWidth()
-            + 2 * self.document().documentMargin()
-        )
-        height = max(round(shown + padding), TOKENS.layout.composer_button)
-        scroll = (
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded
-            if lines > GUI_COMPOSER_MAX_LINES
-            else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
-        self.setVerticalScrollBarPolicy(scroll)
+        wanted = lines * spacing + 2 * inset
+        height = min(max(wanted, TOKENS.layout.composer_button), self._max_height)
         if height != self.height() or height != self.minimumHeight():
             self.setFixedHeight(height)
