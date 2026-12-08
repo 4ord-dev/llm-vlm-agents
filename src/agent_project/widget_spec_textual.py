@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from typing import Any
 
+from textual import events
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widget import Widget
@@ -16,7 +17,12 @@ from textual.widgets import (
     Static,
 )
 
-from agent_project.consts import WIDGET_EMPTY_LIST_TEXT
+from agent_project.consts import (
+    WIDGET_CLICK_TO_PLAY,
+    WIDGET_EMPTY_LIST_TEXT,
+    WIDGET_TUI_CELL_COLORS,
+    WIDGET_TUI_KEY_NAMES,
+)
 from agent_project.widget_check import validate_spec
 from agent_project.widget_expr import ExprError
 from agent_project.widget_runtime import WidgetError, WidgetRuntime
@@ -49,6 +55,8 @@ class SpecWidget(Vertical):
     SpecWidget { height: auto; width: 1fr; }
     SpecWidget Vertical, SpecWidget Horizontal { height: auto; width: auto; }
     SpecWidget .spec-error { color: red; }
+    SpecWidget .spec-hint { color: gray; }
+    SpecWidget .spec-cell { width: 2; height: 1; margin-right: 0; }
     SpecWidget Input { width: 32; }
     SpecWidget Button { min-width: 5; }
     """
@@ -61,6 +69,9 @@ class SpecWidget(Vertical):
         self._updaters: list[tuple[str, Callable[[], None]]] = []
         self._routes: dict[str, tuple[str, str]] = {}
         self._counter = 0
+        self._keyed = (
+            bool(spec_data.get("keys")) if isinstance(spec_data, dict) else False
+        )
 
     @property
     def runtime(self) -> WidgetRuntime | None:
@@ -72,11 +83,52 @@ class SpecWidget(Vertical):
             yield Static(f"Widget failed: {'; '.join(errors)}", classes="spec-error")
             return
         self._runtime = WidgetRuntime(spec)
+        self.can_focus = bool(spec.keys)
+        if spec.keys:
+            yield Static(WIDGET_CLICK_TO_PLAY, classes="spec-hint")
         yield self._build(spec.root, "root")
 
     def on_mount(self) -> None:
-        if self._runtime is not None:
-            self._refresh()
+        if self._runtime is None:
+            return
+        self._refresh()
+        tick = self._runtime.spec.tick
+        if tick is not None:
+            self.set_interval(tick.interval_ms / 1000, self._on_tick)
+
+    def _on_tick(self) -> None:
+        runtime = self._runtime
+        if runtime is None or not self.display:
+            return
+        try:
+            messages = runtime.tick()
+        except WidgetError as error:
+            self._fail(str(error))
+            return
+        self._refresh()
+        for message in messages:
+            self.app.notify(message)
+
+    def on_click(self) -> None:
+        if self.can_focus:
+            self.focus()
+
+    def on_key(self, event: events.Key) -> None:
+        runtime = self._runtime
+        if runtime is None or not runtime.spec.keys:
+            return
+        name = WIDGET_TUI_KEY_NAMES.get(event.key, event.key)
+        if name not in runtime.spec.keys:
+            return
+        event.stop()
+        try:
+            messages = runtime.press(name)
+        except WidgetError as error:
+            self._fail(str(error))
+            return
+        self._refresh()
+        for message in messages:
+            self.app.notify(message)
 
     def _next_id(self, kind: str, path: str) -> str:
         self._counter += 1
@@ -129,6 +181,7 @@ class SpecWidget(Vertical):
                 return label
             case ButtonNode():
                 button = Button("", id=self._next_id("click", path))
+                button.can_focus = not self._keyed
                 self._watch(
                     path,
                     lambda: setattr(button, "label", self._live().render(node.label)),
@@ -222,19 +275,36 @@ class SpecWidget(Vertical):
         return label
 
     def _grid(self, node: GridNode, path: str) -> Widget:
-        cells: dict[tuple[int, int], Button] = {}
+        clickable = bool(node.on_click) and node.type == "grid"
+        cells: dict[tuple[int, int], Button | Static] = {}
         rows: list[Widget] = []
         for row in range(node.rows):
             line: list[Widget] = []
             for col in range(node.cols):
-                cell = Button("", id=self._next_id(f"cell:{row}:{col}", path))
+                cell: Button | Static
+                if clickable:
+                    cell = Button("", id=self._next_id(f"cell:{row}:{col}", path))
+                    cell.can_focus = not self._keyed
+                else:
+                    cell = Static("", classes="spec-cell")
                 cells[(row, col)] = cell
                 line.append(cell)
             rows.append(Horizontal(*line))
 
         def update() -> None:
             for (row, col), cell in cells.items():
-                cell.label = self._live().render(node.label, {"r": row, "c": col})
+                extra = {"r": row, "c": col}
+                text = self._live().render(node.template, extra)
+                style = (
+                    str(self._live().value_of(node.cell_style, extra))
+                    if node.cell_style
+                    else "empty"
+                )
+                if isinstance(cell, Button):
+                    cell.label = text
+                else:
+                    cell.update(text or " ")
+                cell.styles.background = WIDGET_TUI_CELL_COLORS.get(style, "")
 
         self._watch(path, update)
         return Vertical(*rows)

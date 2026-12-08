@@ -1,0 +1,73 @@
+{
+ "title": "Stopwatch",
+ "state": {
+  "seconds": 0,
+  "on": false
+ },
+ "tick": {
+  "interval_ms": 1000,
+  "running": "on",
+  "actions": [
+   {
+    "op": "add",
+    "key": "seconds",
+    "expr": "1"
+   }
+  ]
+ },
+ "root": {
+  "type": "column",
+  "children": [
+   {
+    "type": "heading",
+    "text": "{seconds} s"
+   },
+   {
+    "type": "row",
+    "children": [
+     {
+      "type": "button",
+      "label": "Start",
+      "style": "primary",
+      "on_click": [
+       {
+        "op": "set",
+        "key": "on",
+        "expr": "true"
+       }
+      ]
+     },
+     {
+      "type": "button",
+      "label": "Stop",
+      "style": "secondary",
+      "on_click": [
+       {
+        "op": "set",
+        "key": "on",
+        "expr": "false"
+       }
+      ]
+     },
+     {
+      "type": "button",
+      "label": "Reset",
+      "style": "secondary",
+      "on_click": [
+       {
+        "op": "set",
+        "key": "seconds",
+        "expr": "0"
+       },
+       {
+        "op": "set",
+        "key": "on",
+        "expr": "false"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

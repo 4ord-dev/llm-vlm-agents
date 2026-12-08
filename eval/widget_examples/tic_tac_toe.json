@@ -1,0 +1,139 @@
+{
+ "title": "Tic-tac-toe",
+ "state": {
+  "board": [
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   ""
+  ],
+  "turn": "X",
+  "status": "X to move",
+  "done": false
+ },
+ "root": {
+  "type": "column",
+  "children": [
+   {
+    "type": "heading",
+    "text": "{status}"
+   },
+   {
+    "type": "grid",
+    "rows": 3,
+    "cols": 3,
+    "cell": "{board[r * 3 + c]}",
+    "cell_style": "'accent' if board[r * 3 + c] == 'X' else ('hit' if board[r * 3 + c] == 'O' else 'empty')",
+    "on_click": [
+     {
+      "op": "if",
+      "cond": "board[r * 3 + c] == '' and not done",
+      "then": [
+       {
+        "op": "set",
+        "key": "board",
+        "expr": "board[:r * 3 + c] + [turn] + board[r * 3 + c + 1:]"
+       },
+       {
+        "op": "if",
+        "cond": "board[0] == board[1] == board[2] != '' or board[3] == board[4] == board[5] != '' or board[6] == board[7] == board[8] != ''",
+        "then": [
+         {
+          "op": "set",
+          "key": "done",
+          "expr": "true"
+         },
+         {
+          "op": "set",
+          "key": "status",
+          "expr": "turn + ' wins!'"
+         }
+        ]
+       },
+       {
+        "op": "if",
+        "cond": "board[0] == board[3] == board[6] != '' or board[1] == board[4] == board[7] != '' or board[2] == board[5] == board[8] != ''",
+        "then": [
+         {
+          "op": "set",
+          "key": "done",
+          "expr": "true"
+         },
+         {
+          "op": "set",
+          "key": "status",
+          "expr": "turn + ' wins!'"
+         }
+        ]
+       },
+       {
+        "op": "if",
+        "cond": "board[0] == board[4] == board[8] != '' or board[2] == board[4] == board[6] != ''",
+        "then": [
+         {
+          "op": "set",
+          "key": "done",
+          "expr": "true"
+         },
+         {
+          "op": "set",
+          "key": "status",
+          "expr": "turn + ' wins!'"
+         }
+        ]
+       },
+       {
+        "op": "if",
+        "cond": "not done",
+        "then": [
+         {
+          "op": "set",
+          "key": "turn",
+          "expr": "'O' if turn == 'X' else 'X'"
+         },
+         {
+          "op": "set",
+          "key": "status",
+          "expr": "turn + ' to move'"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "button",
+    "label": "New game",
+    "style": "primary",
+    "on_click": [
+     {
+      "op": "set",
+      "key": "board",
+      "expr": "['', '', '', '', '', '', '', '', '']"
+     },
+     {
+      "op": "set",
+      "key": "turn",
+      "expr": "'X'"
+     },
+     {
+      "op": "set",
+      "key": "status",
+      "expr": "'X to move'"
+     },
+     {
+      "op": "set",
+      "key": "done",
+      "expr": "false"
+     }
+    ]
+   }
+  ]
+ }
+}

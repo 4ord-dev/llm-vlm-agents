@@ -129,3 +129,73 @@ def test_replay_spec_and_legacy_entries(qapp):
     legacy = view.findChildren(LegacyWidgetCard)
     assert len(legacy) == 1
     assert not legacy[0]._code.isVisible()
+
+
+def _key(key: Qt.Key, text: str = "") -> object:
+    from PySide6.QtGui import QKeyEvent
+
+    return QKeyEvent(
+        QKeyEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier, text
+    )
+
+
+def _snake_card() -> WidgetCard:
+    from agent_project.widget_help import load_example
+
+    card = WidgetCard("Snake", load_example("snake"))
+    card.show()
+    return card
+
+
+def test_snake_renders_styled_cells_without_stealing_focus(qapp):
+    from PySide6.QtWidgets import QLabel
+
+    card = _snake_card()
+    assert not card.has_error
+    styles = [
+        label.property("cellStyle")
+        for label in card.findChildren(QLabel)
+        if label.property("cellStyle")
+    ]
+    assert styles.count("snake") == 3
+    assert styles.count("food") == 1
+    stage_buttons = card._stage.findChildren(QPushButton)
+    assert stage_buttons
+    assert all(b.focusPolicy() == Qt.FocusPolicy.NoFocus for b in stage_buttons)
+    assert not card._hint.isHidden()
+
+
+def test_snake_plays_with_the_timer_and_arrow_keys(qapp):
+    card = _snake_card()
+    _buttons(card)["Start / Restart"].click()
+    runtime = card.runtime
+    head = list(runtime.state["snake"][0])
+    card._tick()
+    card._tick()
+    assert runtime.state["snake"][0] == [head[0], head[1] + 2]
+    qapp.sendEvent(card, _key(Qt.Key.Key_Down))
+    card._tick()
+    assert runtime.state["snake"][0] == [head[0] + 1, head[1] + 2]
+
+
+def test_snake_game_over_stops_the_timer_and_shows_the_message(qapp):
+    card = _snake_card()
+    _buttons(card)["Start / Restart"].click()
+    runtime = card.runtime
+    runtime.state["snake"] = [[0, 5], [1, 5], [2, 5]]
+    runtime.state["dir_r"], runtime.state["dir_c"] = -1, 0
+    card._tick()
+    assert not card._timer.isActive()
+    assert "Game over" in card._message.text()
+    _buttons(card)["Start / Restart"].click()
+    assert card._timer.isActive()
+
+
+def test_hidden_card_does_not_tick(qapp):
+    card = _snake_card()
+    _buttons(card)["Start / Restart"].click()
+    before = list(card.runtime.state["snake"])
+    card.hide()
+    card._tick()
+    assert card.runtime.state["snake"] == before
+    assert not card._timer.isActive()

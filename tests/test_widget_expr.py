@@ -57,3 +57,35 @@ def test_int_of_typed_text_never_raises():
     assert evaluate("int(name)", SCOPE) == 0
     assert evaluate("int('12')", SCOPE) == 12
     assert evaluate("int('3.9')", SCOPE) == 3
+
+
+def test_slices_functions_and_literals() -> None:
+    scope = {"state": {}, "body": [[1, 2], [3, 4], [5, 6]]}
+    assert evaluate("body[1:]", scope) == [[3, 4], [5, 6]]
+    assert evaluate("body[:-1]", scope) == [[1, 2], [3, 4]]
+    assert evaluate("head(body)", scope) == [1, 2]
+    assert evaluate("last(body)", scope) == [5, 6]
+    assert evaluate("contains(body, [3, 4])", scope) is True
+    assert evaluate("wrap(-1, 5)", scope) == 4
+    assert evaluate("float('2.5') * 2", scope) == 5.0
+    assert evaluate("true and not false", scope) is True
+
+
+def test_slice_bounds_must_be_whole_numbers() -> None:
+    import pytest
+
+    from agent_project.widget_expr import ExprError
+
+    with pytest.raises(ExprError):
+        evaluate("body['a':]", {"state": {}, "body": [1]})
+
+
+def test_unsupported_syntax_message_is_not_the_arithmetic_noise() -> None:
+    import pytest
+
+    from agent_project.widget_expr import ExprError
+
+    with pytest.raises(ExprError) as error:
+        evaluate("[x for x in body]", {"state": {}, "body": [1]})
+    assert "arithmetic" not in str(error.value)
+    assert "functions" in str(error.value)

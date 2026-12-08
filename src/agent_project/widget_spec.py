@@ -8,7 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from agent_project.consts import (
     WIDGET_DEFAULT_GAP,
+    WIDGET_KEY_NAMES,
     WIDGET_MAX_BUTTON_ACTIONS,
+    WIDGET_MAX_CELL_TEMPLATE,
     WIDGET_MAX_CHILDREN,
     WIDGET_MAX_EXPR_CHARS,
     WIDGET_MAX_GAP,
@@ -18,14 +20,18 @@ from agent_project.consts import (
     WIDGET_MAX_NODES,
     WIDGET_MAX_OPTIONS,
     WIDGET_MAX_SLIDER_STEPS,
+    WIDGET_MAX_STATE_CELLS,
     WIDGET_MAX_STATE_KEYS,
     WIDGET_MAX_STRING_CHARS,
     WIDGET_MAX_TEXT_CHARS,
+    WIDGET_MAX_TICK_MS,
     WIDGET_MAX_TITLE_CHARS,
+    WIDGET_MIN_TICK_MS,
 )
 
 Scalar = int | float | str | bool
-StateValue = int | float | str | bool | list[str | int | float]
+_Item = int | float | str | bool
+StateValue = int | float | str | bool | list[_Item | list[_Item]]
 ButtonStyle = Literal["primary", "secondary", "danger"]
 _Expr = Annotated[str, Field(min_length=1, max_length=WIDGET_MAX_EXPR_CHARS)]
 _Key = Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[A-Za-z_]\w*$")]
@@ -70,6 +76,38 @@ class ClearAction(_Strict):
     key: _Key
 
 
+class PopAction(_Strict):
+    op: Literal["pop"]
+    key: _Key
+    index: Literal[0, -1] = -1
+
+
+class InsertAction(_Strict):
+    op: Literal["insert"]
+    key: _Key
+    index: int = Field(default=0, ge=0, le=WIDGET_MAX_LIST_ITEMS)
+    expr: _Expr
+
+
+class RemoveAction(_Strict):
+    op: Literal["remove"]
+    key: _Key
+    expr: _Expr
+
+
+class StartTickAction(_Strict):
+    op: Literal["start_tick"]
+
+
+class StopTickAction(_Strict):
+    op: Literal["stop_tick"]
+
+
+class GameOverAction(_Strict):
+    op: Literal["game_over"]
+    text: Annotated[str, Field(max_length=WIDGET_MAX_STRING_CHARS)] = "Game over"
+
+
 class MessageAction(_Strict):
     op: Literal["message"]
     text: Annotated[str, Field(max_length=WIDGET_MAX_STRING_CHARS)]
@@ -93,6 +131,12 @@ Action = Annotated[
     | RandomIntAction
     | AppendAction
     | ClearAction
+    | PopAction
+    | InsertAction
+    | RemoveAction
+    | StartTickAction
+    | StopTickAction
+    | GameOverAction
     | MessageAction
     | IfAction,
     Field(discriminator="op"),
@@ -160,11 +204,20 @@ class ListNode(_Strict):
 
 
 class GridNode(_Strict):
-    type: Literal["grid"]
+    """A grid of cells. `canvas` is the same node without per-cell buttons."""
+
+    type: Literal["grid", "canvas"]
     rows: int = Field(ge=1, le=WIDGET_MAX_GRID_SIDE)
     cols: int = Field(ge=1, le=WIDGET_MAX_GRID_SIDE)
-    label: Annotated[str, Field(max_length=40)] = ""
+    cell: Annotated[str, Field(max_length=WIDGET_MAX_CELL_TEMPLATE)] = ""
+    cell_style: _Expr | None = None
+    label: Annotated[str, Field(max_length=WIDGET_MAX_CELL_TEMPLATE)] = ""
     on_click: _Actions = Field(default_factory=list)
+
+    @property
+    def template(self) -> str:
+        """The text template of one cell: `cell`, or `label` as the older name."""
+        return self.cell or self.label
 
 
 class ProgressNode(_Strict):
@@ -207,14 +260,34 @@ Node = Annotated[
 ]
 
 
+class TickSpec(_Strict):
+    """Run actions on a timer while `running` is true."""
+
+    interval_ms: int = Field(ge=WIDGET_MIN_TICK_MS, le=WIDGET_MAX_TICK_MS)
+    actions: _Actions
+    running: _Expr = "true"
+
+
 class WidgetSpec(_Strict):
-    """A whole widget: its title, its state, and one root node."""
+    """A whole widget: its title, its state, one root node, and optional tick/keys."""
 
     title: Annotated[str, Field(max_length=WIDGET_MAX_TITLE_CHARS)] = "Widget"
     state: dict[_Key, StateValue] = Field(
         default_factory=dict, max_length=WIDGET_MAX_STATE_KEYS
     )
     root: Node
+    tick: TickSpec | None = None
+    keys: dict[str, _Actions] = Field(
+        default_factory=dict, max_length=len(WIDGET_KEY_NAMES)
+    )
+
+    @field_validator("keys")
+    @classmethod
+    def _known_keys(cls, keys: dict[str, list[Action]]) -> dict[str, list[Action]]:
+        for name in keys:
+            if name not in WIDGET_KEY_NAMES:
+                raise ValueError(f"unknown key {name}")
+        return keys
 
     @field_validator("state")
     @classmethod
@@ -224,6 +297,9 @@ class WidgetSpec(_Strict):
                 raise ValueError(f"{key}: text is too long")
             if isinstance(value, list) and len(value) > WIDGET_MAX_LIST_ITEMS:
                 raise ValueError(f"{key}: list is too long")
+        cells = sum(_cell_count(value) for value in state.values())
+        if cells > WIDGET_MAX_STATE_CELLS:
+            raise ValueError(f"state holds more than {WIDGET_MAX_STATE_CELLS} values")
         return state
 
     @model_validator(mode="after")
@@ -231,11 +307,20 @@ class WidgetSpec(_Strict):
         nodes = list(walk_nodes(self.root))
         if len(nodes) > WIDGET_MAX_NODES:
             raise ValueError(f"at most {WIDGET_MAX_NODES} nodes are allowed")
-        for _path, node in nodes:
-            for actions in _action_lists(node):
-                if _if_depth(actions) > WIDGET_MAX_IF_DEPTH:
-                    raise ValueError(f"if is nested deeper than {WIDGET_MAX_IF_DEPTH}")
+        lists = [actions for _path, node in nodes for actions in _action_lists(node)]
+        lists.extend(self.keys.values())
+        if self.tick is not None:
+            lists.append(self.tick.actions)
+        for actions in lists:
+            if _if_depth(actions) > WIDGET_MAX_IF_DEPTH:
+                raise ValueError(f"if is nested deeper than {WIDGET_MAX_IF_DEPTH}")
         return self
+
+
+def _cell_count(value: StateValue) -> int:
+    if isinstance(value, list):
+        return sum(_cell_count(item) for item in value)
+    return 1
 
 
 def walk_nodes(node: Node, path: str = "root"):
@@ -263,5 +348,5 @@ def _if_depth(actions: list[Action]) -> int:
     return depth
 
 
-for _model in (IfAction, ColumnNode, RowNode, WidgetSpec):
+for _model in (IfAction, ColumnNode, RowNode, TickSpec, WidgetSpec):
     _model.model_rebuild()

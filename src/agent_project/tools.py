@@ -44,6 +44,7 @@ from agent_project.consts import (
     TOOL_SHOW_WIDGET,
     TOOL_UPDATE_MCP_SERVER,
     TOOL_UPDATE_NOTE,
+    TOOL_WIDGET_HELP,
 )
 from agent_project.corpus_tool import ask_corpus
 from agent_project.interactive import compile_interactive
@@ -88,6 +89,7 @@ from agent_project.models import (
     ShowWidgetArgs,
     UpdateMcpServerArgs,
     UpdateNoteArgs,
+    WidgetHelpArgs,
 )
 from agent_project.mounts import Store, StorePathError
 from agent_project.note_drawer import (
@@ -105,6 +107,7 @@ from agent_project.time_tools import read_calendar, read_clock
 from agent_project.video_tool import extract_frames
 from agent_project.vision_tools import inspect_image, record_image_facts
 from agent_project.widget_check import format_errors, validate_spec
+from agent_project.widget_help import help_text
 from agent_project.write_tools import create_file, delete_file, rename_file
 
 TOOL_SPECS: list[dict[str, Any]] = [
@@ -265,6 +268,15 @@ TOOL_SPECS: list[dict[str, Any]] = [
         CheckMcpServerArgs,
         name=TOOL_CHECK_MCP_SERVER,
         description="Check whether one MCP server is up and list the tools it exposes.",
+    ),
+    openai.pydantic_function_tool(
+        WidgetHelpArgs,
+        name=TOOL_WIDGET_HELP,
+        description=(
+            "Read the widget spec reference, or one complete working example "
+            "(counter, form, guess, snake, timer, tic_tac_toe). Use it before "
+            "show_widget for anything with a timer, keys or a grid."
+        ),
     ),
     openai.pydantic_function_tool(
         ShowWidgetArgs,
@@ -502,6 +514,9 @@ def execute_tool(
         if name == TOOL_CHECK_MCP_SERVER:
             args = _parse_args(CheckMcpServerArgs, arguments)
             return check_mcp_server(args.name)
+        if name == TOOL_WIDGET_HELP:
+            args = _parse_args(WidgetHelpArgs, arguments)
+            return observation(STATUS_OK, help_text(args.topic), topic=args.topic)
         if name == TOOL_SHOW_WIDGET:
             args = _parse_args(ShowWidgetArgs, arguments)
             spec, errors = validate_spec({**_spec_dict(args.spec), "title": args.title})

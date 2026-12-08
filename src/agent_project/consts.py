@@ -74,6 +74,7 @@ INTERACTIVE_ID_CHARS = 32
 MAX_CALC_EXPR_CHARS = 80
 MAX_CALC_POW = 8
 TOOL_SHOW_WIDGET = "show_widget"
+TOOL_WIDGET_HELP = "widget_help"
 WIDGET_MAX_TITLE_CHARS = 80
 WIDGET_MAX_STATE_KEYS = 32
 WIDGET_MAX_STRING_CHARS = 200
@@ -81,7 +82,7 @@ WIDGET_MAX_TEXT_CHARS = 500
 WIDGET_MAX_LIST_ITEMS = 50
 WIDGET_MAX_CHILDREN = 20
 WIDGET_MAX_NODES = 80
-WIDGET_MAX_GRID_SIDE = 10
+WIDGET_MAX_GRID_SIDE = 20
 WIDGET_MAX_OPTIONS = 20
 WIDGET_MAX_SLIDER_STEPS = 1000
 WIDGET_MAX_BUTTON_ACTIONS = 10
@@ -94,6 +95,40 @@ WIDGET_MAX_CALL_ARGS = 3
 WIDGET_MAX_GAP = 32
 WIDGET_DEFAULT_GAP = 8
 WIDGET_DRY_RUN_SEED = 0
+WIDGET_MAX_STATE_CELLS = 400
+WIDGET_MAX_CELL_TEMPLATE = 120
+WIDGET_MIN_TICK_MS = 100
+WIDGET_MAX_TICK_MS = 5000
+WIDGET_CELL_STYLES = ("empty", "snake", "food", "wall", "hit", "accent", "muted")
+WIDGET_KEY_NAMES = (
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "Space",
+    "Enter",
+    "Escape",
+    *"abcdefghijklmnopqrstuvwxyz0123456789",
+)
+WIDGET_CLICK_TO_PLAY = "Click here, then use the keys."
+WIDGET_TUI_CELL_COLORS = {
+    "empty": "#1f2430",
+    "snake": "#6aa0ff",
+    "food": "#5ad68c",
+    "wall": "#7a8290",
+    "hit": "#ff6b6b",
+    "accent": "#467df0",
+    "muted": "#3a4150",
+}
+WIDGET_TUI_KEY_NAMES = {
+    "up": "ArrowUp",
+    "down": "ArrowDown",
+    "left": "ArrowLeft",
+    "right": "ArrowRight",
+    "space": "Space",
+    "enter": "Enter",
+    "escape": "Escape",
+}
 WIDGET_MAX_REPORTED_ERRORS = 8
 MAX_CHECKLIST_ITEMS = 40
 NOTES_DIR_NAME = "notes"
@@ -269,6 +304,7 @@ TOOL_SENSITIVITY = {
     TOOL_REMOVE_MCP_SERVER: SENSITIVITY_SENSITIVE,
     TOOL_CHECK_MCP_SERVER: SENSITIVITY_READ,
     TOOL_SHOW_WIDGET: SENSITIVITY_READ,
+    TOOL_WIDGET_HELP: SENSITIVITY_READ,
     TOOL_SHOW_INTERACTIVE: SENSITIVITY_READ,
 }
 SENSITIVE_TOOLS = frozenset(TOOL_ACTIONS)
@@ -365,6 +401,8 @@ INPUT_METHOD_KEYBOARD = "keyboard"
 INPUT_METHOD_MOUSE = "mouse"
 INPUT_METHOD_TRACKPAD = "trackpad"
 GUI_WIDGET_GRID_CELL_PX = 44
+GUI_WIDGET_GRID_MAX_PX = 360
+GUI_WIDGET_GRID_MIN_CELL_PX = 14
 GUI_WIDGET_PROGRESS_STEPS = 1000
 GUI_WIDGET_ERROR_MAX_CHARS = 200
 GUI_WIDGET_SLIDER_VALUE_CHARS = 6
@@ -638,3 +676,16 @@ KEYCHAIN_SERVICE = "agentic"
 KEYCHAIN_MODULE = "keyring"
 KEY_SESSION_ONLY_MESSAGE = "Key kept for this session only (no system keychain)."
 SETTINGS_CORRUPT_WARNING = "settings.json is unreadable; using defaults."
+
+# Widget help
+WIDGET_EXAMPLES_DIR = "eval/widget_examples"
+WIDGET_HELP_TOPICS = (
+    "reference",
+    "counter",
+    "form",
+    "guess",
+    "snake",
+    "timer",
+    "tic_tac_toe",
+)
+WIDGET_HELP_INVALID_LIMIT = 2

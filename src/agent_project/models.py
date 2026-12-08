@@ -1,6 +1,6 @@
 """Pydantic argument schemas for the course tools."""
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -455,6 +455,17 @@ class ExtractFramesArgs(BaseModel):
     )
 
 
+class WidgetHelpArgs(BaseModel):
+    """Read the widget spec reference or one complete example."""
+
+    topic: Literal[
+        "reference", "counter", "form", "guess", "snake", "timer", "tic_tac_toe"
+    ] = Field(
+        default="reference",
+        description="reference, or the name of a ready example to copy and adapt.",
+    )
+
+
 class ShowWidgetArgs(BaseModel):
     """Show a native widget in the chat, described as data."""
 
@@ -466,7 +477,8 @@ class ShowWidgetArgs(BaseModel):
     spec: dict[str, Any] = Field(
         description=(
             "Widget spec object: state (dict of values) and root (a node). "
-            "Node types: column, row, heading, text, button, input, slider, "
-            "toggle, select, list, grid, progress, divider."
+            "Optional tick (timer) and keys (keyboard). Node types: column, row, "
+            "heading, text, button, input, slider, toggle, select, list, grid, "
+            "canvas, progress, divider. Call widget_help for the full reference."
         )
     )

@@ -49,3 +49,28 @@ def test_invalid_spec_shows_one_error_line():
             assert len(errors) == 1
 
     asyncio.run(scenario())
+
+
+def test_snake_runs_in_the_tui_with_keys_and_a_timer():
+    from agent_project.widget_help import load_example
+
+    app = _Host(load_example("snake"))
+
+    async def scenario() -> None:
+        async with app.run_test(size=(80, 40)) as pilot:
+            await pilot.pause()
+            widget = app.query_one(SpecWidget)
+            start = next(
+                b for b in app.query(Button) if str(b.label) == "Start / Restart"
+            )
+            await pilot.click(f"#{start.id}")
+            await pilot.pause()
+            head = list(widget.runtime.state["snake"][0])
+            widget.focus()
+            await pilot.press("down")
+            widget._on_tick()
+            await pilot.pause()
+            assert widget.runtime.state["snake"][0][0] > head[0]
+            assert widget.runtime.state["dir_r"] == 1
+
+    asyncio.run(scenario())

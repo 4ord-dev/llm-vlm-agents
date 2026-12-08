@@ -14,6 +14,7 @@ from agent_project.consts import (
 )
 
 _STATE = "state"
+_LITERALS = {"true": True, "false": False}
 _NUMBER = (int, float)
 _BINOPS: dict[type, Callable[[Any, Any], Any]] = {
     ast.Add: operator.add,
@@ -43,6 +44,38 @@ def _to_int(value: Any) -> int:
         return 0
 
 
+def _to_float(value: Any) -> float:
+    """float() that reads typed text: anything that is not a number becomes 0."""
+    try:
+        return float(value)
+    except (ValueError, TypeError, OverflowError):
+        return 0.0
+
+
+def _head(items: list[Any]) -> Any:
+    if not isinstance(items, list) or not items:
+        raise ExprError("head needs a list with at least one item.")
+    return items[0]
+
+
+def _last(items: list[Any]) -> Any:
+    if not isinstance(items, list) or not items:
+        raise ExprError("last needs a list with at least one item.")
+    return items[-1]
+
+
+def _contains(items: list[Any], value: Any) -> bool:
+    if not isinstance(items, list):
+        raise ExprError("contains needs a list first.")
+    return value in items
+
+
+def _wrap(value: int | float, size: int | float) -> int | float:
+    if not size:
+        raise ExprError("wrap needs a size above zero.")
+    return value % size
+
+
 FUNCTIONS: dict[str, Callable[..., Any]] = {
     "min": min,
     "max": max,
@@ -51,6 +84,11 @@ FUNCTIONS: dict[str, Callable[..., Any]] = {
     "len": len,
     "str": str,
     "int": _to_int,
+    "float": _to_float,
+    "head": _head,
+    "last": _last,
+    "contains": _contains,
+    "wrap": _wrap,
 }
 _ARITHMETIC_NODES = (
     ast.Expression,
@@ -79,6 +117,7 @@ _FULL_NODES = _ARITHMETIC_NODES + (
     ast.IfExp,
     ast.Call,
     ast.Subscript,
+    ast.Slice,
     ast.List,
     *_COMPARES,
 )
@@ -132,7 +171,7 @@ def _validate(tree: ast.AST, names: set[str], arithmetic_only: bool) -> None:
             if isinstance(node.value, bool) or not isinstance(node.value, _NUMBER):
                 raise ExprError("Only arithmetic is available.")
         if not isinstance(node, allowed):
-            raise ExprError("Only arithmetic is available.")
+            raise ExprError(_not_allowed(node, arithmetic_only))
         if isinstance(node, ast.Name):
             _validate_name(node, names)
         if isinstance(node, ast.Attribute):
@@ -145,8 +184,20 @@ def _validate(tree: ast.AST, names: set[str], arithmetic_only: bool) -> None:
             raise ExprError("That constant is not allowed.")
 
 
+def _not_allowed(node: ast.AST, arithmetic_only: bool) -> str:
+    if arithmetic_only:
+        return "Only arithmetic is available."
+    return (
+        f"{type(node).__name__} syntax is not available. Use state names, "
+        "+ - * / // % **, comparisons, and, or, not, x if c else y, list[i], "
+        f"list[a:b], [a, b] and these functions: {', '.join(FUNCTIONS)}."
+    )
+
+
 def _validate_name(node: ast.Name, names: set[str]) -> None:
     if node.id in FUNCTIONS or node.id == _STATE or node.id in names:
+        return
+    if node.id in _LITERALS:
         return
     raise ExprError(f"Unknown name {node.id}.")
 
@@ -193,6 +244,8 @@ def _eval(node: ast.AST, scope: Mapping[str, Any]) -> Any:
 def _name(name: str, scope: Mapping[str, Any]) -> Any:
     if name in scope and name != _STATE:
         return scope[name]
+    if name in _LITERALS:
+        return _LITERALS[name]
     raise ExprError(f"Unknown name {name}.")
 
 
@@ -258,8 +311,26 @@ def _call(node: ast.Call, scope: Mapping[str, Any]) -> Any:
     return FUNCTIONS[name](*args)
 
 
+def _slice(target: Any, node: ast.Slice, scope: Mapping[str, Any]) -> Any:
+    if not isinstance(target, list | str) or node.step is not None:
+        raise ExprError("Only list[a:b] slices are available.")
+    bounds = [
+        None if part is None else _eval(part, scope)
+        for part in (node.lower, node.upper)
+    ]
+    if any(item is not None and not _is_int(item) for item in bounds):
+        raise ExprError("Slice bounds must be whole numbers.")
+    return target[slice(*bounds)]
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _index(node: ast.Subscript, scope: Mapping[str, Any]) -> Any:
     target = _eval(node.value, scope)
+    if isinstance(node.slice, ast.Slice):
+        return _slice(target, node.slice, scope)
     position = _eval(node.slice, scope)
     if not isinstance(target, list | str) or not isinstance(position, int):
         raise ExprError("Only list[int] indexing is available.")

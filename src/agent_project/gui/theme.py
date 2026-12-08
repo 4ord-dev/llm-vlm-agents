@@ -174,6 +174,18 @@ QPushButton:hover {{ background: {c["hover_fill"]}; }}
 QPushButton:disabled {{ color: {c["text_muted"]}; }}
 QPushButton[primary="true"] {{ background: {c["accent_fill"]}; }}
 QPushButton[primary="true"]:hover {{ background: {c["accent_fill_hover"]}; }}
+QLabel[cellStyle], QPushButton[cellStyle] {{
+    border: 1px solid {c["glass_stroke_soft"]};
+    border-radius: {s.xs}px;
+    padding: 0;
+}}
+*[cellStyle="empty"] {{ background: {c["glass_fill"]}; }}
+*[cellStyle="snake"] {{ background: {c["accent"]}; }}
+*[cellStyle="food"] {{ background: {c["success"]}; }}
+*[cellStyle="wall"] {{ background: {c["text_muted"]}; }}
+*[cellStyle="hit"] {{ background: {c["danger"]}; }}
+*[cellStyle="accent"] {{ background: {c["accent_fill"]}; }}
+*[cellStyle="muted"] {{ background: {c["glass_fill_strong"]}; }}
 QPushButton#pill {{
     border-radius: {pill_radius(lay.pill_height)}px;
     padding: {s.xs + 2}px {s.md + 2}px;

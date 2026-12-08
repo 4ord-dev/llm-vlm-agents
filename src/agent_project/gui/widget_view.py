@@ -1,12 +1,12 @@
-"""Native Qt rendering of a validated widget spec. GUI thread only, no timers."""
+"""Native Qt rendering of a validated widget spec. GUI thread only."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QWheelEvent
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QKeyEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -27,10 +27,13 @@ from agent_project.consts import (
     GUI_CHAT_AGENT_TITLE,
     GUI_WIDGET_ERROR_MAX_CHARS,
     GUI_WIDGET_GRID_CELL_PX,
+    GUI_WIDGET_GRID_MAX_PX,
+    GUI_WIDGET_GRID_MIN_CELL_PX,
     GUI_WIDGET_PROGRESS_STEPS,
     GUI_WIDGET_SLIDER_VALUE_CHARS,
     HIDE_CODE_LABEL,
     SHOW_CODE_LABEL,
+    WIDGET_CLICK_TO_PLAY,
     WIDGET_EMPTY_LIST_TEXT,
     WIDGET_FIX_PROMPT,
 )
@@ -70,6 +73,27 @@ class NoWheelCombo(QComboBox):
         event.ignore()
 
 
+_QT_KEY_NAMES = {
+    Qt.Key.Key_Up: "ArrowUp",
+    Qt.Key.Key_Down: "ArrowDown",
+    Qt.Key.Key_Left: "ArrowLeft",
+    Qt.Key.Key_Right: "ArrowRight",
+    Qt.Key.Key_Space: "Space",
+    Qt.Key.Key_Return: "Enter",
+    Qt.Key.Key_Enter: "Enter",
+    Qt.Key.Key_Escape: "Escape",
+}
+
+
+def key_name(event: QKeyEvent) -> str:
+    """The spec key name for a Qt key event, or an empty string."""
+    named = _QT_KEY_NAMES.get(Qt.Key(event.key()))
+    if named is not None:
+        return named
+    text = event.text().lower()
+    return text if len(text) == 1 and text.isalnum() else ""
+
+
 class WidgetCard(QFrame):
     """A live widget in the chat, drawn from a spec with native controls."""
 
@@ -84,6 +108,8 @@ class WidgetCard(QFrame):
         self._updaters: list[tuple[str, Callable[[], None]]] = []
         self._syncing = False
         self._error: ErrorBubble | None = None
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 12)
         layout.setSpacing(8)
@@ -100,6 +126,10 @@ class WidgetCard(QFrame):
         self._message.setWordWrap(True)
         self._message.hide()
         layout.addWidget(self._message)
+        self._hint = QLabel(WIDGET_CLICK_TO_PLAY)
+        self._hint.setObjectName("hint")
+        self._hint.hide()
+        layout.addWidget(self._hint)
         self._rows = layout
         self._toggle = QPushButton(SHOW_CODE_LABEL)
         self._toggle.setObjectName("show-code")
@@ -126,6 +156,7 @@ class WidgetCard(QFrame):
         self._toggle.setText(HIDE_CODE_LABEL if shown else SHOW_CODE_LABEL)
 
     def _start(self) -> None:
+        self._timer.stop()
         self._clear_stage()
         self._updaters = []
         self._message.hide()
@@ -135,10 +166,86 @@ class WidgetCard(QFrame):
             return
         self._runtime = WidgetRuntime(spec)
         self._stage_layout.addWidget(self._build(spec.root, "root"))
+        self._setup_input(spec)
         try:
             self._refresh()
         except WidgetError as error:
             self._show_error(str(error))
+            return
+        if spec.tick is not None:
+            self._timer.setInterval(spec.tick.interval_ms)
+            self._timer.start()
+
+    def _setup_input(self, spec) -> None:
+        """Keys go to the card: it takes focus on click and keeps it."""
+        keyed = bool(spec.keys)
+        self.setFocusPolicy(
+            Qt.FocusPolicy.StrongFocus if keyed else Qt.FocusPolicy.NoFocus
+        )
+        self._hint.setVisible(keyed)
+        for button in self._stage.findChildren(QPushButton):
+            button.setFocusPolicy(
+                Qt.FocusPolicy.NoFocus if keyed else button.focusPolicy()
+            )
+
+    def _tick(self) -> None:
+        runtime = self._runtime
+        if runtime is None or not self.isVisible() or self.visibleRegion().isEmpty():
+            return
+        try:
+            messages = runtime.tick()
+            self._refresh()
+        except WidgetError as error:
+            self._timer.stop()
+            self._show_error(str(error))
+            return
+        self._show_messages(messages, keep=not runtime.ticking)
+        if not runtime.ticking:
+            self._timer.stop()
+
+    def _show_messages(self, messages: list[str], keep: bool = False) -> None:
+        if messages or not keep:
+            self._message.setText("\n".join(messages))
+            self._message.setVisible(bool(messages))
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        if self.focusPolicy() != Qt.FocusPolicy.NoFocus:
+            self.setFocus()
+        super().mousePressEvent(event)
+
+    def focusInEvent(self, event) -> None:  # noqa: N802
+        self._hint.hide()
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802
+        self._hint.setVisible(bool(self._runtime and self._runtime.spec.keys))
+        super().focusOutEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        runtime = self._runtime
+        name = key_name(event)
+        if runtime is None or name not in runtime.spec.keys:
+            super().keyPressEvent(event)
+            return
+        event.accept()
+        try:
+            messages = runtime.press(name)
+            self._refresh()
+        except WidgetError as error:
+            self._show_error(str(error))
+            return
+        self._show_messages(messages)
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._timer.stop()
+        super().hideEvent(event)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        runtime = self._runtime
+        if runtime is not None and runtime.spec.tick and runtime.ticking:
+            if not self._timer.isActive() and self._error is None:
+                self._timer.start()
 
     def _clear_stage(self) -> None:
         while self._stage_layout.count():
@@ -181,8 +288,17 @@ class WidgetCard(QFrame):
         except WidgetError as error:
             self._show_error(str(error))
             return
-        self._message.setText("\n".join(messages))
-        self._message.setVisible(bool(messages))
+        self._show_messages(messages)
+        self._after_event()
+
+    def _after_event(self) -> None:
+        runtime = self._runtime
+        if runtime is None:
+            return
+        if runtime.spec.keys:
+            self.setFocus()
+        if runtime.spec.tick and runtime.ticking and not self._timer.isActive():
+            self._timer.start()
 
     def _refresh(self) -> None:
         self._syncing = True
@@ -350,20 +466,42 @@ class WidgetCard(QFrame):
         layout = QGridLayout(holder)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
-        cells: dict[tuple[int, int], QPushButton] = {}
+        side = max(node.rows, node.cols)
+        size = max(
+            GUI_WIDGET_GRID_MIN_CELL_PX,
+            min(GUI_WIDGET_GRID_CELL_PX, GUI_WIDGET_GRID_MAX_PX // side),
+        )
+        clickable = bool(node.on_click) and node.type == "grid"
+        cells: dict[tuple[int, int], QLabel | QPushButton] = {}
         for row in range(node.rows):
             for col in range(node.cols):
-                cell = QPushButton()
-                cell.setFixedSize(GUI_WIDGET_GRID_CELL_PX, GUI_WIDGET_GRID_CELL_PX)
-                cell.clicked.connect(
-                    lambda _=False, r=row, c=col: self._dispatch(path, "click", (r, c))
-                )
+                cell = QPushButton() if clickable else QLabel()
+                cell.setFixedSize(size, size)
+                if isinstance(cell, QPushButton):
+                    cell.clicked.connect(
+                        lambda _=False, r=row, c=col: self._dispatch(
+                            path, "click", (r, c)
+                        )
+                    )
+                else:
+                    cell.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 layout.addWidget(cell, row, col)
                 cells[(row, col)] = cell
+        layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
 
         def update() -> None:
             for (row, col), cell in cells.items():
-                cell.setText(self._live.render(node.label, {"r": row, "c": col}))
+                extra = {"r": row, "c": col}
+                cell.setText(self._live.render(node.template, extra))
+                style = (
+                    str(self._live.value_of(node.cell_style, extra))
+                    if node.cell_style
+                    else "empty"
+                )
+                if cell.property("cellStyle") != style:
+                    cell.setProperty("cellStyle", style)
+                    cell.style().unpolish(cell)
+                    cell.style().polish(cell)
 
         self._watch(path, update)
         return holder

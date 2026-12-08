@@ -278,9 +278,19 @@ A reply can include a small native widget (counter, game, converter, form).
 The agent calls `show_widget` with `title` and `spec`, a JSON object: `state`
 (named values) and `root` (a tree of `column`, `row`, `heading`, `text`,
 `button`, `input`, `slider`, `toggle`, `select`, `list`, `grid`, `progress`,
-`divider` nodes). Buttons run actions (`set`, `add`, `toggle`, `random_int`,
-`append`, `clear`, `message`, `if`). Expressions are a tiny arithmetic
-language (`state.x + 1`, `min`, `max`, `abs`, `round`, `len`, `str`, `int`; `int` of non-numeric text is 0).
+`divider` nodes, and `canvas`, a grid without buttons). Buttons run actions
+(`set`, `add`, `toggle`, `random_int`, `append`, `clear`, `pop`, `insert`,
+`remove`, `start_tick`, `stop_tick`, `game_over`, `message`, `if`). A widget may
+also have a `tick` (a timer, at least 100 ms) and `keys` (arrows, Space, Enter,
+letters) that run actions, and a grid draws cells from a `cell` template and a
+`cell_style` expression (`empty`, `snake`, `food`, `wall`, `hit`, `accent`,
+`muted`); grids go up to 20×20. State may hold a list of `[r, c]` pairs (up to
+400 values). Expressions are a tiny language (`state.x + 1`, `list[a:b]`, `min`,
+`max`, `abs`, `round`, `len`, `str`, `int`, `float`, `head`, `last`, `contains`,
+`wrap`; `int` of non-numeric text is 0). The read-only `widget_help` tool gives
+the model the reference or one full example (`eval/widget_examples/`: counter,
+form, guess, timer, snake, tic_tac_toe); after two `invalid` results the
+observation includes the closest example. Snake is playable in the GUI and TUI.
 There is no model-written Python and nothing is executed from the spec
 except these actions.
 
@@ -389,7 +399,7 @@ go to `traces/agent.jsonl` and use virtual paths only.
 
 | Class | Tools |
 |---|---|
-| read | `list_store`, `search_store`, `read_file`, `inspect_image`, `ask_corpus`, `read_clock`, `read_calendar`, `list_notes`, `read_note`, `desk_mcp_status`, `list_mcp_servers`, `list_mcp_tools`, `check_mcp_server`, `show_widget` |
+| read | `list_store`, `search_store`, `read_file`, `inspect_image`, `ask_corpus`, `read_clock`, `read_calendar`, `list_notes`, `read_note`, `desk_mcp_status`, `list_mcp_servers`, `list_mcp_tools`, `check_mcp_server`, `show_widget`, `widget_help` |
 | reversible (creates or moves, never loses data) | `create_file`, `rename_file`, `create_note`, `image_facts`, `extract_frames` |
 | sensitive (one owner grant per call) | `delete_file`, `remove_note`, `update_note`, `run_shell` (when the policy asks), `set_desk_mcp`, `call_mcp_tool`, `add_mcp_server`, `update_mcp_server`, `remove_mcp_server` |
 

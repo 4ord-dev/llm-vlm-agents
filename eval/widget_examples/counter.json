@@ -1,0 +1,56 @@
+{
+ "title": "Counter",
+ "state": {
+  "count": 0
+ },
+ "root": {
+  "type": "column",
+  "children": [
+   {
+    "type": "heading",
+    "text": "Count: {count}"
+   },
+   {
+    "type": "row",
+    "children": [
+     {
+      "type": "button",
+      "label": "+1",
+      "style": "primary",
+      "on_click": [
+       {
+        "op": "add",
+        "key": "count",
+        "expr": "1"
+       }
+      ]
+     },
+     {
+      "type": "button",
+      "label": "-1",
+      "style": "secondary",
+      "on_click": [
+       {
+        "op": "add",
+        "key": "count",
+        "expr": "-1"
+       }
+      ]
+     },
+     {
+      "type": "button",
+      "label": "Reset",
+      "style": "secondary",
+      "on_click": [
+       {
+        "op": "set",
+        "key": "count",
+        "expr": "0"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

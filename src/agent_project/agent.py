@@ -2,7 +2,7 @@
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +25,7 @@ from agent_project.consts import (
     SENSITIVE_TOOLS,
     SINGLE_ACTION_LINE,
     STATUS_CONFIRMATION_REQUIRED,
+    STATUS_INVALID,
     STATUS_NOT_EXECUTED,
     STATUS_UNSUPPORTED,
     STOP_CANCELLED,
@@ -37,15 +38,18 @@ from agent_project.consts import (
     STOP_MESSAGES,
     STOP_REPEATED_TOOLS,
     TOOL_ACTIONS,
+    TOOL_SHOW_WIDGET,
+    WIDGET_HELP_INVALID_LIMIT,
 )
 from agent_project.interactive import reset_interactive_count
 from agent_project.llm import ModelClient, image_part, profile_of
 from agent_project.mounts import Store, StorePathError
 from agent_project.policy import PolicyState
-from agent_project.results import observation
+from agent_project.results import ToolObservation, observation
 from agent_project.tools import execute_tool, specs_for
 from agent_project.tracing import append_trace
 from agent_project.verbose import StderrReporter
+from agent_project.widget_help import retry_hint
 
 _SYSTEM_PROMPT_TEMPLATE = """You are a personal desk assistant on one machine.
 Use tools to inspect mounted stores. Never guess file or image contents.
@@ -67,28 +71,14 @@ or off. list_mcp_servers, list_mcp_tools, and call_mcp_tool use configured MCP
 servers. add_mcp_server, update_mcp_server, and remove_mcp_server change
 unlocked servers. check_mcp_server reports whether a server is up.
 Do not invent a server command. When the owner wants a clickable widget in
-the chat, such as a calculator, converter or small game, call show_widget once
-with a title and a spec. Never write code for it. spec is a JSON object:
-{"state": {name: value}, "root": node}. Nodes have "type": column and row
-(children), heading and text (text), button (label, on_click, style primary),
-input (bind, placeholder, on_submit), slider (bind, min, max, step), toggle
-(bind, label), select (bind, options), list (items), grid (rows, cols, label,
-on_click), progress (value, max), divider. In text and label, {expr} shows a
-value. Actions have "op": set, add (key, expr), toggle (key), random_int (key,
-lo, hi), append (key, expr), clear (key), message (text), if (cond, then,
-else). Expressions use state names, + - * / // % **, comparisons, and, or,
-not, min, max, abs, round, len, str, int, and "x if c else y". In a grid
-on_click, r and c are the row and column. Example number guessing:
-{"state": {"secret": 7, "guess": "", "hint": "Guess 1-10"}, "root":
-{"type": "column", "children": [{"type": "text", "text": "{hint}"},
-{"type": "input", "bind": "guess", "on_submit": [{"op": "if", "cond":
-"int(guess) == secret", "then": [{"op": "set", "key": "hint", "expr":
-"'Correct!'"}], "else": [{"op": "set", "key": "hint", "expr": "'Higher' if
-int(guess) < secret else 'Lower'"}]}]}, {"type": "button", "label": "New
-game", "on_click": [{"op": "random_int", "key": "secret", "lo": 1, "hi":
-10}]}]}}. If the tool returns invalid, fix the listed locations and call it
-again. Do not paste the spec into the answer. Describe how to use the widget
-in one or two sentences.
+the chat, such as a calculator, converter or small game, call widget_help
+first when it needs a timer, keys or a grid (topics: reference, counter, form,
+guess, snake, timer, tic_tac_toe), then call show_widget once with a title and
+a spec. Never write code for it. spec is JSON data, {"state": {name: value},
+"root": node, optional "tick", optional "keys"}; widget_help returns a complete
+working example to adapt. If show_widget returns invalid, fix the listed
+locations and call it again. Do not paste the spec into the answer. Describe
+how to use the widget in one or two sentences.
 If the owner attached files, their virtual paths are listed on the goal and
 the files are already in the store. Call inspect_image on attached images.
 Do not ask for a path that was already attached.
@@ -145,6 +135,7 @@ class _Run:
     cited_paths: list[str] = field(default_factory=list)
     image_fields: list[str] = field(default_factory=list)
     notice: str = ""
+    widget_invalid: int = 0
 
     @property
     def total_tokens(self) -> int:
@@ -487,6 +478,22 @@ def _skip_tool_call(call: dict[str, Any], run: _Run) -> None:
         )
 
 
+def _widget_retry_hint(
+    call: dict[str, Any], arguments: Any, result: ToolObservation, run: _Run
+) -> ToolObservation:
+    """After repeated invalid specs, show the model a complete working example."""
+    if call["name"] != TOOL_SHOW_WIDGET:
+        return result
+    if result.status != STATUS_INVALID:
+        run.widget_invalid = 0
+        return result
+    run.widget_invalid += 1
+    if run.widget_invalid < WIDGET_HELP_INVALID_LIMIT:
+        return result
+    hint = retry_hint(arguments)
+    return replace(result, text=f"{result.text}\n{hint}")
+
+
 def _run_tool_call(
     call: dict[str, Any],
     store: Store,
@@ -516,6 +523,7 @@ def _run_tool_call(
             model_calls=spare_steps,
         )
     _count_tool_model_calls(call["name"], result, run)
+    result = _widget_retry_hint(call, arguments, result, run)
     subject = result.confirm_subject or result.virtual_path
     if (
         result.status == STATUS_CONFIRMATION_REQUIRED

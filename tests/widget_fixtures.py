@@ -37,3 +37,25 @@ GUESS_SPEC = {
         ],
     },
 }
+
+
+NAIVE_SNAKE_SPEC = {
+    "title": "Snake",
+    "state": {"snake": [[5, 5], [5, 4]], "dir": "right", "score": 0},
+    "timer": {"interval": 200, "action": "move"},
+    "on_key": {"ArrowUp": "up"},
+    "root": {
+        "type": "column",
+        "children": [
+            {"type": "text", "content": "Score: {score}"},
+            {
+                "type": "grid",
+                "rows": 10,
+                "cols": 10,
+                "content": "{r}",
+                "onClick": [{"op": "set", "key": "dir", "expr": "'up'"}],
+            },
+            {"type": "button", "text": "Start", "on_click": []},
+        ],
+    },
+}

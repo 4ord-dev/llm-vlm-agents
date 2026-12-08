@@ -17,14 +17,20 @@ from agent_project.widget_spec import (
     AppendAction,
     ButtonNode,
     ClearAction,
+    GameOverAction,
     GridNode,
     IfAction,
     InputNode,
+    InsertAction,
     MessageAction,
+    PopAction,
     RandomIntAction,
+    RemoveAction,
     SelectNode,
     SetAction,
     SliderNode,
+    StartTickAction,
+    StopTickAction,
     ToggleAction,
     ToggleNode,
     WidgetSpec,
@@ -63,6 +69,7 @@ class WidgetRuntime:
         self.nodes = dict(walk_nodes(spec.root))
         self._rng = rng or random.Random()
         self._budget = 0
+        self.ticking = True
 
     def scope(self, extra: dict[str, Any] | None = None) -> dict[str, Any]:
         return {**self.state, "state": self.state, **(extra or {})}
@@ -105,6 +112,29 @@ class WidgetRuntime:
             raise WidgetError(f"{event} does not apply to this node.", path)
         return messages
 
+    def tick(self, *, force: bool = False) -> list[str]:
+        """Run the tick actions once if the widget is running. Returns messages."""
+        tick = self.spec.tick
+        if tick is None:
+            return []
+        if not force:
+            if not self.ticking or not self._eval(tick.running, {}, "tick.running"):
+                return []
+        return self._run_event(tick.actions, "tick.actions")
+
+    def press(self, key: str) -> list[str]:
+        """Run the actions bound to a key. Unbound keys do nothing."""
+        actions = self.spec.keys.get(key)
+        if actions is None:
+            return []
+        return self._run_event(actions, f"keys.{key}")
+
+    def _run_event(self, actions: list[Action], base: str) -> list[str]:
+        self._budget = 0
+        messages: list[str] = []
+        self._run(actions, base, {}, messages)
+        return messages
+
     def _run(
         self,
         actions: list[Action],
@@ -135,6 +165,21 @@ class WidgetRuntime:
             self._run(branch, f"{where}.{name}", extra, messages)
         elif isinstance(action, MessageAction):
             messages.append(self._render_at(action.text, extra, f"{where}.text"))
+        elif isinstance(action, GameOverAction):
+            messages.append(self._render_at(action.text, extra, f"{where}.text"))
+            self.ticking = False
+        elif isinstance(action, StartTickAction):
+            self.ticking = True
+        elif isinstance(action, StopTickAction):
+            self.ticking = False
+        elif isinstance(action, PopAction):
+            self._pop(action, where)
+        elif isinstance(action, InsertAction):
+            value = self._eval(action.expr, extra, f"{where}.expr")
+            self._insert(action, value, where)
+        elif isinstance(action, RemoveAction):
+            value = self._eval(action.expr, extra, f"{where}.expr")
+            self._remove(action.key, value, where)
         elif isinstance(action, ToggleAction):
             self._need(action.key, "bool", where)
             self.state[action.key] = not self.state[action.key]
@@ -190,10 +235,35 @@ class WidgetRuntime:
 
     def _append(self, key: str, value: Any, where: str) -> None:
         self._need(key, "list", where)
-        if isinstance(value, bool) or not isinstance(value, _SCALARS):
-            raise WidgetError("Only text or numbers can go in a list.", where)
+        _need_list_item(value, where)
         items = [*self.state[key], value]
         self.state[key] = items[-WIDGET_MAX_LIST_ITEMS:]
+
+    def _pop(self, action: PopAction, where: str) -> None:
+        self._need(action.key, "list", where)
+        items = list(self.state[action.key])
+        if not items:
+            raise WidgetError(f"{action.key} is empty, nothing to pop.", where)
+        items.pop(action.index)
+        self.state[action.key] = items
+
+    def _insert(self, action: InsertAction, value: Any, where: str) -> None:
+        self._need(action.key, "list", where)
+        _need_list_item(value, where)
+        items = list(self.state[action.key])
+        if action.index > len(items):
+            raise WidgetError(
+                f"index {action.index} is past the end of the list.", where
+            )
+        items.insert(action.index, value)
+        self.state[action.key] = items[:WIDGET_MAX_LIST_ITEMS]
+
+    def _remove(self, key: str, value: Any, where: str) -> None:
+        self._need(key, "list", where)
+        items = list(self.state[key])
+        if value in items:
+            items.remove(value)
+        self.state[key] = items
 
     def _clear(self, action: ClearAction, where: str) -> None:
         if action.key not in self.state:
@@ -207,6 +277,14 @@ class WidgetRuntime:
         if action.lo > action.hi:
             raise WidgetError("lo must not exceed hi.", where)
         self.state[action.key] = self._rng.randint(action.lo, action.hi)
+
+
+def _need_list_item(value: Any, where: str) -> None:
+    """A list holds numbers, text, or one inner list of those (a [r, c] pair)."""
+    inner = value if isinstance(value, list) else [value]
+    for item in inner:
+        if isinstance(item, bool) or not isinstance(item, _SCALARS):
+            raise WidgetError("A list holds text, numbers, or [a, b] pairs.", where)
 
 
 def _clip(value: Any) -> Any:
