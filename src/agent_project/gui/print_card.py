@@ -169,6 +169,14 @@ class PrintCard(QFrame):
         self.status.setText(text)
         self.status.show()
 
+    def expire(self, text: str) -> None:
+        """A run ended before the owner answered. Leave a settled card alone."""
+        if not self.allow_button.isEnabled() or self.cancel_job_button.isVisible():
+            return
+        self._lock()
+        self.cancel_job_button.setEnabled(False)
+        self._show_status(text)
+
     def allow(self) -> None:
         """Take the options as shown, then let the agent's call go through."""
         if not self.allow_button.isEnabled():

@@ -76,6 +76,7 @@ from agent_project.consts import (
     GUI_MENU_EDIT,
     GUI_NO_CLIPBOARD_IMAGE,
     GUI_PASTED_IMAGE_NAME,
+    GUI_PRINT_EXPIRED,
     GUI_PROVIDER_LABELS,
     GUI_STEPS_TICK_MS,
     GUI_TEST_RUNNING,
@@ -748,6 +749,12 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._activity.finish(steps, self._elapsed())
             self._activity = None
         self._set_busy(False)
+        self._expire_open_print_cards()
+
+    def _expire_open_print_cards(self) -> None:
+        """Stop Allow on cards nobody is waiting on. A result stays as it is."""
+        for card in self._print_cards.values():
+            card.expire(GUI_PRINT_EXPIRED)
 
     def _show_answer(self, result: AgentResult) -> None:
         self._finish_run(result.steps)

@@ -152,6 +152,34 @@ def test_a_stuck_job_shows_the_problem_and_a_cancel_button(
     assert card.problem_label.isHidden() and "Cancelled" in card.status.text()
 
 
+def test_an_expired_card_ignores_allow_and_cancel(qapp, tmp_path) -> None:
+    card = PrintCard(_job(tmp_path), _PRINTERS)
+    answers: list[bool] = []
+    card.decided.connect(answers.append)
+    card.expire("No longer waiting for an answer.")
+    card.allow()
+    card.cancel()
+    assert answers == []
+    assert card.status.text() == "No longer waiting for an answer."
+
+
+def test_a_decided_card_keeps_its_status(qapp, tmp_path) -> None:
+    card = PrintCard(_job(tmp_path), _PRINTERS)
+    card.cancel()
+    kept = card.status.text()
+    card.expire("No longer waiting for an answer.")
+    assert card.status.text() == kept
+
+
+def test_finishing_a_run_expires_an_open_card(make_window, tmp_path) -> None:
+    window = make_window()
+    job = _job(tmp_path)
+    card = PrintCard(job, _PRINTERS)
+    window._print_cards[job.print_id] = card
+    window._finish_run(0)
+    assert card.status.text() == "No longer waiting for an answer."
+
+
 def test_a_cancelled_job_is_one_note_for_the_agent(make_window, tmp_path) -> None:
     window = make_window()
     job = _job(tmp_path)
