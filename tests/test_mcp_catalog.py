@@ -4,6 +4,7 @@ import asyncio
 import json
 import sys
 
+import pytest
 from textual.widgets import Input, OptionList, Static, TabbedContent
 
 from agent_project.consts import (
@@ -108,6 +109,7 @@ def test_every_interface_url_is_rejected(yes_gate, store, tmp_path, monkeypatch)
         use_catalog(None)
 
 
+@pytest.mark.slow
 def test_settings_mcp_tab_adds_and_checks(tmp_path) -> None:
     app = DeskApp(chats_root=tmp_path)
 

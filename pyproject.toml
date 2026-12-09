@@ -43,6 +43,7 @@ ports = [
 [dependency-groups]
 dev = [
     "pytest>=8.4,<10",
+    "pytest-timeout>=2.4.0",
     "ruff>=0.12,<1",
 ]
 
@@ -59,6 +60,8 @@ packages = ["src/agent_project"]
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]
+timeout = 60
+markers = ["slow: takes more than 2 seconds"]
 
 [tool.ruff]
 line-length = 88

@@ -133,6 +133,27 @@ echo 'request id is RICOH_Aficio_MP_161-42 (1 file(s))'
 """
 
 
+_CUPS_STUB = "#!/bin/sh\nexit 1\n"
+_CUPS_NAMES = ("lp", "lpstat", "cancel", "ipptool")
+
+
+@pytest.fixture(scope="session")
+def cups_block_bin(tmp_path_factory) -> Path:
+    """Failing lp, lpstat, cancel and ipptool. Tests must not touch real CUPS."""
+    bin_dir = tmp_path_factory.mktemp("no-cups")
+    for name in _CUPS_NAMES:
+        script = bin_dir / name
+        script.write_text(_CUPS_STUB, encoding="utf-8")
+        script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    return bin_dir
+
+
+@pytest.fixture(autouse=True)
+def block_real_cups(cups_block_bin: Path, monkeypatch):
+    path = os.environ.get("PATH", "")
+    monkeypatch.setenv("PATH", f"{cups_block_bin}{os.pathsep}{path}")
+
+
 @pytest.fixture
 def fake_cups(tmp_path: Path, monkeypatch) -> Path:
     """Fake `lp` and `lpstat` first on PATH; the argv of `lp` lands in the file."""

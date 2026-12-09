@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from fake_openai import MODEL, fake_server, reply
 
 from agent_project.consts import AGENTIC_HOME_ENV
@@ -12,6 +13,7 @@ from agent_project.consts import AGENTIC_HOME_ENV
 _TIMEOUT_S = 60
 
 
+@pytest.mark.slow
 def test_cli_process_completes_a_turn_with_local_backend(tmp_path: Path) -> None:
     with fake_server([reply("Printer is in the hallway closet.")]) as (base, received):
         (tmp_path / ".env").write_text(

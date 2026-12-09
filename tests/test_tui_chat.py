@@ -4,6 +4,7 @@ import asyncio
 import threading
 from pathlib import Path
 
+import pytest
 from fake_openai import MODEL, fake_server, reply
 
 from agent_project.consts import PROVIDER_LOCAL
@@ -80,6 +81,7 @@ async def _until(pilot, condition) -> None:
     raise AssertionError("timed out")
 
 
+@pytest.mark.slow
 def test_escape_cancels_run_and_second_press_quits(tmp_path: Path, monkeypatch) -> None:
     app = DeskApp(chats_root=tmp_path)
     quits: list[bool] = []

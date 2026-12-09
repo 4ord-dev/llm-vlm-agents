@@ -1,6 +1,8 @@
 import json
 import sys
 
+import pytest
+
 from agent_project.consts import (
     STATUS_OK,
     TOOL_CALL_MCP_TOOL,
@@ -18,6 +20,7 @@ def _payload(observation) -> dict:
     return json.loads(observation.text)
 
 
+@pytest.mark.slow
 def test_agent_calls_a_running_mcp_server(yes_gate, store) -> None:
     register_stdio_server(
         "ping",
