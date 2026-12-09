@@ -16,3 +16,4 @@ notes/*
 !notes/AGENT-RULES.md
 .cache/
 mcp-servers.json
+.DS_Store
