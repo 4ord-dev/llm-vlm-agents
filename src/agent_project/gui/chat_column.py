@@ -1,16 +1,17 @@
-"""The chat column: the body fills it, the top bar and composer float above."""
+"""The chat column: the body fills it, the top bar and composer float above.
+
+The top bar and composer are children of the window, not of the column, so the
+window's dark edge fades can sit between the content and these controls. The
+column keeps them placed over itself.
+"""
 
 from __future__ import annotations
-
-from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, QObject, QRect, Signal
 from PySide6.QtGui import QRegion
 from PySide6.QtWidgets import QWidget
 
 from agent_project.consts import GUI_COLUMN_STRETCH
-from agent_project.gui import paint_debug
-from agent_project.gui.edge_dissolve import EdgeDissolve
 from agent_project.gui.theme import TOKENS
 
 _STRETCH_SIDES = 2
@@ -26,32 +27,23 @@ class ChatColumn(QWidget):
     def __init__(self, body: QWidget, topbar: QWidget, composer: QWidget) -> None:
         super().__init__()
         self._body, self._topbar, self._composer = body, topbar, composer
-        self._viewport: QWidget | None = None
-        for child in (body, topbar, composer):
-            child.setParent(self)
+        self._top_rect = QRect()
+        self._composer_rect = QRect()
+        body.setParent(self)
+        body.lower()
         composer.setMaximumWidth(
             TOKENS.layout.column_max_width + 2 * TOKENS.layout.shadow_blur
         )
-        self.transparent_of: Callable[[], bool] = lambda: False
-        self.solid_of: Callable[[], bool] = lambda: True
-        self._dissolve_top = self._dissolve(at_top=True)
-        self._dissolve_bottom = self._dissolve(at_top=False)
-        for strip in (self._dissolve_top, self._dissolve_bottom):
-            strip.setVisible(not paint_debug.no_edge())
-        body.lower()
-        self._dissolve_top.stackUnder(topbar)
-        self._dissolve_bottom.stackUnder(composer)
-        topbar.raise_()
-        composer.raise_()
+        self.solid_of = lambda: True
+        self._viewport: QWidget | None = None
         composer.installEventFilter(self)
 
-    def _dissolve(self, *, at_top: bool) -> EdgeDissolve:
-        return EdgeDissolve(
-            self,
-            at_top=at_top,
-            transparent_of=lambda: self.transparent_of(),
-            solid_of=lambda: self.solid_of(),
-        )
+    def adopt_controls(self, window: QWidget) -> None:
+        """Parent the top bar and composer to the window (they stay over the column)."""
+        for control in (self._topbar, self._composer):
+            control.setParent(window)
+            control.show()
+        self.relayout()
 
     def content_height(self) -> int:
         """Column height below the top bar: what the composer's cap is a share of."""
@@ -75,10 +67,13 @@ class ChatColumn(QWidget):
         if self.solid_of():
             viewport.clearMask()
             return
-        top_zone = QRect(0, 0, self.width(), self._topbar.height())
-        glass = self._composer.glass_rect().toRect().translated(self._composer.pos())
+        glass = (
+            self._composer.glass_rect()
+            .toRect()
+            .translated(self._composer_rect.topLeft())
+        )
         region = QRegion(viewport.rect())
-        for zone in (top_zone, glass):
+        for zone in (self._top_rect, glass):
             origin = viewport.mapFrom(self, zone.topLeft())
             region -= QRegion(QRect(origin, zone.size()))
         viewport.setMask(region)
@@ -94,26 +89,34 @@ class ChatColumn(QWidget):
         super().resizeEvent(event)
         self.relayout()
 
+    def moveEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        super().moveEvent(event)
+        self._place_controls()
+
+    def _place_controls(self) -> None:
+        """Put the window-level controls over the column; no signals, cheap."""
+        origin = self.pos()
+        self._topbar.setGeometry(self._top_rect.translated(origin))
+        self._composer.setGeometry(self._composer_rect.translated(origin))
+
     def relayout(self) -> None:
         width, height = self.width(), self.height()
         self._body.setGeometry(0, 0, width, height)
         top = self._topbar.height()
-        self._topbar.setGeometry(0, 0, width, top)
-        self._dissolve_top.setGeometry(0, 0, width, top + TOKENS.layout.edge_fade)
+        self._top_rect = QRect(0, 0, width, top)
         self.resized.emit(self.content_height())
         share = width * GUI_COLUMN_STRETCH // (GUI_COLUMN_STRETCH + _STRETCH_SIDES)
         composer_width = min(self._composer.maximumWidth(), share)
         composer_height = self._composer.sizeHint().height()
-        self._composer.setGeometry(
+        self._composer_rect = QRect(
             (width - composer_width) // 2,
             height - composer_height,
             composer_width,
             composer_height,
         )
+        self._place_controls()
         shadow = TOKENS.layout.shadow_blur
         left = (width - composer_width) // 2 + shadow
-        reach = composer_height + TOKENS.layout.edge_fade
-        self._dissolve_bottom.setGeometry(0, height - reach, width, reach)
         self.glass_changed.emit(left, left + composer_width - 2 * shadow)
         self.insets_changed.emit(top, composer_height)
         self.apply_masks()

@@ -1,9 +1,8 @@
-"""Content that dissolves into transparency at the window's top and bottom edges.
+"""Dark fades at the window's top and bottom borders, edge to edge.
 
-The overlay erases what is painted under it with `DestinationOut`, so a translucent
-window shows the desktop (and native glass) through the faded content. Where the
-window is not translucent it paints the real background colour instead, with the
-same curve, so there is never a dark band.
+Each strip is a child of the window and paints the window's own background colour
+with a smoothstep ramp: opaque at the window border, clear at the inner end. The
+bottom strip is the top one mirrored.
 """
 
 from __future__ import annotations
@@ -26,35 +25,28 @@ def smoothstep(value: float) -> float:
 
 
 def edge_alpha(distance: float) -> int:
-    """How much to erase at `distance` (0 = window edge, 1 = inner end)."""
+    """How opaque the fade is at `distance` (0 = window border, 1 = inner end)."""
     return round(FULL_ALPHA * (1.0 - smoothstep(min(max(distance, 0.0), 1.0))))
 
 
 class EdgeDissolve(QWidget):
-    """A mouse-transparent strip that fades the content under it away."""
+    """A mouse-transparent strip that fades the content under it to the background."""
 
     def __init__(
         self,
         parent: QWidget,
         *,
         at_top: bool,
-        transparent_of: Callable[[], bool],
         solid_of: Callable[[], bool],
     ) -> None:
         super().__init__(parent)
         self._at_top = at_top
-        self._transparent_of = transparent_of
         self._solid_of = solid_of
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
 
-    def _distance_at(self, row: int) -> float:
-        """0 at the window edge, 1 at the inner end of the strip."""
-        span = max(self.height() - 1, 1)
-        return row / span if self._at_top else 1.0 - row / span
-
     def _background_at(self, row: int) -> QColor:
-        """The window's own background at this row, for the opaque fallback."""
+        """The window's own background at this row."""
         if self._solid_of():
             return qt_color(TOKENS.solid_bg)
         window = self.window()
@@ -69,19 +61,13 @@ class EdgeDissolve(QWidget):
         )
 
     def paintEvent(self, _event) -> None:  # noqa: N802 - Qt naming
-        transparent = self._transparent_of()
         gradient = QLinearGradient(0, 0, 0, self.height())
         for step in range(RAMP_STOPS):
             at = step / (RAMP_STOPS - 1)
-            row = round(at * (self.height() - 1))
-            alpha = edge_alpha(self._distance_at(row))
-            colour = QColor(0, 0, 0) if transparent else self._background_at(row)
-            colour.setAlpha(alpha)
+            distance = at if self._at_top else 1.0 - at
+            colour = self._background_at(round(at * (self.height() - 1)))
+            colour.setAlpha(edge_alpha(distance))
             gradient.setColorAt(at, colour)
         painter = QPainter(self)
-        if transparent:
-            painter.setCompositionMode(
-                QPainter.CompositionMode.CompositionMode_DestinationOut
-            )
         painter.fillRect(self.rect(), gradient)
         painter.end()

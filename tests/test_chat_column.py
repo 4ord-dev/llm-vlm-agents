@@ -28,7 +28,8 @@ def _fill(window, qapp) -> None:
 
 
 def _y_in_column(window, widget) -> int:
-    return widget.mapTo(window._column, widget.rect().topLeft()).y()
+    in_window = widget.mapTo(window, widget.rect().topLeft())
+    return in_window.y() - window._column.y()
 
 
 def test_transcript_viewport_fills_the_column(make_window, qapp) -> None:
@@ -39,9 +40,9 @@ def test_transcript_viewport_fills_the_column(make_window, qapp) -> None:
     log = window._log
     assert log.mapTo(column, log.rect().topLeft()).y() == 0
     assert log.height() == column.height()
-    assert window._topbar.parent() is column
-    assert window._composer.parent() is column
-    assert window._composer.geometry().bottom() == column.height() - 1
+    assert window._topbar.parent() is window
+    assert window._composer.parent() is window
+    assert window._composer.geometry().bottom() == column.y() + column.height() - 1
 
 
 def test_last_message_rests_above_the_composer_when_pinned(make_window, qapp) -> None:
@@ -109,7 +110,7 @@ def test_glass_mode_masks_the_top_bar_and_composer_only(make_window, qapp) -> No
     column = window._column
     top = window._topbar.height()
     composer = window._composer
-    glass = composer.glass_rect().toRect().translated(composer.pos())
+    glass = composer.glass_rect().toRect().translated(composer.pos() - column.pos())
     assert not mask.contains(_viewport_point(window, column.width() // 2, top // 2))
     assert not mask.contains(_viewport_point(window, *glass.center().toTuple()))
     assert mask.contains(_viewport_point(window, column.width() // 2, top + 2))

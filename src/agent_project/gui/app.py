@@ -120,6 +120,7 @@ from agent_project.gui.confirm_dialog import ConfirmDialog
 from agent_project.gui.demo_support import DemoSupport
 from agent_project.gui.devices_panel import DevicesPanel
 from agent_project.gui.drag_region import DragRegion
+from agent_project.gui.edge_dissolve import EdgeDissolve
 from agent_project.gui.empty_state import EmptyState
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.file_card import FileCard
@@ -340,9 +341,6 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def _lay_out(self) -> None:
         self._column = ChatColumn(self._body, self._topbar, self._composer)
-        self._column.transparent_of = lambda: (
-            self._glass.window_active and not self._solid_look
-        )
         self._column.solid_of = lambda: self._solid
         self._column.watch_viewport(self._log.viewport())
         self._column.resized.connect(self._composer.fit_to)
@@ -357,6 +355,27 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._column.setParent(self)
         self._rail.setParent(self)
         self._shell = ShellLayout(self, self._rail, self._dock, self._column)
+        self._edges = [
+            EdgeDissolve(self, at_top=at_top, solid_of=lambda: self._solid)
+            for at_top in (True, False)
+        ]
+        for edge in self._edges:
+            edge.setVisible(not paint_debug.no_edge())
+        self._column.adopt_controls(self)
+        self._column.resized.connect(lambda _height: self._place_edges())
+        self._stack_edges()
+
+    def _stack_edges(self) -> None:
+        """Content < dark fades < floating controls."""
+        for widget in (*self._edges, self._topbar, self._composer):
+            widget.raise_()
+
+    def _place_edges(self) -> None:
+        """Both fades span the whole window width and share one height."""
+        band = self._topbar.height() + TOKENS.layout.edge_fade
+        top, bottom = self._edges
+        top.setGeometry(0, 0, self.width(), band)
+        bottom.setGeometry(0, self.height() - band, self.width(), band)
 
     def _build_pill(self) -> None:
         pill = self._topbar.model_pill
@@ -481,6 +500,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         super().resizeEvent(event)
         self._shell.relayout()
         self._update_safe_area()
+        self._place_edges()
         self._hud.place()
         narrow = self.width() <= TOKENS.layout.narrow_window
         if narrow == self._narrow:

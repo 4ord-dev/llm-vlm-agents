@@ -153,9 +153,4 @@ def test_no_edge_hides_the_dissolve_strips(make_window, monkeypatch) -> None:
     window = make_window()
     window.show()
     QApplication.processEvents()
-    strips = [
-        child
-        for child in window._column.children()
-        if type(child).__name__ == "EdgeDissolve"
-    ]
-    assert strips and not any(strip.isVisible() for strip in strips)
+    assert window._edges and not any(strip.isVisible() for strip in window._edges)
