@@ -7,9 +7,10 @@ ink, and a test measures that.
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QByteArray, QSize, QStandardPaths, Qt
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QAbstractButton
 
@@ -22,6 +23,8 @@ _STROKE = (
 _FILL = 'fill="currentColor" stroke="none"'
 _SHAPES: dict[str, tuple[str, str]] = {
     "plus": (_STROKE, '<path d="M12 5v14M5 12h14"/>'),
+    "chevron-down": (_STROKE, '<path d="M6 9l6 6 6-6"/>'),
+    "chevron-up": (_STROKE, '<path d="M6 15l6-6 6 6"/>'),
     "mic": (
         _STROKE,
         '<rect x="9" y="3" width="6" height="11" rx="3"/>'
@@ -104,6 +107,8 @@ _OFFSETS: dict[str, tuple[float, float]] = {
     "printer": (0.0, -0.34),
 }
 _VIEW = 24
+_CHEVRON_PX = 10
+_CHEVRON_FOLDER = "agentic-chevrons"
 _RENDER_SCALE = 2
 
 
@@ -134,6 +139,26 @@ def _pixmap(name: str, rgba: tuple[int, int, int, int], size: int) -> QPixmap:
     painter.end()
     pixmap.setDevicePixelRatio(_RENDER_SCALE)
     return pixmap
+
+
+def chevron_files() -> dict[str, str]:
+    """PNG files of the two chevrons for the style sheet, whose `image:` needs a path.
+
+    Written once per tint into the cache folder; empty without a GUI application.
+    """
+    if QGuiApplication.instance() is None:
+        return {}
+    folder = Path(QStandardPaths.writableLocation(QStandardPaths.CacheLocation))
+    folder = folder / _CHEVRON_FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    tint = TOKENS.text_secondary
+    files: dict[str, str] = {}
+    for name in ("chevron-down", "chevron-up"):
+        target = folder / f"{name}-{QColor(*tint).name()[1:]}.png"
+        if not target.is_file():
+            _pixmap(name, tint, _CHEVRON_PX).save(str(target))
+        files[name] = target.as_posix()
+    return files
 
 
 def icon_pixmap(

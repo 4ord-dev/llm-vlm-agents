@@ -75,6 +75,8 @@ class Layout:
     list_frame: int = 2
     composer_button: int = 36
     icon_size: int = 20
+    chevron_px: int = 10
+    spin_button_px: int = 18
     badge: int = 10
     milestones_width: int = 980
     why_card_width: int = 520
@@ -238,6 +240,21 @@ def pill_radius(height: int, tokens: Tokens = TOKENS) -> int:
     return min(tokens.radii.pill, height // 2)
 
 
+def _arrow_rules(size: int) -> str:
+    """Chevron images for combo boxes and spin boxes (none without a GUI app)."""
+    from agent_project.gui.icons import chevron_files
+
+    files = chevron_files()
+    if not files:
+        return ""
+    box = f"width: {size}px; height: {size}px;"
+    return (
+        f"QComboBox::down-arrow, QSpinBox::down-arrow "
+        f"{{ image: url({files['chevron-down']}); {box} }}\n"
+        f"QSpinBox::up-arrow {{ image: url({files['chevron-up']}); {box} }}"
+    )
+
+
 def build_qss(tokens: Tokens = TOKENS) -> str:
     """Style sheet for the whole application, generated from the tokens."""
     c = {
@@ -246,6 +263,7 @@ def build_qss(tokens: Tokens = TOKENS) -> str:
         if isinstance(value, tuple)
     }
     r, s, f, lay = tokens.radii, tokens.spacing, tokens.fonts, tokens.layout
+    arrows = _arrow_rules(lay.chevron_px)
     return f"""
 QWidget {{
     font-size: {f.body}px;
@@ -428,12 +446,28 @@ QWidget#bt-drawer {{ background: transparent; }}
 QLabel#section-title {{ font-size: {f.section}px; font-weight: 600; }}
 QLabel#greeting {{ font-size: {f.title}px; font-weight: 600; }}
 QLabel#greeting-sub {{ color: {c["text_secondary"]}; font-size: {f.body + 1}px; }}
-QComboBox {{
+QComboBox, QSpinBox {{
     padding: {s.xs + 2}px {s.md}px;
     background: {c["glass_fill_strong"]};
     border: 1px solid {c["glass_stroke"]};
     border-radius: {r.control}px;
 }}
+QComboBox::drop-down {{
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    width: {s.xl}px;
+    border: none;
+    background: transparent;
+}}
+QSpinBox::up-button, QSpinBox::down-button {{
+    subcontrol-origin: padding;
+    border: none;
+    background: transparent;
+    width: {lay.spin_button_px}px;
+}}
+QSpinBox::up-button {{ subcontrol-position: top right; }}
+QSpinBox::down-button {{ subcontrol-position: bottom right; }}
+{arrows}
 QComboBox[locked="true"], QSpinBox[locked="true"] {{
     color: {c["text_primary"]};
     background: transparent;
