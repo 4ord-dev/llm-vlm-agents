@@ -104,8 +104,8 @@ def test_the_confirmation_trace_shows_yes_and_no(traces_folder) -> None:
     ]
     statuses = [item["payload"]["status"] for item in events if item["event"] == "tool"]
     assert all(a["status_before"] == "confirmation_required" for a in asked)
-    # A tool event is written after the owner answered: ok after yes, else blocked.
-    assert statuses == ["ok", "confirmation_required"]
+    # A tool event is written after the owner answered: ok after yes, denied after no.
+    assert statuses == ["ok", "denied"]
 
 
 def test_traces_hold_no_host_paths_and_stay_small(traces_folder, tmp_path) -> None:
