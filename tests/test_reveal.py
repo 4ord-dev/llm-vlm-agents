@@ -144,3 +144,24 @@ def test_no_prewarm_schedules_no_timer(make_window, monkeypatch) -> None:
     monkeypatch.delenv(GUI_NO_PREWARM_ENV)
     assert gui_app.schedule_prewarm(window) is True
     assert scheduled == [VOICE_PREWARM_DELAY_MS]
+
+
+def test_the_native_timeline_is_a_no_op_off_macos_or_without_the_switch(
+    monkeypatch, qapp
+) -> None:
+    from PySide6.QtWidgets import QWidget
+
+    from agent_project.consts import GUI_DEBUG_PAINT_ENV
+    from agent_project.gui import paint_debug
+
+    scheduled: list[object] = []
+    monkeypatch.setattr(
+        paint_debug.QTimer, "singleShot", lambda *args: scheduled.append(args)
+    )
+    window = QWidget()
+    monkeypatch.delenv(GUI_DEBUG_PAINT_ENV, raising=False)
+    paint_debug.log_native_timeline(window)
+    monkeypatch.setenv(GUI_DEBUG_PAINT_ENV, "1")
+    paint_debug.log_native_timeline(window)
+    assert scheduled == []
+    window.deleteLater()

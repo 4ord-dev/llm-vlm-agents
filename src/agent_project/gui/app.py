@@ -453,6 +453,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         super().showEvent(event)
         paint_debug.log("showEvent")
         paint_debug.log_native(self)
+        paint_debug.log_native_timeline(self)
         self._painted_since_show = False
         self._reveal.on_show()
         self._update_safe_area()

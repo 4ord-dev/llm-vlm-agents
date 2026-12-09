@@ -13,11 +13,12 @@ import os
 import sys
 import time
 
-from PySide6.QtCore import QEvent, QObject
+from PySide6.QtCore import QEvent, QObject, QTimer
 from PySide6.QtGui import QGuiApplication
 
 from agent_project.consts import (
     GUI_DEBUG_PAINT_ENV,
+    GUI_NATIVE_TIMELINE_MS,
     GUI_NO_BACKDROP_ENV,
     GUI_NO_PREWARM_ENV,
     GUI_NO_REVEAL_ENV,
@@ -78,6 +79,44 @@ def log_native(window) -> None:
         )
     except Exception as error:  # noqa: BLE001 - debugging aid only
         log(f"native state unavailable: {error}")
+
+
+def _native_snapshot(window) -> str:
+    """One line: key/visible/opaque/alpha/background, each glass view, occlusion."""
+    glass = importlib.import_module("agent_project.gui.glass")
+    objc = importlib.import_module("objc")
+    native = objc.objc_object(c_void_p=int(window.winId())).window()
+    views = []
+    for view in glass.effect_views(native.contentView().superview()):
+        state = view.state() if hasattr(view, "state") else "n/a"
+        views.append(
+            f"{type(view).__name__}(alpha={float(view.alphaValue()):.2f},"
+            f"state={state},hidden={bool(view.isHidden())})"
+        )
+    return (
+        f"key={bool(native.isKeyWindow())} visible={bool(native.isVisible())} "
+        f"opaque={bool(native.isOpaque())} alpha={native.alphaValue():.2f} "
+        f"background={native.backgroundColor()} occlusion={native.occlusionState()} "
+        f"views={views}"
+    )
+
+
+def log_native_timeline(window) -> None:
+    """After a show, log the native window state at fixed delays (macOS, debug only).
+
+    Finds out why the glass goes missing for a moment after the open animation.
+    """
+    if not enabled() or QGuiApplication.platformName() != "cocoa":
+        return
+    for delay in GUI_NATIVE_TIMELINE_MS:
+
+        def snapshot(delay: int = delay) -> None:
+            try:
+                log(f"timeline +{delay} ms: {_native_snapshot(window)}")
+            except Exception as error:  # noqa: BLE001 - debugging aid only
+                log(f"timeline +{delay} ms unavailable: {error}")
+
+        QTimer.singleShot(delay, window, snapshot)
 
 
 class ExposeLogger(QObject):
