@@ -130,7 +130,6 @@ class GlassScale:
     backdrop_downscale: int = 6
     backdrop_passes: int = 3
     highlight_alpha: int = 46
-    top_fade_alpha: int = 190
     glass_base_alpha: int = 28
 
 

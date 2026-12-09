@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QEvent, QObject, Signal
 from PySide6.QtWidgets import QWidget
 
 from agent_project.consts import GUI_COLUMN_STRETCH
+from agent_project.gui.edge_dissolve import EdgeDissolve
 from agent_project.gui.theme import TOKENS
-from agent_project.gui.top_fade import TopFade
 
 _STRETCH_SIDES = 2
 
@@ -27,12 +29,24 @@ class ChatColumn(QWidget):
         composer.setMaximumWidth(
             TOKENS.layout.column_max_width + 2 * TOKENS.layout.shadow_blur
         )
-        self._fade = TopFade(self)
+        self.transparent_of: Callable[[], bool] = lambda: False
+        self.solid_of: Callable[[], bool] = lambda: True
+        self._dissolve_top = self._dissolve(at_top=True)
+        self._dissolve_bottom = self._dissolve(at_top=False)
         body.lower()
-        self._fade.stackUnder(topbar)
+        self._dissolve_top.stackUnder(topbar)
+        self._dissolve_bottom.stackUnder(composer)
         topbar.raise_()
         composer.raise_()
         composer.installEventFilter(self)
+
+    def _dissolve(self, *, at_top: bool) -> EdgeDissolve:
+        return EdgeDissolve(
+            self,
+            at_top=at_top,
+            transparent_of=lambda: self.transparent_of(),
+            solid_of=lambda: self.solid_of(),
+        )
 
     def content_height(self) -> int:
         """Column height below the top bar: what the composer's cap is a share of."""
@@ -52,7 +66,7 @@ class ChatColumn(QWidget):
         self._body.setGeometry(0, 0, width, height)
         top = self._topbar.height()
         self._topbar.setGeometry(0, 0, width, top)
-        self._fade.setGeometry(0, 0, width, top + TOKENS.layout.edge_fade)
+        self._dissolve_top.setGeometry(0, 0, width, top + TOKENS.layout.edge_fade)
         self.resized.emit(self.content_height())
         share = width * GUI_COLUMN_STRETCH // (GUI_COLUMN_STRETCH + _STRETCH_SIDES)
         composer_width = min(self._composer.maximumWidth(), share)
@@ -65,5 +79,7 @@ class ChatColumn(QWidget):
         )
         shadow = TOKENS.layout.shadow_blur
         left = (width - composer_width) // 2 + shadow
+        reach = composer_height + TOKENS.layout.edge_fade
+        self._dissolve_bottom.setGeometry(0, height - reach, width, reach)
         self.glass_changed.emit(left, left + composer_width - 2 * shadow)
         self.insets_changed.emit(top, composer_height)

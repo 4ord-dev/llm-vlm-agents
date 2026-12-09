@@ -328,6 +328,10 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def _lay_out(self) -> None:
         self._column = ChatColumn(self._body, self._topbar, self._composer)
+        self._column.transparent_of = lambda: (
+            self._glass.window_active and not self._solid_look
+        )
+        self._column.solid_of = lambda: self._solid
         self._column.resized.connect(self._composer.fit_to)
         self._column.insets_changed.connect(self._log.set_insets)
         self._column.glass_changed.connect(self._log.set_column_edges)
