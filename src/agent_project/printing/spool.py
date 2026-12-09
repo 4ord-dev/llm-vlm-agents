@@ -28,6 +28,7 @@ class PrintJob:
     paper: str
     printer: str
     copies: int = 1
+    source: str = ""
     sent: bool = False
     result: str = ""
 

@@ -1,4 +1,5 @@
-"""CUPS queues through `lpstat`, always read with the C locale (never localized)."""
+"""CUPS queues through `lpstat`. Output is never parsed by words: macOS CUPS ignores
+the C locale and answers in the system language."""
 
 from __future__ import annotations
 
@@ -9,7 +10,6 @@ from dataclasses import dataclass
 
 from agent_project.printing.constants import (
     COMMAND_TIMEOUT_S,
-    DEFAULT_PREFIX,
     LOCALE_ENV,
     LPSTAT,
     STATE_DISABLED,
@@ -54,7 +54,7 @@ def lp_available() -> bool:
 
 
 def command_env() -> dict[str, str]:
-    """The environment for every CUPS command: C locale so output is parseable."""
+    """The environment for every CUPS command (C locale; macOS ignores it)."""
     return {**os.environ, **LOCALE_ENV}
 
 
@@ -74,10 +74,10 @@ def _lpstat(*args: str) -> str:
 
 
 def parse_default(text: str) -> str:
-    """The default queue from `lpstat -d`, or an empty string."""
+    """The default queue from `lpstat -d` in any language: text after the last colon."""
     for line in text.splitlines():
-        if line.startswith(DEFAULT_PREFIX):
-            return line.removeprefix(DEFAULT_PREFIX).strip()
+        if ":" in line:
+            return line.rsplit(":", 1)[1].strip()
     return ""
 
 

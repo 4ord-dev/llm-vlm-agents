@@ -23,10 +23,11 @@ COPIES_MAX = 99
 
 LPSTAT = "lpstat"
 LP = "lp"
+# Harmless on Linux. macOS CUPS tools ignore it and answer in the system language,
+# so no output is ever parsed by its words.
 LOCALE_ENV = {"LC_ALL": "C", "LANG": "C"}
 COMMAND_TIMEOUT_S = 15.0
-DEFAULT_PREFIX = "system default destination:"
-JOB_PATTERN = r"request id is (\S+)"
+JOB_PATTERN = r"[\w.\-]+-\d+"
 STATE_IDLE = "idle"
 STATE_PRINTING = "printing"
 STATE_DISABLED = "disabled"
@@ -71,6 +72,15 @@ BAD_INPUT = "Cannot prepare the print. {field}: {reason}"
 USED_ATTACHMENT = "Used the attached file {path}."
 PRINT_FAILED = "The print command failed: {reason}"
 PRINT_SENT = "Sent to {printer} \u00b7 job {job_id}"
+PRINT_SENT_NO_ID = "Sent to {printer}"
+NOT_PRINTED = (
+    "Not printed. Do not try another printer unless the owner asks. "
+    "Tell the owner the reason."
+)
+SECOND_PRINTER_REFUSED = (
+    "The first print of this file failed. Do not try another printer unless "
+    "the owner asks. Tell the owner the reason."
+)
 PREPARED = "Prepared {pages} page(s) on {paper} for {printer}. Nothing is printed yet."
 NOT_PRINTABLE_TYPE = "not a printable file type"
 NOTE_PREVIEW_MISSING = "no preview for this file type"

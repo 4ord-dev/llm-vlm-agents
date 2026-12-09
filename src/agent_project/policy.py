@@ -25,6 +25,8 @@ class PolicyState:
     printing: PrintContext | None = None
     documents: bool = False
     attachments: tuple[str, ...] = ()
+    prepared_prints: dict[tuple[str, str], str] = field(default_factory=dict)
+    failed_print_sources: set[str] = field(default_factory=set)
 
     def taint(self, marker: str) -> None:
         """Remember the first injected instruction seen in this run."""

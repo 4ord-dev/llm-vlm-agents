@@ -33,11 +33,13 @@ from agent_project.printing.constants import (
     JOB_PATTERN,
     LEVEL_NEVER,
     LP,
+    LPSTAT,
     MARKDOWN_SUFFIXES,
     NO_PRINTERS,
     NO_SOURCE,
     NOT_AVAILABLE,
     NOT_PRINTABLE_TYPE,
+    NOT_PRINTED,
     OFF_MESSAGE,
     PDF_SOURCE_SUFFIX,
     PDF_SUFFIX,
@@ -45,6 +47,8 @@ from agent_project.printing.constants import (
     PREVIEW_SUFFIX,
     PRINT_FAILED,
     PRINT_SENT,
+    PRINT_SENT_NO_ID,
+    SECOND_PRINTER_REFUSED,
     TABLE_SUFFIXES,
     TEXT_SUFFIXES,
     TOO_MANY_INPUTS,
@@ -194,6 +198,22 @@ def _prepare(
             STATUS_NOT_FOUND, UNKNOWN_PRINTER.format(printer=args.printer)
         )
     spool = checks.printing.spool
+    source_key = args.source or args.title
+    if source_key in checks.failed_print_sources:
+        return observation(STATUS_DENIED, SECOND_PRINTER_REFUSED)
+    earlier = spool.get(checks.prepared_prints.get((source_key, printer.name), ""))
+    if earlier is not None and not earlier.sent:
+        return observation(
+            STATUS_OK,
+            PREPARED.format(
+                pages=earlier.pages, paper=earlier.paper, printer=printer.display_name
+            ),
+            print_id=earlier.print_id,
+            pages=earlier.pages,
+            paper=earlier.paper,
+            printer=printer.name,
+            copies=earlier.copies,
+        )
     print_id = spool.new_id()
     pdf = spool.root / f"{print_id}{PDF_SUFFIX}"
     preview = spool.root / f"{print_id}{PREVIEW_SUFFIX}"
@@ -215,8 +235,10 @@ def _prepare(
             paper=args.paper,
             printer=printer.name,
             copies=args.copies,
+            source=source_key,
         )
     )
+    checks.prepared_prints[(source_key, printer.name)] = print_id
     message = PREPARED.format(
         pages=rendered.pages, paper=args.paper, printer=printer.display_name
     )
@@ -233,7 +255,30 @@ def _prepare(
     )
 
 
-def _send(job: PrintJob) -> ToolObservation:
+def _job_id_in(text: str) -> str:
+    """The first CUPS job id (`queue-12`) in output of any language, or ''."""
+    match = re.search(JOB_PATTERN, text)
+    return match.group(0) if match else ""
+
+
+def _newest_job(queue: str) -> str:
+    """The newest job of a queue from `lpstat -o`, whatever the language."""
+    try:
+        done = subprocess.run(
+            [LPSTAT, "-o", queue],
+            capture_output=True,
+            text=True,
+            timeout=COMMAND_TIMEOUT_S,
+            env=command_env(),
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    ids = [_job_id_in(line) for line in done.stdout.splitlines()]
+    return next((item for item in reversed(ids) if item.startswith(queue)), "")
+
+
+def _send(job: PrintJob, checks: PolicyState | None = None) -> ToolObservation:
     argv = [
         LP,
         "-d",
@@ -256,16 +301,25 @@ def _send(job: PrintJob) -> ToolObservation:
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
-        return observation(STATUS_INVALID, PRINT_FAILED.format(reason=error))
-    match = re.search(JOB_PATTERN, done.stdout)
-    if done.returncode != 0 or match is None:
+        return _failed(job, checks, str(error))
+    if done.returncode != 0:
         reason = (done.stderr or done.stdout).strip() or str(done.returncode)
-        return observation(STATUS_INVALID, PRINT_FAILED.format(reason=reason))
+        return _failed(job, checks, reason)
+    job_id = _job_id_in(done.stdout) or _newest_job(job.printer)
     job.sent = True
-    job.result = PRINT_SENT.format(printer=job.printer, job_id=match.group(1))
-    return observation(
-        STATUS_OK, job.result, job_id=match.group(1), printer=job.printer
+    job.result = (
+        PRINT_SENT.format(printer=job.printer, job_id=job_id)
+        if job_id
+        else PRINT_SENT_NO_ID.format(printer=job.printer)
     )
+    return observation(STATUS_OK, job.result, job_id=job_id, printer=job.printer)
+
+
+def _failed(job: PrintJob, checks: PolicyState | None, reason: str) -> ToolObservation:
+    if checks is not None:
+        checks.failed_print_sources.add(job.source)
+    message = f"{PRINT_FAILED.format(reason=reason)} {NOT_PRINTED}"
+    return observation(STATUS_INVALID, message)
 
 
 def _print_document(
@@ -283,7 +337,7 @@ def _print_document(
         TOOL_PRINT_DOCUMENT,
         f"{PRINT_SUBJECT_PREFIX}{job.print_id}",
         gate,
-        lambda: _send(job),
+        lambda: _send(job, checks),
     )
 
 
