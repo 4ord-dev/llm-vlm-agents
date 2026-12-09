@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from agent_project.gui.widget_view import WidgetCard
@@ -75,3 +76,75 @@ def test_arrows_stay_in_the_composer_while_typing(
     monkeypatch.setattr(QApplication, "activeWindow", staticmethod(lambda: window))
     assert window.eventFilter(window._prompt, _key(Qt.Key.Key_Up)) is False
     assert card.runtime.state["dir_r"] == 0
+
+
+SNAKE_INTERVAL_MS = 200
+SNAKE_GRID = 12
+SNAKE_START_COLUMN = 5
+
+
+def _start_snake(window, qapp) -> WidgetCard:
+    from PySide6.QtWidgets import QPushButton
+
+    card = _snake_card(window)
+    start = next(
+        b for b in card.findChildren(QPushButton) if b.text() == "Start / Restart"
+    )
+    start.click()
+    return card
+
+
+def test_a_snake_survives_half_the_grid_without_keys(qapp, make_window) -> None:
+    window = make_window()
+    card = _start_snake(window, qapp)
+    card._timer.stop()
+    state = card.runtime.state
+    for _ in range(SNAKE_GRID // 2):
+        card._tick()
+    assert state["playing"] is True
+    assert state["snake"][0][1] == SNAKE_START_COLUMN + SNAKE_GRID // 2
+
+
+def test_a_key_turns_the_snake_before_the_next_tick(qapp, make_window) -> None:
+    window = make_window()
+    card = _start_snake(window, qapp)
+    state = card.runtime.state
+    assert WidgetCard.route_key(_key(Qt.Key.Key_Down)) is True
+    assert (state["dir_r"], state["dir_c"]) == (1, 0)
+
+
+def test_start_focuses_the_card_and_runs_one_runtime(
+    qapp, make_window, monkeypatch
+) -> None:
+    from agent_project.gui import widget_view
+
+    built: list[object] = []
+    real = widget_view.WidgetRuntime
+    monkeypatch.setattr(
+        widget_view,
+        "WidgetRuntime",
+        lambda spec: built.append(spec) or real(spec),
+    )
+    window = make_window()
+    card = _start_snake(window, qapp)
+    assert QApplication.focusWidget() is card
+    assert card._timer.isActive()
+    window._log.add_agent("another message")
+    QTest.qWait(SNAKE_INTERVAL_MS)
+    assert len(built) == 1
+
+
+def test_the_faded_copy_shows_the_snake_moving(qapp, make_window) -> None:
+    window = make_window()
+    window._fade.set_active(True)
+    card = _snake_card(window)
+    window._stack.setCurrentWidget(window._log)
+    QTest.qWait(SNAKE_INTERVAL_MS)
+    before = window._fade.grab().toImage()
+    from PySide6.QtWidgets import QPushButton
+
+    next(
+        b for b in card.findChildren(QPushButton) if b.text() == "Start / Restart"
+    ).click()
+    QTest.qWait(2 * SNAKE_INTERVAL_MS)
+    assert window._fade.grab().toImage() != before
