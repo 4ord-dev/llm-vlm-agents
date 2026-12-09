@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from PySide6.QtCore import Qt
 from test_gui_widget import _buttons, _key, _snake_card
 
@@ -70,12 +71,32 @@ def test_widget_help_tick_shows_one_if_from_the_snake_example(store) -> None:
     assert json.loads(result.text)["message"] == text
 
 
+@pytest.fixture
+def manual_snake_clock(monkeypatch):
+    """Only _tick() moves the snake. The card's QTimer must not."""
+    from agent_project.gui.widget_view import WidgetCard
+
+    start = WidgetCard._start
+    after = WidgetCard._after_event
+
+    def _start(self) -> None:
+        start(self)
+        self._timer.stop()
+
+    def _after_event(self) -> None:
+        after(self)
+        self._timer.stop()
+
+    monkeypatch.setattr(WidgetCard, "_start", _start)
+    monkeypatch.setattr(WidgetCard, "_after_event", _after_event)
+
+
 def _tick(card, times: int) -> None:
     for _ in range(times):
         card._tick()
 
 
-def test_snake_turns_and_grows_over_twenty_ticks(qapp) -> None:
+def test_snake_turns_and_grows_over_twenty_ticks(qapp, manual_snake_clock) -> None:
     card = _snake_card()
     _buttons(card)["Start / Restart"].click()
     state = card.runtime.state

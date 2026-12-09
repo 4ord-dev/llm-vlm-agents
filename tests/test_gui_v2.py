@@ -20,6 +20,10 @@ from PySide6.QtWidgets import (
 )
 
 from agent_project.consts import (  # noqa: E402
+    GUI_ACTION_EDIT_COPY,
+    GUI_ACTION_EDIT_CUT,
+    GUI_ACTION_EDIT_PASTE,
+    GUI_ACTION_EDIT_SELECT_ALL,
     GUI_ACTION_SEND,
     GUI_ACTION_STOP,
     GUI_ACTION_TOGGLE_CHATS,
@@ -37,6 +41,16 @@ from agent_project.settings import copy_settings  # noqa: E402
 
 _HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}\b")
 _WINDOW_ONLY_ACTIONS = {GUI_ACTION_SEND, GUI_ACTION_STOP, GUI_ACTION_TOGGLE_CHATS}
+# The edit actions exist only in the macOS menu bar.
+if sys.platform != "darwin":
+    _WINDOW_ONLY_ACTIONS.update(
+        {
+            GUI_ACTION_EDIT_CUT,
+            GUI_ACTION_EDIT_COPY,
+            GUI_ACTION_EDIT_PASTE,
+            GUI_ACTION_EDIT_SELECT_ALL,
+        }
+    )
 
 
 def test_window_has_no_status_bar_or_toolbar(make_window) -> None:
