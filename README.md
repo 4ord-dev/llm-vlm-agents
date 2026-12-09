@@ -777,7 +777,7 @@ spreadsheet charts are not supported.
 | `AGENTIC_NO_EDGE=1` | no dissolving top and bottom edges |
 
 To find what flashes black when the window is shown (for example from the Dock):
-run `uv run agentic-gui` four times and show/hide the window each time: A with no
+run `uv run python -m agent_project` four times and show/hide the window each time: A with no
 switch, B with `AGENTIC_NO_BACKDROP=1`, C with `AGENTIC_NO_VEIL=1`, D with
 `AGENTIC_NO_EDGE=1`. The run where the flash disappears names the layer. On macOS
 the window is shown at opacity 0 and fades in after its first paint.
