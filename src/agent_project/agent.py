@@ -14,6 +14,7 @@ from agent_project.consts import (
     CALL_FAILED_TWICE,
     CORPUS_VIRTUAL_ROOT,
     DEFAULT_MOUNT_VIRTUAL,
+    DENIED_BY_OWNER,
     FINISH_LENGTH,
     INVALID_REPEAT_LIMIT,
     MAX_ATTACHED_IMAGES,
@@ -30,6 +31,7 @@ from agent_project.consts import (
     REFUSAL_STOP_LIMIT,
     SINGLE_ACTION_LINE,
     STATUS_CONFIRMATION_REQUIRED,
+    STATUS_DENIED,
     STATUS_INVALID,
     STATUS_NOT_EXECUTED,
     STATUS_UNSUPPORTED,
@@ -679,16 +681,23 @@ def _run_tool_call(
         or BT_TOOL_ACTIONS.get(call["name"])
     )
     _record_auto_grant(call["name"], result, run)
-    if (
+    asked = (
         result.status == STATUS_CONFIRMATION_REQUIRED
         and action is not None
         and subject
         and ask_confirm is not None
-        and _owner_answer(call["name"], subject, ask_confirm, run)
-    ):
+    )
+    if asked and _owner_answer(call["name"], subject, ask_confirm, run):
         confirm.grant(action, subject)
         result = execute_tool(
             store, call["name"], arguments, gate=confirm, policy=checks
+        )
+    elif asked:
+        confirm.deny(action, subject)
+        result = observation(
+            STATUS_DENIED,
+            DENIED_BY_OWNER.format(tool=call["name"], subject=subject),
+            denied_by_user=True,
         )
     if result.virtual_path and result.virtual_path not in run.cited_paths:
         run.cited_paths.append(result.virtual_path)

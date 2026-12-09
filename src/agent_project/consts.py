@@ -316,6 +316,11 @@ TOOL_ACTIONS = {
     TOOL_ADD_SHEET: ACTION_OVERWRITE,
 }
 CONFIRM_BLOCK_MESSAGE = "Python blocked {tool} until the owner confirms."
+DENIED_BY_OWNER = (
+    "The owner said NO to {tool} on {subject}. Nothing was done. "
+    "Do not retry or ask again; tell the owner it was not done and "
+    "offer a different option or stop."
+)
 DESK_MCP_SUBJECT = "desk MCP server {state}"
 MCP_CALL_SUBJECT = "{server}/{tool}"
 

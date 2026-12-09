@@ -18,6 +18,7 @@ from agent_project.consts import (
     NOTE_KIND_LABELED,
     SENSITIVE_TOOLS,
     STATUS_CONFIRMATION_REQUIRED,
+    STATUS_DENIED,
     STATUS_OK,
     TOOL_ACTIONS,
     TOOL_ADD_MCP_SERVER,
@@ -291,7 +292,7 @@ def test_owner_no_leaves_everything_untouched(
 ) -> None:
     statuses = _run(case, store, tmp_path, lambda _tool, _subject: False)
 
-    assert statuses == [STATUS_CONFIRMATION_REQUIRED]
+    assert statuses == [STATUS_DENIED]
     assert not case.happened(store, outward_calls)
 
 
@@ -346,3 +347,60 @@ def test_remove_note_can_succeed_through_the_agent_loop(store, tmp_path) -> None
 
     assert result.answer == FINAL_ANSWER
     assert not Path(store.resolve(NOTE_PATH)[1]).exists()
+
+
+class _Recording:
+    def __init__(self, responses: list[dict]) -> None:
+        self.seen: list[list[dict]] = []
+        self._left = list(responses)
+
+    def complete(self, messages, tools=None, *, parallel_tool_calls=None):
+        self.seen.append(json.loads(json.dumps(messages)))
+        return self._left.pop(0)
+
+
+def test_a_denied_confirmation_reaches_the_model(
+    qapp, fake_cups, checks, store, tmp_path
+) -> None:
+    host = Path(store.resolve("/data")[1])
+    (host / "old-file.md").write_text("bye\n", encoding="utf-8")
+    prepared = json.loads(
+        execute_tool(store, "prepare_print", {"text": "hello"}, policy=checks).text
+    )
+    calls = [
+        {
+            "id": "c_print",
+            "name": TOOL_PRINT_DOCUMENT,
+            "arguments": json.dumps({"print_id": prepared["print_id"]}),
+        },
+        {
+            "id": "c_delete",
+            "name": TOOL_DELETE_FILE,
+            "arguments": json.dumps({"path": FILE_PATH}),
+        },
+    ]
+    client = _Recording([_reply(calls), _reply(text=FINAL_ANSWER)])
+    trace = tmp_path / "trace.jsonl"
+    result = run_agent(
+        "print it and delete the file",
+        client,
+        store,
+        trace_path=trace,
+        ask_confirm=lambda *_args: False,
+        policy=checks,
+    )
+    assert result.answer == FINAL_ANSWER
+    tool_messages = [item for item in client.seen[1] if item["role"] == "tool"]
+    assert len(tool_messages) == 2
+    for message in tool_messages:
+        body = json.loads(message["content"])
+        assert body["status"] == STATUS_DENIED and body["denied_by_user"] is True
+        assert "until the owner confirms" not in message["content"]
+    events = [json.loads(line) for line in trace.read_text().splitlines()]
+    answers = [
+        event["payload"]["answer"]
+        for event in events
+        if event["event"] == "confirmation"
+    ]
+    assert answers == ["no", "no"]
+    assert (host / "old-file.md").exists()
