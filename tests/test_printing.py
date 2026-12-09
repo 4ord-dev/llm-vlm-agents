@@ -216,3 +216,22 @@ def test_send_names_the_printer_the_owner_chose(
     assert sent["printer_changed_by_owner"] is True
     assert sent["message"].startswith("Sent to Canon iR-ADV 4725")
     assert "RICOH_Aficio_MP_161" not in sent["message"]
+
+
+def test_prepare_print_tells_the_model_to_call_print_document(
+    qapp, fake_cups, checks, store
+) -> None:
+    _blank_image(store.resolve("/data/pic.png")[1])
+    reply = execute_tool(
+        store, "prepare_print", {"source": "/data/pic.png"}, policy=checks
+    )
+    body = json.loads(reply.text)
+    assert "Now call print_document" in body["message"]
+    assert body["print_id"] in body["message"]
+    assert "Nothing is printed yet" not in body["message"]
+    from agent_project.printing.tools import print_specs
+
+    spec = next(
+        item for item in print_specs() if item["function"]["name"] == "print_document"
+    )
+    assert "without asking" in spec["function"]["description"]

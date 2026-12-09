@@ -90,10 +90,11 @@ SECOND_PRINTER_REFUSED = (
     "The first print of this file failed. Do not try another printer unless "
     "the owner asks. Tell the owner the reason."
 )
-PREPARED = "Prepared {pages} page(s) on {paper} for {printer}. Nothing is printed yet."
-OWNER_MAY_CHANGE = (
-    "The owner can change the printer on the card; "
-    "report the printer named in print_document's result."
+PREPARED = (
+    "Prepared {pages} page(s) on {paper} for {printer}. Now call print_document "
+    "with print_id {print_id}. Do not ask the owner in text: the print card in "
+    "the chat is the confirmation, and the owner can change printer, copies and "
+    "paper there."
 )
 OWNER_CHANGED = 'The owner chose "{chosen}" instead of "{prepared}".'
 OWNER_CANCELLED_JOB = "[Owner action: cancelled print job {job_id} on {printer_name}.]"

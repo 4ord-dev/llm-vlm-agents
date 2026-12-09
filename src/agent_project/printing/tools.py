@@ -52,7 +52,6 @@ from agent_project.printing.constants import (
     NOT_PRINTED,
     OFF_MESSAGE,
     OWNER_CHANGED,
-    OWNER_MAY_CHANGE,
     PDF_SOURCE_SUFFIX,
     PDF_SUFFIX,
     PREPARED,
@@ -113,10 +112,10 @@ _DESCRIPTIONS = {
         "text/table to a PDF with a preview card. It prints nothing."
     ),
     TOOL_PRINT_DOCUMENT: (
-        "Send a prepared document to its printer. Python asks the owner first. "
-        "If it fails, say why; never try another printer unless the owner asks. "
-        "The owner can change the printer on the card; report the printer named "
-        "in print_document's result."
+        "Send a prepared document. Shows the print card; the owner allows or "
+        "cancels there. Call it right after prepare_print, without asking the "
+        "owner in text first. If it fails, say why; never try another printer "
+        "unless the owner asks."
     ),
     TOOL_CANCEL_PRINT_JOB: (
         "Cancel a queued job this app sent (job_id from print_document). "
@@ -235,7 +234,9 @@ def _prepare(
     if earlier is not None and not earlier.sent:
         return observation(
             STATUS_OK,
-            _prepared_text(earlier.pages, earlier.paper, printer.display_name),
+            _prepared_text(
+                earlier.pages, earlier.paper, printer.display_name, earlier.print_id
+            ),
             print_id=earlier.print_id,
             pages=earlier.pages,
             paper=earlier.paper,
@@ -271,7 +272,7 @@ def _prepare(
         )
     )
     checks.prepared_prints[(source_key, printer.name)] = print_id
-    message = _prepared_text(rendered.pages, args.paper, printer.display_name)
+    message = _prepared_text(rendered.pages, args.paper, printer.display_name, print_id)
     if attached is not None:
         message = f"{message} {USED_ATTACHMENT.format(path=attached)}"
     return observation(
@@ -454,9 +455,8 @@ def _shown(job: PrintJob) -> str:
     return job.printer_name or job.printer
 
 
-def _prepared_text(pages: int, paper: str, printer: str) -> str:
-    prepared = PREPARED.format(pages=pages, paper=paper, printer=printer)
-    return f"{prepared} {OWNER_MAY_CHANGE}"
+def _prepared_text(pages: int, paper: str, printer: str, print_id: str) -> str:
+    return PREPARED.format(pages=pages, paper=paper, printer=printer, print_id=print_id)
 
 
 def _observe(
