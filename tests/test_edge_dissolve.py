@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtTest import QTest
 
 from agent_project.gui import transcript_fade
 from agent_project.gui.edge_dissolve import FULL_ALPHA, edge_alpha, smoothstep
@@ -112,3 +113,53 @@ def test_the_top_alpha_has_no_step_where_the_top_bar_ends(make_window, qapp) -> 
         STEP_AT_TOP_BAR
     )
     assert column[edge] > 0
+
+
+ANIMATION_WAIT_MS = 400
+REPAINT_WAIT_MS = 80
+FRAME_MS = 16
+BUBBLE_ANIMATION_MS = 200
+LABEL_RECT = (100, 300, 200, 40)
+
+
+def _alpha_sum(image: QImage) -> int:
+    return sum(
+        image.pixelColor(x, y).alpha()
+        for x in range(0, image.width(), 4)
+        for y in range(0, image.height(), 4)
+    )
+
+
+def test_a_new_reply_shows_without_any_scrolling(make_window, qapp) -> None:
+    window = _glass_window(make_window, qapp, SIZES[0])
+    before = _alpha_sum(window._fade.grab().toImage())
+    window._log.add_agent("hello " * 20)
+    QTest.qWait(ANIMATION_WAIT_MS)
+    assert _alpha_sum(window._fade.grab().toImage()) > before
+
+
+def test_a_repaint_without_a_layout_change_reaches_the_fade(make_window, qapp) -> None:
+    from PySide6.QtWidgets import QLabel
+
+    window = _glass_window(make_window, qapp, SIZES[0])
+    label = QLabel(window._log.viewport())
+    label.setGeometry(*LABEL_RECT)
+    label.setStyleSheet("background: red;")
+    label.show()
+    QTest.qWait(REPAINT_WAIT_MS)
+    first = window._fade.grab().toImage()
+    label.setStyleSheet("background: blue;")
+    QTest.qWait(REPAINT_WAIT_MS)
+    assert window._fade.grab().toImage() != first
+    label.deleteLater()
+
+
+def test_an_animation_rebuilds_at_most_once_per_frame(make_window, qapp) -> None:
+    from agent_project.gui import backdrop
+
+    window = _glass_window(make_window, qapp, SIZES[0])
+    QTest.qWait(REPAINT_WAIT_MS)
+    before = backdrop.builds()
+    window._log.add_agent("hello " * 20)
+    QTest.qWait(BUBBLE_ANIMATION_MS)
+    assert backdrop.builds() - before <= BUBBLE_ANIMATION_MS // FRAME_MS + 1

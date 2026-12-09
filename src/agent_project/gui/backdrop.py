@@ -56,6 +56,12 @@ class _Slot:
         self.passes = passes
         self.pixmap: QPixmap | None = None
         self.key: tuple | None = None
+        self.last_sharp: QImage | None = None
+
+    @property
+    def sharp(self) -> bool:
+        """A copy of the viewport with no blur (the transcript fade)."""
+        return self.downscale == 0
 
 
 class BackdropBlur(QObject):
@@ -67,6 +73,7 @@ class BackdropBlur(QObject):
         self._viewport = source.viewport()
         self._slots: dict[QWidget, _Slot] = {}
         self._pending = False
+        self._live_pending = False
         self._rendering = False
         self._version = 0
         source.verticalScrollBar().valueChanged.connect(self.invalidate)
@@ -115,6 +122,30 @@ class BackdropBlur(QObject):
         self._pending = True
         QTimer.singleShot(0, self, self._rebuild)
 
+    def content_repainted(self) -> None:
+        """Something under the glass repainted without a layout change.
+
+        Only the sharp copies are re-rendered; the blurs are rebuilt only when the
+        picture really changed, so a hover over the glass costs no blur.
+        """
+        if self._rendering or self._live_pending:
+            return
+        self._live_pending = True
+        QTimer.singleShot(0, self, self._refresh_sharp)
+
+    def _refresh_sharp(self) -> None:
+        self._live_pending = False
+        if not self.ready_of():
+            return
+        changed = False
+        for target, slot in self._slots.items():
+            if slot.sharp and target.isVisible():
+                changed = self._build(target, slot) or changed
+                target.update()
+        if changed and not self._pending:
+            self._pending = True
+            QTimer.singleShot(0, self, self._rebuild)
+
     def pixmap(self, target: QWidget) -> QPixmap | None:
         """The cached blur for `target`; a stale one is kept until the rebuild."""
         slot = self._slots.get(target)
@@ -148,10 +179,13 @@ class BackdropBlur(QObject):
         for target, slot in self._slots.items():
             if not target.isVisible():
                 continue
+            if slot.sharp and slot.key is not None and slot.key[-1] == self._version:
+                continue
             self._build(target, slot)
             target.update()
 
-    def _build(self, target: QWidget, slot: _Slot) -> None:
+    def _build(self, target: QWidget, slot: _Slot) -> bool:
+        """Rebuild one slot; False when a sharp copy came out the same as before."""
         rect = slot.rect_of()
         ratio = target.devicePixelRatioF()
         pad = slot.downscale * slot.passes
@@ -178,6 +212,15 @@ class BackdropBlur(QObject):
         finally:
             self._rendering = False
         image.setDevicePixelRatio(1.0)
+        if slot.sharp:
+            unchanged = slot.last_sharp == image
+            slot.last_sharp = image.copy()
+            slot.key = (*self._geometry_key(target, slot), self._version)
+            if unchanged and slot.pixmap is not None:
+                return False
+            image.setDevicePixelRatio(ratio)
+            slot.pixmap = QPixmap.fromImage(image)
+            return True
         blurred = soften(image, slot.downscale, slot.passes)
         crop = QRect(
             round(pad * ratio),
@@ -188,6 +231,7 @@ class BackdropBlur(QObject):
         slot.pixmap = QPixmap.fromImage(blurred.copy(crop))
         slot.pixmap.setDevicePixelRatio(ratio)
         slot.key = (*self._geometry_key(target, slot), self._version)
+        return True
 
 
 def paint_glass(

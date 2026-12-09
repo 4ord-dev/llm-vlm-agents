@@ -1,11 +1,11 @@
 """The transcript, shown through a transparent fade at the window's top and bottom.
 
-In glass mode the live transcript is made invisible: an opacity effect of 0 on the
-scroll area, which still takes the mouse (rendering its viewport ignores the
-effect). This widget paints a cached copy of the viewport instead. The copy has its
-alpha multiplied by a vertical ramp: 0 at the window's top border, 1 below the top
-bar; 1 above the composer, 0 at the window's bottom border. Nothing is painted in
-the background colour, so whatever is behind the window shows through.
+In glass mode the live transcript paints nothing (an effect on the scroll area
+swallows its drawing, but it still takes mouse and keys). This widget paints a
+cached copy of the viewport instead. The copy has its alpha multiplied by a
+vertical ramp: 0 at the window's top border, 1 below the top bar; 1 above the
+composer, 0 at the window's bottom border. Nothing is painted in the background
+colour, so whatever is behind the window shows through.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
-    QGraphicsOpacityEffect,
+    QGraphicsEffect,
     QWidget,
 )
 
@@ -22,8 +22,22 @@ from agent_project.gui.backdrop import BackdropBlur
 from agent_project.gui.edge_dissolve import FULL_ALPHA, edge_alpha
 from agent_project.gui.theme import TOKENS
 
-HIDDEN_OPACITY = 0.0
 _RESYNC_EVENTS = frozenset({QEvent.Type.Resize, QEvent.Type.Move})
+
+
+class _LiveRepaintEffect(QGraphicsEffect):
+    """Paints nothing, and tells the backdrop whenever the live transcript repaints.
+
+    Qt draws the effect each time any descendant asks for a repaint (a rising
+    bubble, a blinking caret, a game grid), so the cached copy never goes stale.
+    """
+
+    def __init__(self, parent: QObject, backdrop: BackdropBlur) -> None:
+        super().__init__(parent)
+        self._backdrop = backdrop
+
+    def draw(self, _painter) -> None:
+        self._backdrop.content_repainted()
 
 
 class TranscriptFade(QWidget):
@@ -66,9 +80,9 @@ class TranscriptFade(QWidget):
     def set_active(self, active: bool) -> None:
         """Glass: show the faded copy and hide the live viewport; solid: the reverse."""
         if active:
-            effect = QGraphicsOpacityEffect(self._source)
-            effect.setOpacity(HIDDEN_OPACITY)
-            self._source.setGraphicsEffect(effect)
+            self._source.setGraphicsEffect(
+                _LiveRepaintEffect(self._source, self._backdrop)
+            )
             self._follow_viewport()
             self.raise_()
         else:
