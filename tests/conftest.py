@@ -17,6 +17,22 @@ def write_png(path: Path) -> None:
 
 
 @pytest.fixture(autouse=True)
+def close_leftover_windows():
+    """A closed window is still alive. Drop every top-level after the test."""
+    yield
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        return
+    for widget in app.topLevelWidgets():
+        widget.close()
+        widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+@pytest.fixture(autouse=True)
 def isolated_home(tmp_path_factory, monkeypatch):
     """No test may write settings or chats into the real home folder."""
     from agent_project.consts import AGENTIC_HOME_ENV
@@ -73,8 +89,12 @@ def make_window(qapp, tmp_path: Path, monkeypatch):
         return window
 
     yield build
+    from PySide6.QtCore import QCoreApplication, QEvent
+
     for window in windows:
         window.close()
+        window.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture(autouse=True)

@@ -421,7 +421,7 @@ class ChatTranscript(QScrollArea):
         if was_empty:
             self.empty_changed.emit(False)
         if self._follow:
-            QTimer.singleShot(0, self._scroll_to_end)
+            QTimer.singleShot(0, self, self._scroll_to_end)
 
 
 def _string_list(raw: object) -> list[str]:

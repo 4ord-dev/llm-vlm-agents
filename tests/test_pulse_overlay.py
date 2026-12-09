@@ -16,10 +16,15 @@ _LIVE: list = []
 
 
 @pytest.fixture(autouse=True)
-def stop_pulses():
+def stop_pulses(make_window):
+    """Runs before make_window deletes the window."""
+    del make_window
     yield
+    from shiboken6 import isValid
+
     for window in _LIVE:
-        window._composer.pulse.set_running(False)
+        if isValid(window):
+            window._composer.pulse.set_running(False)
     _LIVE.clear()
 
 

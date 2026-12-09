@@ -98,7 +98,7 @@ class BackdropBlur(QObject):
         if self._pending:
             return
         self._pending = True
-        QTimer.singleShot(0, self._rebuild)
+        QTimer.singleShot(0, self, self._rebuild)
 
     def pixmap(self, target: QWidget) -> QPixmap | None:
         """The cached blur for `target`; a stale one is kept until the rebuild."""
