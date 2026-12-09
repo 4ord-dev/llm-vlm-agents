@@ -27,6 +27,9 @@ class PrintJob:
     pages: int
     paper: str
     printer: str
+    printer_name: str = ""
+    prepared_printer: str = ""
+    prepared_name: str = ""
     copies: int = 1
     source: str = ""
     sent: bool = False

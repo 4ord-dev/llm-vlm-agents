@@ -51,6 +51,8 @@ from agent_project.printing.constants import (
     NOT_PRINTABLE_TYPE,
     NOT_PRINTED,
     OFF_MESSAGE,
+    OWNER_CHANGED,
+    OWNER_MAY_CHANGE,
     PDF_SOURCE_SUFFIX,
     PDF_SUFFIX,
     PREPARED,
@@ -112,7 +114,9 @@ _DESCRIPTIONS = {
     ),
     TOOL_PRINT_DOCUMENT: (
         "Send a prepared document to its printer. Python asks the owner first. "
-        "If it fails, say why; never try another printer unless the owner asks."
+        "If it fails, say why; never try another printer unless the owner asks. "
+        "The owner can change the printer on the card; report the printer named "
+        "in print_document's result."
     ),
     TOOL_CANCEL_PRINT_JOB: (
         "Cancel a queued job this app sent (job_id from print_document). "
@@ -231,9 +235,7 @@ def _prepare(
     if earlier is not None and not earlier.sent:
         return observation(
             STATUS_OK,
-            PREPARED.format(
-                pages=earlier.pages, paper=earlier.paper, printer=printer.display_name
-            ),
+            _prepared_text(earlier.pages, earlier.paper, printer.display_name),
             print_id=earlier.print_id,
             pages=earlier.pages,
             paper=earlier.paper,
@@ -261,14 +263,15 @@ def _prepare(
             pages=rendered.pages,
             paper=args.paper,
             printer=printer.name,
+            printer_name=printer.display_name,
+            prepared_printer=printer.name,
+            prepared_name=printer.display_name,
             copies=args.copies,
             source=source_key,
         )
     )
     checks.prepared_prints[(source_key, printer.name)] = print_id
-    message = PREPARED.format(
-        pages=rendered.pages, paper=args.paper, printer=printer.display_name
-    )
+    message = _prepared_text(rendered.pages, args.paper, printer.display_name)
     if attached is not None:
         message = f"{message} {USED_ATTACHMENT.format(path=attached)}"
     return observation(
@@ -344,15 +347,15 @@ def _send(job: PrintJob, checks: PolicyState | None = None) -> ToolObservation:
     job_id = _job_id_in(done.stdout) or _newest_job(job.printer)
     job.sent = True
     job.job_id = job_id
-    job.result = (
-        PRINT_SENT.format(printer=job.printer, job_id=job_id)
+    message = (
+        PRINT_SENT.format(printer=_shown(job), job_id=job_id)
         if job_id
-        else PRINT_SENT_NO_ID.format(printer=job.printer)
+        else PRINT_SENT_NO_ID.format(printer=_shown(job))
     )
     watched = _watch(job, checks) if job_id else None
     if watched is not None:
         return watched
-    return observation(STATUS_OK, job.result, job_id=job_id, printer=job.printer)
+    return _observe(job, STATUS_OK, message, job_id=job_id)
 
 
 def _error_problems(keywords: tuple[str, ...]) -> list[Problem]:
@@ -376,22 +379,20 @@ def _watch(job: PrintJob, checks: PolicyState | None) -> ToolObservation | None:
         sentence = problem_sentence(job_errors or printer_errors)
         return _failed(job, checks, sentence or JOB_ENDED.format(state=status.state))
     if status.state == JOB_DONE_STATE:
-        job.result = PRINT_DONE.format(printer=job.printer, job_id=job.job_id)
-        return observation(
-            STATUS_OK, job.result, job_id=job.job_id, printer=job.printer
-        )
+        message = PRINT_DONE.format(printer=_shown(job), job_id=job.job_id)
+        return _observe(job, STATUS_OK, message, job_id=job.job_id)
     if status.state in JOB_QUEUE_PROBLEM_STATES and printer_errors:
         sentence = problem_sentence(printer_errors)
         job.queued = True
-        job.result = PRINT_QUEUED.format(
-            printer=job.printer, job_id=job.job_id, problem=sentence
+        message = PRINT_QUEUED.format(
+            printer=_shown(job), job_id=job.job_id, problem=sentence
         )
         extra = {"printer_message": status.message} if status.message else {}
-        return observation(
+        return _observe(
+            job,
             STATUS_OK,
-            job.result,
+            message,
             job_id=job.job_id,
-            printer=job.printer,
             queued=True,
             problem=sentence,
             **extra,
@@ -445,7 +446,32 @@ def _failed(job: PrintJob, checks: PolicyState | None, reason: str) -> ToolObser
     if checks is not None:
         checks.failed_print_sources.add(job.source)
     message = f"{PRINT_FAILED.format(reason=reason)} {NOT_PRINTED}"
-    return observation(STATUS_INVALID, message)
+    return _observe(job, STATUS_INVALID, message)
+
+
+def _shown(job: PrintJob) -> str:
+    """The name the owner sees; the queue name when no display name was stored."""
+    return job.printer_name or job.printer
+
+
+def _prepared_text(pages: int, paper: str, printer: str) -> str:
+    prepared = PREPARED.format(pages=pages, paper=paper, printer=printer)
+    return f"{prepared} {OWNER_MAY_CHANGE}"
+
+
+def _observe(
+    job: PrintJob, status: str, message: str, **extra: object
+) -> ToolObservation:
+    """A print_document result naming the queue and the display name actually used."""
+    if job.prepared_printer and job.printer != job.prepared_printer:
+        prepared = job.prepared_name or job.prepared_printer
+        note = OWNER_CHANGED.format(chosen=_shown(job), prepared=prepared)
+        message = f"{message} {note}"
+        extra["printer_changed_by_owner"] = True
+    job.result = message
+    return observation(
+        status, message, printer=job.printer, printer_name=_shown(job), **extra
+    )
 
 
 def _print_document(

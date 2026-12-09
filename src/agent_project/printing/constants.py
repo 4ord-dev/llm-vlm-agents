@@ -91,6 +91,11 @@ SECOND_PRINTER_REFUSED = (
     "the owner asks. Tell the owner the reason."
 )
 PREPARED = "Prepared {pages} page(s) on {paper} for {printer}. Nothing is printed yet."
+OWNER_MAY_CHANGE = (
+    "The owner can change the printer on the card; "
+    "report the printer named in print_document's result."
+)
+OWNER_CHANGED = 'The owner chose "{chosen}" instead of "{prepared}".'
 NOT_PRINTABLE_TYPE = "not a printable file type"
 NOTE_PREVIEW_MISSING = "no preview for this file type"
 CANCEL_SUBJECT_PREFIX = "cancel:"

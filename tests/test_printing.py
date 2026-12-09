@@ -185,3 +185,34 @@ def test_agent_run_does_not_print_when_the_owner_says_no(
 ) -> None:
     _agent_print(store, checks, lambda _tool, _subject: False, tmp_path)
     assert not fake_cups.exists()
+
+
+class _Done:
+    returncode = 0
+    stdout = "request id is Canon_iR-3 (1 file(s))"
+    stderr = ""
+
+
+def test_send_names_the_printer_the_owner_chose(
+    qapp, fake_cups, checks, store, monkeypatch
+) -> None:
+    _blank_image(store.resolve("/data/pic.png")[1])
+    reply = execute_tool(
+        store, "prepare_print", {"source": "/data/pic.png"}, policy=checks
+    )
+    prepared = json.loads(reply.text)
+    assert prepared["printer"] == "RICOH_Aficio_MP_161"
+    job = checks.printing.spool.get(prepared["print_id"])
+    job.printer = "Canon_iR"
+    job.printer_name = "Canon iR-ADV 4725"
+    monkeypatch.setattr(
+        "agent_project.printing.tools.subprocess.run", lambda *_a, **_k: _Done()
+    )
+    from agent_project.printing.tools import _send
+
+    sent = json.loads(_send(job).text)
+    assert sent["printer"] == "Canon_iR"
+    assert sent["printer_name"] == "Canon iR-ADV 4725"
+    assert sent["printer_changed_by_owner"] is True
+    assert sent["message"].startswith("Sent to Canon iR-ADV 4725")
+    assert "RICOH_Aficio_MP_161" not in sent["message"]

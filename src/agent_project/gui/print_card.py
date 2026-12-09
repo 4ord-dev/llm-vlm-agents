@@ -174,6 +174,7 @@ class PrintCard(QFrame):
         if not self.allow_button.isEnabled():
             return
         self.job.printer = str(self.printer_box.currentData() or self.job.printer)
+        self.job.printer_name = self.printer_box.currentText()
         self.job.copies = self.copies_box.value()
         self.job.paper = self.paper_box.currentText()
         self._lock()
