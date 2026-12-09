@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QFrame, QWidget
 from agent_project.gui import paint_debug
 from agent_project.gui.backdrop import BackdropBlur, paint_glass
 from agent_project.gui.shadow import shadow_pixmap
-from agent_project.gui.theme import TOKENS, Rgba, mix_rgba, qt_color
+from agent_project.gui.theme import TOKENS, Rgba, mix_colors, qt_color
 
 
 def paint_backdrop(widget: QWidget, solid: bool) -> None:
@@ -111,7 +111,7 @@ class GlassPanel(QFrame):
             level = self.focus_level()
             tint = self._tint
             if level > 0 and tint is not None and self._focus_tint is not None:
-                tint = mix_rgba(tint, self._focus_tint, level)
+                tint = mix_colors(tint, self._focus_tint, level)
             paint_glass(
                 painter,
                 rect,
