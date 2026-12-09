@@ -4,6 +4,8 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QPoint  # noqa: E402
+
 from agent_project.gui.theme import TOKENS  # noqa: E402
 
 MESSAGES = 40
@@ -91,3 +93,38 @@ def test_empty_state_is_centred_between_the_overlays(make_window, qapp) -> None:
     top, bottom = window._log._insets
     margins = window._empty._layout.contentsMargins()
     assert (margins.top(), margins.bottom()) == (top, bottom)
+
+
+def _viewport_point(window, x: int, y: int):
+    """A column-coordinate point as the transcript viewport sees it."""
+    viewport = window._log.viewport()
+    return viewport.mapFrom(window._column, QPoint(x, y))
+
+
+def test_glass_mode_masks_the_top_bar_and_composer_only(make_window, qapp) -> None:
+    window = _shown(make_window, qapp)
+    window._solid = False
+    window._column.apply_masks()
+    mask = window._log.viewport().mask()
+    column = window._column
+    top = window._topbar.height()
+    composer = window._composer
+    glass = composer.glass_rect().toRect().translated(composer.pos())
+    assert not mask.contains(_viewport_point(window, column.width() // 2, top // 2))
+    assert not mask.contains(_viewport_point(window, *glass.center().toTuple()))
+    assert mask.contains(_viewport_point(window, column.width() // 2, top + 2))
+    assert mask.contains(
+        _viewport_point(window, column.width() // 2, top + TOKENS.layout.edge_fade // 2)
+    )
+    middle = (top + glass.top()) // 2
+    assert mask.contains(_viewport_point(window, column.width() // 2, middle))
+
+
+def test_solid_mode_has_no_mask(make_window, qapp) -> None:
+    window = _shown(make_window, qapp)
+    window._solid = False
+    window._column.apply_masks()
+    assert not window._log.viewport().mask().isEmpty()
+    window._solid = True
+    window._column.apply_masks()
+    assert window._log.viewport().mask().isEmpty()

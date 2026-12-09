@@ -203,6 +203,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self.setObjectName("window-root")
         self._chat = ChatController(_GuiListener(self), global_scope(), load_settings())
         self._pending: list[str] = []
+        self._solid = True
         self._active_goal = ""
         self._active_attachments: list[dict[str, str]] = []
         self._active_images: list[str] = []
@@ -343,6 +344,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._glass.window_active and not self._solid_look
         )
         self._column.solid_of = lambda: self._solid
+        self._column.watch_viewport(self._log.viewport())
         self._column.resized.connect(self._composer.fit_to)
         self._column.insets_changed.connect(self._log.set_insets)
         self._column.glass_changed.connect(self._log.set_column_edges)
@@ -433,6 +435,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         for panel in self._panels():
             panel.set_solid(self._solid)
         self._topbar.set_solid(self._solid)
+        self._column.apply_masks()
         self.update()
 
     def prewarm_voice(self) -> None:

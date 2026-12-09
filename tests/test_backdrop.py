@@ -149,3 +149,23 @@ def test_hover_repaints_never_rebuild_the_blur(make_window) -> None:
         window._composer.update()
         QApplication.processEvents()
     assert backdrop.builds() == before
+
+
+def test_the_blur_under_the_composer_is_built_from_a_masked_viewport(
+    make_window,
+) -> None:
+    window = _ready(make_window)
+    window._solid = False
+    window._column.apply_masks()
+    window._backdrop.invalidate()
+    _settle()
+    QTest.qWait(GUI_SHELL_RELAYOUT_MS)
+    _settle()
+    pixmap = window._backdrop.pixmap(window._composer)
+    assert pixmap is not None and not pixmap.isNull()
+    image = pixmap.toImage()
+    assert any(
+        image.pixelColor(x, y).alpha() > 0
+        for x in range(0, image.width(), 8)
+        for y in range(0, image.height(), 8)
+    )

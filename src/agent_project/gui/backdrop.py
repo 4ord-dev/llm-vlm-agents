@@ -154,7 +154,12 @@ class BackdropBlur(QObject):
         )
         self._rendering = True
         try:
-            self._viewport.render(image, QPoint(0, 0), QRegion(padded))
+            self._viewport.render(
+                image,
+                QPoint(0, 0),
+                QRegion(padded),
+                QWidget.RenderFlag.DrawChildren | QWidget.RenderFlag.IgnoreMask,
+            )
         finally:
             self._rendering = False
         image.setDevicePixelRatio(1.0)
