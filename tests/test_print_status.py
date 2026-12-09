@@ -17,7 +17,13 @@ from agent_project.consts import (
     STATUS_NOT_FOUND,
     STATUS_OK,
 )
-from agent_project.printing.reasons import SEVERITY_ERROR, SEVERITY_INFO, problem_for
+from agent_project.printing.printers import _printer
+from agent_project.printing.reasons import (
+    SEVERITY_ERROR,
+    SEVERITY_INFO,
+    SEVERITY_WARNING,
+    problem_for,
+)
 from agent_project.printing.spool import PrintJob
 from agent_project.printing.status import (
     clean_message,
@@ -56,7 +62,7 @@ def _status(name: str):
 def test_ricoh_with_an_open_door_is_an_error_in_plain_english() -> None:
     status = _status("ipp_ricoh.txt")
     problems = describe(status)
-    assert problems[0].severity == SEVERITY_ERROR and "door" in problems[0].text
+    assert problems[0].severity == SEVERITY_INFO and "door" in problems[0].text
     assert status.message == "Відкриті дверцята"
 
 
@@ -83,8 +89,8 @@ def test_healthy_printer_has_no_problems() -> None:
 def test_empty_paper_is_an_error_and_low_toner_a_warning() -> None:
     problems = describe(_status("ipp_canon_c5550.txt"))
     assert [(p.code, p.severity) for p in problems] == [
-        ("paper", "error"),
         ("toner-low", "warning"),
+        ("paper", "info"),
     ]
 
 
@@ -103,6 +109,38 @@ def test_empty_paper_is_an_error_and_low_toner_a_warning() -> None:
 )
 def test_the_phrase_table(keyword, fragment) -> None:
     assert fragment in problem_for(keyword).text.lower()
+
+
+@pytest.mark.parametrize(
+    ("keyword", "severity"),
+    [
+        ("media-empty-report", SEVERITY_INFO),
+        ("media-empty-warning", SEVERITY_WARNING),
+        ("media-empty-error", SEVERITY_ERROR),
+        ("media-empty", SEVERITY_ERROR),
+        ("door-open-report", SEVERITY_INFO),
+        ("toner-low", SEVERITY_WARNING),
+    ],
+)
+def test_a_suffix_sets_the_severity(keyword, severity) -> None:
+    assert problem_for(keyword).severity == severity
+
+
+def test_connecting_report_on_an_idle_printer_is_only_info() -> None:
+    status = printer_status(
+        {
+            "printer-state": "idle",
+            "printer-state-reasons": "connecting-to-device-report",
+        }
+    )
+    assert [item.severity for item in describe(status)] == [SEVERITY_INFO]
+
+
+def test_recorded_fixtures_are_not_paper_or_door_problems() -> None:
+    for name in ("ipp_ricoh.txt", "ipp_canon_c5550.txt"):
+        printer = _printer("Queue", "", {}, _status(name))
+        joined = " ".join(printer.problems).lower()
+        assert "paper" not in joined and "door" not in joined
 
 
 def test_message_is_cleaned_and_capped() -> None:
@@ -160,9 +198,8 @@ def test_send_reports_a_job_waiting_behind_an_open_door(tmp_path, monkeypatch) -
     job = _job(tmp_path)
     result = _send(job)
     data = json.loads(result.text)
-    assert result.status == STATUS_OK and data["queued"] is True
-    assert "door" in data["problem"] and "Відкриті дверцята" in data["problem"]
-    assert "waits in the queue" in result.text and job.queued is True
+    assert result.status == STATUS_OK and "problem" not in data
+    assert job.queued is False
 
 
 def test_send_reports_a_completed_job(tmp_path, monkeypatch) -> None:

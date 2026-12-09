@@ -92,19 +92,29 @@ _TABLE: dict[str, tuple[str, str, str | None]] = {
 }
 
 
-def split_keyword(keyword: str) -> tuple[str, str]:
-    """('door-open', 'info') for 'door-open-report'; the suffix gives severity."""
+def split_keyword(keyword: str) -> tuple[str, str | None]:
+    """('door-open', 'info') for 'door-open-report'. None when there is no suffix."""
     for suffix, severity in SUFFIXES.items():
         if keyword.endswith(suffix):
             return keyword.removesuffix(suffix), severity
-    return keyword, SEVERITY_ERROR
+    return keyword, None
 
 
 def problem_for(keyword: str) -> Problem:
-    """The plain-English problem for one IPP reason keyword."""
+    """The plain-English problem for one IPP reason keyword.
+
+    A suffix always wins (`-report` info, `-warning` warning, `-error` error).
+    The table's fixed severity applies only when IPP sent the keyword with no suffix.
+    """
     base, suffix_severity = split_keyword(keyword.strip().lower())
     entry = _TABLE.get(base)
     if entry is None:
-        return Problem(suffix_severity, base, UNKNOWN_REASON.format(keyword=keyword))
+        return Problem(
+            suffix_severity or SEVERITY_ERROR,
+            base,
+            UNKNOWN_REASON.format(keyword=keyword),
+        )
     code, sentence, fixed = entry
-    return Problem(fixed or suffix_severity, code, sentence)
+    if suffix_severity is not None:
+        return Problem(suffix_severity, code, sentence)
+    return Problem(fixed or SEVERITY_ERROR, code, sentence)
