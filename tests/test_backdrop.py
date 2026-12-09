@@ -7,12 +7,16 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from agent_project.gui import backdrop
+from agent_project.gui.theme import TOKENS
 
 _PAIRS = 10
 _SETTLE = 6
 _SCROLL_STEPS = 25
 _SCROLL_STEP_PX = 7
 _MIN_SMOOTHING = 2.0
+HIGHLIGHT_REFERENCE_ROW = 8
+HIGHLIGHT_MARGIN = 6.0
+HOVER_REPAINTS = 50
 
 
 def _settle() -> None:
@@ -92,3 +96,53 @@ def test_solid_mode_paints_the_flat_fill(make_window) -> None:
     window = _ready(make_window)
     window._composer.set_solid(True)
     assert window._composer.grab().toImage().width() > 0
+
+
+def _flat(image: QImage, rect: QRect) -> tuple[float, float]:
+    """Mean lightness and its spread of `rect`, composited over the dark window."""
+    base = TOKENS.solid_bg
+    values = []
+    for y in range(rect.top(), rect.bottom(), 2):
+        for x in range(rect.left(), rect.right(), 3):
+            pixel = image.pixelColor(x, y)
+            alpha = pixel.alphaF()
+            lights = [
+                pixel.red() * alpha + base[0] * (1 - alpha),
+                pixel.green() * alpha + base[1] * (1 - alpha),
+                pixel.blue() * alpha + base[2] * (1 - alpha),
+            ]
+            values.append(sum(lights) / 3)
+    mean = sum(values) / len(values)
+    return mean, (sum((v - mean) ** 2 for v in values) / len(values)) ** 0.5
+
+
+def test_glass_is_lighter_than_the_dark_base_and_keeps_the_blur(make_window) -> None:
+    window = _ready(make_window)
+    image = window._composer.grab().toImage()
+    inset = window._composer.glass_rect().toRect().adjusted(40, 10, -40, -10)
+    mean, spread = _flat(image, inset)
+    assert mean > sum(TOKENS.solid_bg[:3]) / 3
+    assert spread > 0.0
+
+
+def test_no_bright_line_under_the_top_edge(make_window) -> None:
+    window = _ready(make_window)
+    image = window._composer.grab().toImage()
+    glass = window._composer.glass_rect().toRect()
+    columns = QRect(glass.left() + 40, 0, glass.width() - 80, 1)
+
+    def row_mean(offset: int) -> float:
+        row = QRect(columns.left(), glass.top() + offset, columns.width(), 2)
+        return _flat(image, row)[0]
+
+    highlight_rows = max(row_mean(offset) for offset in (2, 3, 4))
+    assert highlight_rows <= row_mean(HIGHLIGHT_REFERENCE_ROW) + HIGHLIGHT_MARGIN
+
+
+def test_hover_repaints_never_rebuild_the_blur(make_window) -> None:
+    window = _ready(make_window)
+    before = backdrop.builds()
+    for _ in range(HOVER_REPAINTS):
+        window._composer.update()
+        QApplication.processEvents()
+    assert backdrop.builds() == before

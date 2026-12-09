@@ -337,6 +337,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._column.glass_changed.connect(self._log.set_column_edges)
         self._column.insets_changed.connect(self._empty.set_insets)
         self._backdrop = BackdropBlur(self._log)
+        self._backdrop.solid_of = lambda: self._solid_look
         self._composer.set_backdrop(self._backdrop)
         self._topbar.set_backdrop(self._backdrop)
         self._column.setParent(self)

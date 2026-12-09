@@ -16,11 +16,13 @@ from PySide6.QtCore import (
     QRect,
     QRectF,
     QSize,
+    Qt,
     QTimer,
 )
 from PySide6.QtGui import (
     QColor,
     QImage,
+    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
@@ -32,6 +34,10 @@ from PySide6.QtWidgets import QAbstractScrollArea, QWidget
 from agent_project.gui.shadow import soften
 from agent_project.gui.theme import TOKENS, qt_color
 
+# What changes the picture under the glass; a plain repaint does not.
+CONTENT_EVENTS = frozenset(
+    {QEvent.Type.Resize, QEvent.Type.LayoutRequest, QEvent.Type.ChildAdded}
+)
 _state = {"builds": 0}
 
 
@@ -60,7 +66,13 @@ class BackdropBlur(QObject):
         self._version = 0
         source.verticalScrollBar().valueChanged.connect(self.invalidate)
         source.verticalScrollBar().rangeChanged.connect(self.invalidate)
-        self._viewport.installEventFilter(self)
+        self._watched = {self._viewport}
+        content = getattr(source, "widget", lambda: None)()
+        if content is not None:
+            self._watched.add(content)
+        for widget in self._watched:
+            widget.installEventFilter(self)
+        self.solid_of: Callable[[], bool] = lambda: False
 
     def register(self, target: QWidget, rect_of: Callable[[], QRectF]) -> None:
         """Blur what lies under `rect_of()` (target coordinates)."""
@@ -69,9 +81,9 @@ class BackdropBlur(QObject):
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
         if (
-            watched is self._viewport
+            watched in self._watched
             and not self._rendering
-            and event.type() in (QEvent.Type.Paint, QEvent.Type.Resize)
+            and event.type() in CONTENT_EVENTS
         ):
             self.invalidate()
         return False
@@ -131,7 +143,9 @@ class BackdropBlur(QObject):
             QImage.Format.Format_ARGB32_Premultiplied,
         )
         image.setDevicePixelRatio(ratio)
-        image.fill(qt_color(TOKENS.solid_bg))
+        image.fill(
+            qt_color(TOKENS.solid_bg) if self.solid_of() else Qt.GlobalColor.transparent
+        )
         self._rendering = True
         try:
             self._viewport.render(image, QPoint(0, 0), QRegion(padded))
@@ -159,21 +173,24 @@ def paint_glass(
     blurred: QPixmap | None,
     stroke: tuple[int, int, int, int],
 ) -> None:
-    """Blur clipped to the rounded rect, a light tint, a stroke and a top highlight."""
+    """Blur clipped to the rounded rect, a light tint that fades down, a stroke."""
     path = QPainterPath()
     path.addRoundedRect(rect, radius, radius)
     painter.save()
     painter.setClipPath(path)
     if blurred is not None:
         painter.drawPixmap(rect.topLeft(), blurred)
-    painter.fillPath(path, qt_color(TOKENS.backdrop_fill))
+    painter.fillPath(path, _tint(rect))
     painter.restore()
     painter.setPen(QPen(qt_color(stroke), 1.0))
     painter.drawPath(path)
-    highlight = QColor(255, 255, 255, TOKENS.glass.highlight_alpha)
-    painter.setPen(QPen(highlight, 1.0))
-    y = rect.top() + 1.5
-    painter.drawLine(
-        QPoint(round(rect.left() + radius), round(y)),
-        QPoint(round(rect.right() - radius), round(y)),
-    )
+
+
+def _tint(rect: QRectF) -> QLinearGradient:
+    """The light tint, a little denser at the top and lighter at the bottom."""
+    red, green, blue, alpha = TOKENS.glass_tint
+    spread = TOKENS.glass.tint_gradient_alpha
+    gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+    gradient.setColorAt(0.0, QColor(red, green, blue, min(alpha + spread, 255)))
+    gradient.setColorAt(1.0, QColor(red, green, blue, max(alpha - spread, 0)))
+    return gradient

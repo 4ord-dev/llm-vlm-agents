@@ -1,7 +1,8 @@
-"""Offscreen screenshots for prompt 8 (before/after evidence).
+"""Offscreen screenshots for prompts 8 and 9 (before/after evidence).
 
 Usage: uv run python scripts/p8_screens.py TAG [item ...]
-Writes evidence/p8/<item>-<TAG>.png. Items: g2 g3 g4 g10. Default: all.
+Writes evidence/p8/<item>-<TAG>.png (g2 g3 g4 g10) and evidence/p9/<item>-<TAG>.png
+(g11 g12). Default: g2.
 """
 
 import os
@@ -19,7 +20,9 @@ from agent_project.gui import motion
 from agent_project.gui.app import AgenticWindow
 from agent_project.gui.theme import GLASS_QSS
 
-OUT = Path(__file__).resolve().parent.parent / "evidence" / "p8"
+ROOT = Path(__file__).resolve().parent.parent / "evidence"
+OUT = ROOT / "p8"
+OUT_P9 = ROOT / "p9"
 SETTLE_PASSES = 8
 WINDOW_SIZE = (1180, 800)
 MESSAGE_PAIRS = 8
@@ -56,13 +59,27 @@ def shot_g2(app: QApplication, tag: str) -> None:
     window.grab().save(str(OUT / f"g2-{tag}.png"))
 
 
-SHOTS = {"g2": shot_g2}
+def shot_edges(app: QApplication, tag: str) -> None:
+    """Prompt 9: the dissolved edges (g11) and the lighter glass (g12)."""
+    window = make_window(app)
+    for index in range(MESSAGE_PAIRS):
+        window._log.add_user(f"Question {index}: how do I print a PNG?")
+        window._log.add_agent(f"Answer {index}. Open the file, pick the queue. " * 6)
+    settle(app)
+    bar = window._log.verticalScrollBar()
+    bar.setValue(bar.maximum() // 2)
+    settle(app)
+    OUT_P9.mkdir(parents=True, exist_ok=True)
+    window.grab().save(str(OUT_P9 / f"g11-g12-{tag}.png"))
+
+
+SHOTS = {"g2": shot_g2, "g11": shot_edges, "g12": shot_edges}
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     tag = sys.argv[1] if len(sys.argv) > 1 else "after"
-    names = sys.argv[2:] or list(SHOTS)
+    names = sys.argv[2:] or ["g2"]
     app = QApplication([])
     for name in names:
         SHOTS[name](app, tag)
