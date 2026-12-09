@@ -87,9 +87,7 @@ class ShellLayout(QObject):
         """One resize at the start of a slide: the column takes its open width."""
         gap = TOKENS.spacing.md
         width = max(self._window.width() - gap - self._open_x(), 0)
-        self._column.setGeometry(
-            self._sliding_x(), 0, width, self._window.height() - gap
-        )
+        self._column.setGeometry(self._sliding_x(), 0, width, self._window.height())
 
     def _finish(self) -> None:
         self._sliding = False
@@ -127,4 +125,4 @@ class ShellLayout(QObject):
         gap = TOKENS.spacing.md
         x = self._column_x()
         width = self._window.width() - gap - x
-        self._column.setGeometry(x, 0, max(width, 0), self._window.height() - gap)
+        self._column.setGeometry(x, 0, max(width, 0), self._window.height())

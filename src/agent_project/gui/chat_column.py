@@ -1,7 +1,6 @@
 """The chat column: the body fills it, the top bar and composer float above.
 
-The top bar and composer are children of the window, not of the column, so the
-window's dark edge fades can sit between the content and these controls. The
+The top bar and composer are children of the window, not of the column. The
 column keeps them placed over itself.
 """
 

@@ -7,7 +7,6 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from agent_project.consts import (
     GUI_NO_BACKDROP_ENV,
-    GUI_NO_EDGE_ENV,
     GUI_NO_PREWARM_ENV,
     GUI_NO_REVEAL_ENV,
     GUI_NO_VEIL_ENV,
@@ -108,7 +107,6 @@ def test_the_bisect_switches_read_the_environment(monkeypatch) -> None:
     for name, check in (
         (GUI_NO_BACKDROP_ENV, paint_debug.no_backdrop),
         (GUI_NO_VEIL_ENV, paint_debug.no_veil),
-        (GUI_NO_EDGE_ENV, paint_debug.no_edge),
     ):
         monkeypatch.delenv(name, raising=False)
         assert not check()
@@ -146,11 +144,3 @@ def test_no_prewarm_schedules_no_timer(make_window, monkeypatch) -> None:
     monkeypatch.delenv(GUI_NO_PREWARM_ENV)
     assert gui_app.schedule_prewarm(window) is True
     assert scheduled == [VOICE_PREWARM_DELAY_MS]
-
-
-def test_no_edge_hides_the_dissolve_strips(make_window, monkeypatch) -> None:
-    monkeypatch.setenv(GUI_NO_EDGE_ENV, "1")
-    window = make_window()
-    window.show()
-    QApplication.processEvents()
-    assert window._edges and not any(strip.isVisible() for strip in window._edges)

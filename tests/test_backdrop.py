@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRect
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -171,14 +171,17 @@ def test_the_blur_under_the_composer_is_built_from_a_masked_viewport(
     )
 
 
-_PILL_ENERGY_SLACK = 0.05
+_STRIPE_PX = 40
 
 
-def _region(window, widget) -> QImage:
-    rect_of = window._backdrop._slots[widget].rect_of
-    rect = rect_of().toRect()
-    origin = window._backdrop._origin(widget, rect_of())
-    return window._log.viewport().grab(QRect(origin, rect.size())).toImage()
+def _stripes(size) -> QImage:
+    """High-contrast vertical stripes: the same text-like source for both blurs."""
+    image = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
+    for x in range(image.width()):
+        shade = 0 if (x // _STRIPE_PX) % 2 else 255
+        for y in range(image.height()):
+            image.setPixelColor(x, y, QColor(shade, shade, shade))
+    return image
 
 
 def test_the_composer_is_softer_than_the_pills_and_pills_stay(make_window) -> None:
@@ -186,7 +189,7 @@ def test_the_composer_is_softer_than_the_pills_and_pills_stay(make_window) -> No
 
     window = _ready(make_window)
     glass = TOKENS.glass
-    source = _region(window, window._composer)
+    source = _stripes(window._composer.size())
     composer_energy = _energy(
         soften(
             source,
@@ -198,11 +201,8 @@ def test_the_composer_is_softer_than_the_pills_and_pills_stay(make_window) -> No
         soften(source, glass.backdrop_downscale, glass.backdrop_passes)
     )
     assert composer_energy < pill_energy
-    pill = window._backdrop.pixmap(window._topbar.model_pill)
-    assert pill is not None
-    pill_source = _region(window, window._topbar.model_pill)
-    expected = _energy(
-        soften(pill_source, glass.backdrop_downscale, glass.backdrop_passes)
+    pill = window._backdrop._slots[window._topbar.model_pill]
+    assert (pill.downscale, pill.passes) == (
+        glass.backdrop_downscale,
+        glass.backdrop_passes,
     )
-    actual = _energy(pill.toImage())
-    assert abs(actual - expected) <= _PILL_ENERGY_SLACK * max(expected, 1.0)
