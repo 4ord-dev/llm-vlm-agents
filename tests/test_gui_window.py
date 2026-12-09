@@ -274,3 +274,66 @@ def test_the_window_becomes_ready_without_a_paint_after_a_second_show(
     window.show()
     QTest.qWait(200)
     assert window._backdrop.ready_of()
+
+
+class _HeldClient:
+    """Holds the first request until released, then answers or fails."""
+
+    def __init__(self, fail: bool = False) -> None:
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self._fail = fail
+
+    def complete(self, messages, tools=None) -> dict:
+        self.started.set()
+        self.release.wait(_WAIT_S)
+        if self._fail:
+            raise ConnectionError("down")
+        return {"text": "done"}
+
+
+def _titles(window: AgenticWindow) -> list[str]:
+    return [chat["title"] for chat in list_chats(window._chat.chats_root)]
+
+
+def test_a_running_chat_is_listed_by_its_goal_before_the_answer(
+    qapp, make_window
+) -> None:
+    window = make_window()
+    client = _HeldClient()
+    window._chat._client = client
+    window._prompt.setText("hello")
+    window._send()
+    _wait_for(qapp, client.started.is_set)
+    assert _titles(window) == ["hello"]
+    assert len(window._chat_list.chat_ids()) == 1
+    client.release.set()
+    _wait_for(qapp, lambda: _answered(window))
+    assert _titles(window) == ["hello"]
+
+
+def test_the_chat_stays_listed_after_an_error(qapp, make_window) -> None:
+    window = make_window()
+    client = _HeldClient(fail=True)
+    window._chat._client = client
+    window._prompt.setText("hello")
+    window._send()
+    _wait_for(qapp, client.started.is_set)
+    client.release.set()
+    _wait_for(qapp, lambda: bool(window.findChildren(ErrorBubble)))
+    assert _titles(window) == ["hello"]
+    assert len(window._chat_list.chat_ids()) == 1
+
+
+def test_a_new_chat_after_a_finished_one_keeps_both_entries(qapp, make_window) -> None:
+    window = make_window([{"text": "done"}])
+    window._prompt.setText("hello")
+    window._send()
+    _wait_for(qapp, lambda: _answered(window))
+    window._new_chat()
+    window._prompt.setText("second")
+    window._chat._client = MockClient([{"text": "ok"}])
+    window._send()
+    _wait_for(qapp, lambda: not window._chat.busy and len(_titles(window)) == 2)
+    assert sorted(_titles(window)) == ["hello", "second"]
+    assert len(window._chat_list.chat_ids()) == 2

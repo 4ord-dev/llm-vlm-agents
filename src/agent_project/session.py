@@ -78,9 +78,13 @@ def _short_title(goal: str) -> str:
 
 def _listed_title(loaded: dict[str, Any], turns: list[Any]) -> str:
     """An owner-chosen title stays; otherwise it follows the chat content."""
-    if loaded.get("title_locked") and loaded.get("title"):
-        return str(loaded["title"])
-    return title_from_turns(turns, list(loaded.get("messages") or []))
+    stored = str(loaded.get("title") or "")
+    if loaded.get("title_locked") and stored:
+        return stored
+    derived = title_from_turns(turns, list(loaded.get("messages") or []))
+    if derived == NEW_CHAT_TITLE and stored:
+        return stored
+    return derived
 
 
 def _first_user_goal(messages: list[Any]) -> str:
@@ -99,15 +103,19 @@ def _first_user_goal(messages: list[Any]) -> str:
     return ""
 
 
-def title_from_turns(turns: list[Any], messages: list[Any] | None = None) -> str:
-    """Title from the first turn, else from the first stored user message."""
+def title_from_turns(
+    turns: list[Any], messages: list[Any] | None = None, hint: str = ""
+) -> str:
+    """Title from the first turn, else the first user message, else the hint."""
     for item in turns:
         if not isinstance(item, dict):
             continue
         goal = str(item.get("goal") or "").strip().replace("\n", " ")
         if goal:
             return _short_title(goal)
-    goal = _first_user_goal(messages or [])
+    goal = _first_user_goal(messages or []) or unwrap_goal(hint).strip().replace(
+        "\n", " "
+    )
     return _short_title(goal) if goal else NEW_CHAT_TITLE
 
 
@@ -182,7 +190,9 @@ def note_prompt(session: dict[str, Any]) -> str:
     return str(session["prompted_at"])
 
 
-def save_chat(session: dict[str, Any], root: Path | None = None) -> Path:
+def save_chat(
+    session: dict[str, Any], root: Path | None = None, title_hint: str = ""
+) -> Path:
     folder = sessions_dir(root)
     folder.mkdir(parents=True, exist_ok=True)
     session_id = str(session.get("id") or new_session_id())
@@ -190,7 +200,7 @@ def save_chat(session: dict[str, Any], root: Path | None = None) -> Path:
     locked = bool(session.get("title_locked"))
     title = _clean_title(str(session.get("title") or ""))
     if not locked or not title:
-        title = title_from_turns(turns, list(session.get("messages") or []))
+        title = title_from_turns(turns, list(session.get("messages") or []), title_hint)
         locked = False
     target = folder / f"{session_id}.json"
     existing = _read_payload(target) if target.is_file() else {}

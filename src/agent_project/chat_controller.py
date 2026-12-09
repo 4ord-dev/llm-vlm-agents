@@ -247,13 +247,16 @@ class ChatController:
     def draft(self) -> dict[str, Any]:
         return clean_draft(self.session.get(SESSION_DRAFT_KEY))
 
-    def save(self) -> bool:
-        """Write the chat if it has content. Return whether it was written."""
+    def save(self, title_hint: str = "") -> bool:
+        """Write the chat if it has content or a goal just started.
+
+        Return whether it was written.
+        """
         self.session["messages"] = self.messages
-        if not chat_has_content(self.session):
+        if not title_hint and not chat_has_content(self.session):
             delete_chat(str(self.session.get("id") or ""), self.chats_root)
             return False
-        save_chat(self.session, self.chats_root)
+        save_chat(self.session, self.chats_root, title_hint)
         return True
 
     def start(

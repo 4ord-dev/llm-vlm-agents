@@ -666,6 +666,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._run_tokens = 0
         self._run_cost = 0.0
         self._set_busy(True)
+        self._chat.save(title_hint=self._active_goal)
+        self._cosmetic(self._reload_chats)
         self._chat.start(self._active_goal, self._active_images)
 
     def _set_busy(self, busy: bool) -> None:
@@ -1058,8 +1060,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         QApplication.instance().removeEventFilter(self)
-        if not self._chat.busy:
-            self._save_chat_with_draft()
+        self._save_chat_with_draft()
         self._save_ui()
         super().closeEvent(event)
 
