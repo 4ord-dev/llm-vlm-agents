@@ -61,3 +61,15 @@ def test_column_ends_where_a_full_layout_puts_it(make_window) -> None:
     opened = window._column.geometry()
     shell.relayout()
     assert window._column.geometry() == opened
+
+
+def test_the_column_reaches_the_window_bottom_with_the_dock_open_and_closed(
+    make_window,
+) -> None:
+    window = make_window()
+    window.resize(1200, 800)
+    window.show()
+    _settle()
+    for opening in (True, False):
+        _slide(window, opening)
+        assert window._column.geometry().bottom() == window.height() - 1

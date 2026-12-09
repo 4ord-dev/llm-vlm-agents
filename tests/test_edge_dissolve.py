@@ -97,3 +97,18 @@ def test_solid_mode_shows_the_live_transcript_and_no_fade(make_window, qapp) -> 
     window._fade.set_active(False)
     assert not window._fade.isVisible()
     assert window._log.graphicsEffect() is None
+
+
+STEP_AT_TOP_BAR = 8
+
+
+def test_the_top_alpha_has_no_step_where_the_top_bar_ends(make_window, qapp) -> None:
+    window = _glass_window(make_window, qapp, SIZES[0])
+    fade = window._fade
+    image = _opaque(fade)
+    column = [_alpha(fade, image, row) for row in range(window.height())]
+    edge = window._topbar.height()
+    assert max(abs(column[row + 1] - column[row]) for row in range(edge + 4)) <= (
+        STEP_AT_TOP_BAR
+    )
+    assert column[edge] > 0

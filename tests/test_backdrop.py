@@ -151,12 +151,12 @@ def test_hover_repaints_never_rebuild_the_blur(make_window) -> None:
     assert backdrop.builds() == before
 
 
-def test_the_blur_under_the_composer_is_built_from_a_masked_viewport(
+def test_the_blur_under_the_composer_is_built_from_the_live_viewport(
     make_window,
 ) -> None:
     window = _ready(make_window)
     window._solid = False
-    window._column.apply_masks()
+    window._fade.set_active(True)
     window._backdrop.invalidate()
     _settle()
     QTest.qWait(GUI_SHELL_RELAYOUT_MS)

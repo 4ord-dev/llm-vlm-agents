@@ -7,7 +7,6 @@ column keeps them placed over itself.
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QRect, Signal
-from PySide6.QtGui import QRegion
 from PySide6.QtWidgets import QWidget
 
 from agent_project.consts import GUI_COLUMN_STRETCH
@@ -33,8 +32,6 @@ class ChatColumn(QWidget):
         composer.setMaximumWidth(
             TOKENS.layout.column_max_width + 2 * TOKENS.layout.shadow_blur
         )
-        self.solid_of = lambda: True
-        self._viewport: QWidget | None = None
         composer.installEventFilter(self)
 
     def adopt_controls(self, window: QWidget) -> None:
@@ -48,40 +45,9 @@ class ChatColumn(QWidget):
         """Column height below the top bar: what the composer's cap is a share of."""
         return self.height() - self._topbar.height()
 
-    def watch_viewport(self, viewport: QWidget) -> None:
-        """The transcript viewport whose mask keeps text out of the overlays."""
-        self._viewport = viewport
-        viewport.installEventFilter(self)
-        self.apply_masks()
-
-    def apply_masks(self) -> None:
-        """Glass: the viewport paints nothing under the top bar or the composer.
-
-        The blur is rendered with IgnoreMask, so the glass still shows blurred text.
-        Solid mode paints everything, so it has no mask.
-        """
-        viewport = self._viewport
-        if viewport is None:
-            return
-        if self.solid_of():
-            viewport.clearMask()
-            return
-        glass = (
-            self._composer.glass_rect()
-            .toRect()
-            .translated(self._composer_rect.topLeft())
-        )
-        region = QRegion(viewport.rect())
-        for zone in (self._top_rect, glass):
-            origin = viewport.mapFrom(self, zone.topLeft())
-            region -= QRegion(QRect(origin, zone.size()))
-        viewport.setMask(region)
-
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
         if watched is self._composer and event.type() == QEvent.Type.LayoutRequest:
             self.relayout()
-        if watched is self._viewport and event.type() == QEvent.Type.Resize:
-            self.apply_masks()
         return False
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt naming
@@ -118,4 +84,3 @@ class ChatColumn(QWidget):
         left = (width - composer_width) // 2 + shadow
         self.glass_changed.emit(left, left + composer_width - 2 * shadow)
         self.insets_changed.emit(top, composer_height)
-        self.apply_masks()
