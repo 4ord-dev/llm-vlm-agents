@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRect
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtCore import QRect, QRectF
+from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -206,3 +206,74 @@ def test_the_composer_is_softer_than_the_pills_and_pills_stay(make_window) -> No
         glass.backdrop_downscale,
         glass.backdrop_passes,
     )
+
+
+COMPOSER_MIN_CONTRAST = 4.5
+_SAMPLE_SIZE = (400, 120)
+_SAMPLE_RADIUS = 16.0
+_SRGB_LINEAR_KNEE = 0.03928
+
+
+def _luminance(red: float, green: float, blue: float) -> float:
+    def linear(channel: float) -> float:
+        value = channel / 255
+        if value <= _SRGB_LINEAR_KNEE:
+            return value / 12.92
+        return ((value + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+
+
+def _contrast(first: float, second: float) -> float:
+    light, dark = max(first, second), min(first, second)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def _glass_over_white(tint) -> QImage:
+    from agent_project.gui.backdrop import paint_glass
+
+    white = QPixmap(*_SAMPLE_SIZE)
+    white.fill(QColor("white"))
+    image = QImage(*_SAMPLE_SIZE, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(QColor("white"))
+    painter = QPainter(image)
+    paint_glass(
+        painter,
+        QRectF(0, 0, *_SAMPLE_SIZE),
+        _SAMPLE_RADIUS,
+        white,
+        TOKENS.glass_stroke,
+        tint,
+    )
+    painter.end()
+    return image
+
+
+def _mean_luminance(image: QImage) -> float:
+    inner = image.copy(QRect(40, 20, 320, 80))
+    pixels = [
+        inner.pixelColor(x, y)
+        for x in range(0, inner.width(), 8)
+        for y in range(0, inner.height(), 8)
+    ]
+    count = len(pixels)
+    return _luminance(
+        sum(c.red() for c in pixels) / count,
+        sum(c.green() for c in pixels) / count,
+        sum(c.blue() for c in pixels) / count,
+    )
+
+
+def test_the_composer_text_reads_over_a_white_message(qapp) -> None:
+    text = TOKENS.text_primary
+    text_luminance = _luminance(*text[:3])
+    dark = _mean_luminance(_glass_over_white(TOKENS.glass.composer_tint))
+    assert _contrast(text_luminance, dark) >= COMPOSER_MIN_CONTRAST
+
+
+def test_the_pills_keep_the_light_tint(qapp) -> None:
+    from agent_project.gui.backdrop import _tint
+
+    gradient = _tint(QRectF(0, 0, *_SAMPLE_SIZE))
+    colour = gradient.stops()[0][1]
+    assert colour.toTuple()[:3] == tuple(TOKENS.glass_tint[:3])

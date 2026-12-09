@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QFrame, QWidget
 from agent_project.gui import paint_debug
 from agent_project.gui.backdrop import BackdropBlur, paint_glass
 from agent_project.gui.shadow import shadow_pixmap
-from agent_project.gui.theme import TOKENS, qt_color
+from agent_project.gui.theme import TOKENS, Rgba, qt_color
 
 
 def paint_backdrop(widget: QWidget, solid: bool) -> None:
@@ -56,7 +56,7 @@ class GlassPanel(QFrame):
         self._native_glass = False
         self._highlight = False
         self._backdrop: BackdropBlur | None = None
-        self._tint_alpha: int | None = None
+        self._tint: Rgba | None = None
         margin = shadow_px
         self.setContentsMargins(margin, margin, margin, margin)
 
@@ -65,11 +65,11 @@ class GlassPanel(QFrame):
         backdrop: BackdropBlur,
         downscale: int | None = None,
         passes: int | None = None,
-        tint_alpha: int | None = None,
+        tint: Rgba | None = None,
     ) -> None:
         """Blur the chat text scrolling under this panel instead of a flat fill."""
         self._backdrop = backdrop
-        self._tint_alpha = tint_alpha
+        self._tint = tint
         backdrop.register(self, self.glass_rect, downscale, passes)
 
     def set_solid(self, solid: bool) -> None:
@@ -101,7 +101,7 @@ class GlassPanel(QFrame):
                 self._radius,
                 self._backdrop.pixmap(self),
                 TOKENS.accent if self._highlight else self._stroke(),
-                self._tint_alpha,
+                self._tint,
             )
             painter.end()
             return

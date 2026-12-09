@@ -43,7 +43,7 @@ class ComposerPanel(GlassPanel):
             backdrop,
             glass.composer_backdrop_downscale,
             glass.composer_backdrop_passes,
-            glass.composer_tint_alpha,
+            glass.composer_tint,
         )
 
     def __init__(

@@ -33,7 +33,7 @@ from PySide6.QtWidgets import QAbstractScrollArea, QWidget
 
 from agent_project.gui import paint_debug
 from agent_project.gui.shadow import soften
-from agent_project.gui.theme import TOKENS, qt_color
+from agent_project.gui.theme import TOKENS, Rgba, qt_color
 
 # What changes the picture under the glass; a plain repaint does not.
 CONTENT_EVENTS = frozenset(
@@ -196,7 +196,7 @@ def paint_glass(
     radius: float,
     blurred: QPixmap | None,
     stroke: tuple[int, int, int, int],
-    tint_alpha: int | None = None,
+    tint: Rgba | None = None,
 ) -> None:
     """Blur clipped to the rounded rect, a light tint that fades down, a stroke."""
     path = QPainterPath()
@@ -205,17 +205,15 @@ def paint_glass(
     painter.setClipPath(path)
     if blurred is not None:
         painter.drawPixmap(rect.topLeft(), blurred)
-    painter.fillPath(path, _tint(rect, tint_alpha))
+    painter.fillPath(path, _tint(rect, tint))
     painter.restore()
     painter.setPen(QPen(qt_color(stroke), 1.0))
     painter.drawPath(path)
 
 
-def _tint(rect: QRectF, tint_alpha: int | None = None) -> QLinearGradient:
-    """The light tint, a little denser at the top and lighter at the bottom."""
-    red, green, blue, alpha = TOKENS.glass_tint
-    if tint_alpha is not None:
-        alpha = tint_alpha
+def _tint(rect: QRectF, tint: Rgba | None = None) -> QLinearGradient:
+    """The tint (light by default), a little denser at the top, lighter below."""
+    red, green, blue, alpha = TOKENS.glass_tint if tint is None else tint
     spread = TOKENS.glass.tint_gradient_alpha
     gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
     gradient.setColorAt(0.0, QColor(red, green, blue, min(alpha + spread, 255)))

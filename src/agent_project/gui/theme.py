@@ -132,7 +132,7 @@ class GlassScale:
     backdrop_passes: int = 3
     composer_backdrop_downscale: int = 12
     composer_backdrop_passes: int = 4
-    composer_tint_alpha: int = 56
+    composer_tint: Rgba = (10, 12, 18, 150)
     glass_base_alpha: int = 28
 
 
