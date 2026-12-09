@@ -6,6 +6,9 @@ flash black. Only macOS needs this; other platforms show at once.
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
+
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QWidget
@@ -13,6 +16,8 @@ from PySide6.QtWidgets import QWidget
 from agent_project.consts import (
     GUI_REVEAL_FADE_MS,
     GUI_REVEAL_FRAMES,
+    GUI_REVEAL_KEY_TIMEOUT_MS,
+    GUI_REVEAL_RESTORE_FADE_MS,
     GUI_REVEAL_TIMEOUT_MS,
 )
 from agent_project.gui import paint_debug
@@ -25,9 +30,17 @@ NATIVE_GLASS_PLATFORM = "cocoa"
 class FirstFrameReveal(QObject):
     """Opacity 0 on show; after the first paint and a couple of frames, fade to 1."""
 
-    def __init__(self, window: QWidget, armed: bool | None = None) -> None:
+    def __init__(
+        self,
+        window: QWidget,
+        armed: bool | None = None,
+        key_of: Callable[[], bool] | None = None,
+    ) -> None:
         super().__init__(window)
         self._window = window
+        self._key_of = key_of or (lambda: True)
+        self._waiting_since = 0.0
+        self._fade_ms = GUI_REVEAL_FADE_MS
         self._armed = (
             QGuiApplication.platformName() == NATIVE_GLASS_PLATFORM
             if armed is None
@@ -38,12 +51,23 @@ class FirstFrameReveal(QObject):
 
     def on_show(self) -> None:
         """Hide the pixels (opacity 0) until the first paint has happened."""
+        self._begin(GUI_REVEAL_FADE_MS)
+
+    def on_restore(self) -> None:
+        """Back from the Dock: the content is still there, so wait only for the key."""
+        if self._begin(GUI_REVEAL_RESTORE_FADE_MS):
+            self.on_painted()
+
+    def _begin(self, fade_ms: int) -> bool:
         if not self._armed or self._waiting:
-            return
+            return False
+        self._fade_ms = fade_ms
+        self._waiting_since = time.monotonic()
         self._waiting = True
         self._frames = 0
         self._set_opacity(0.0)
         QTimer.singleShot(GUI_REVEAL_TIMEOUT_MS, self, self._give_up)
+        return True
 
     def _set_opacity(self, value: float) -> None:
         paint_debug.log(f"reveal: setWindowOpacity({value:.2f})")
@@ -59,6 +83,9 @@ class FirstFrameReveal(QObject):
     def _count_frame(self) -> None:
         self._frames += 1
         if self._frames <= GUI_REVEAL_FRAMES:
+            return
+        waited_ms = (time.monotonic() - self._waiting_since) * 1000
+        if not self._key_of() and waited_ms < GUI_REVEAL_KEY_TIMEOUT_MS:
             return
         frame_clock().unsubscribe(self._count_frame)
         self._fade_in()
@@ -81,6 +108,6 @@ class FirstFrameReveal(QObject):
             0.0,
             1.0,
             self._set_opacity,
-            GUI_REVEAL_FADE_MS,
+            self._fade_ms,
             key="reveal",
         )

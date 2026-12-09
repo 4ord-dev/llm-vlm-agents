@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import importlib
+import os
 import sys
 from typing import Any
 
@@ -19,6 +20,9 @@ from PySide6.QtWidgets import QWidget
 from agent_project.consts import (
     DWM_BACKDROP_ATTRIBUTE,
     DWM_BACKDROP_MICA,
+    GLASS_KIND_ENV,
+    GLASS_KIND_GLASS,
+    GLASS_KIND_VIBRANCY,
     GLASS_LIBRARY_MODULE,
     GLASS_NATIVE_PLATFORM,
     GLASS_STATUS_ATTACH_FAILED,
@@ -85,16 +89,50 @@ def effect_views(root: Any) -> list[Any]:
     return found
 
 
+_STATE_HINTS = ("state", "active", "key", "emphasi")
+
+
 def keep_effects_active(root: Any) -> int:
     """Vibrancy views follow the window's key state by default, so they draw flat
     grey until the window becomes key. Force them active; returns how many.
+
+    A Liquid Glass view (`NSGlassEffectView`) has no such setting; it is only
+    counted when it has one. With the debug switch on, every view is described.
     """
     forced = 0
     for view in effect_views(root):
-        if hasattr(view, "setState_"):
+        settable = hasattr(view, "setState_")
+        if paint_debug.enabled():
+            hints = [m for m in dir(view) if any(k in m.lower() for k in _STATE_HINTS)]
+            paint_debug.log(
+                f"glass view {type(view).__name__} setState_={settable} hints={hints}"
+            )
+        if settable:
             view.setState_(NS_VISUAL_EFFECT_ACTIVE)
             forced += 1
     return forced
+
+
+def choose_glass_kind(requested: str, glass_class: Any | None) -> str:
+    """`glass` (Liquid Glass) or `vibrancy` (an always-active NSVisualEffectView).
+
+    Liquid Glass cannot be kept active when the window is not key, so unless the
+    owner asks for it by name, a glass class without `setState_` means vibrancy.
+    """
+    if requested in (GLASS_KIND_GLASS, GLASS_KIND_VIBRANCY):
+        return requested
+    if glass_class is not None and not hasattr(glass_class, "setState_"):
+        return GLASS_KIND_VIBRANCY
+    return GLASS_KIND_GLASS
+
+
+def _appkit_glass_class() -> Any | None:
+    if QGuiApplication.platformName() != GLASS_NATIVE_PLATFORM:
+        return None
+    try:
+        return getattr(importlib.import_module("AppKit"), "NSGlassEffectView", None)
+    except Exception:  # noqa: BLE001 - pyobjc is optional
+        return None
 
 
 def native_glass_possible(setting: str) -> bool:
@@ -203,6 +241,14 @@ class GlassController:
         self._activated = True
         paint_debug.log("glass: activate start")
         self._prepare_native(window)
+        kind = choose_glass_kind(
+            os.environ.get(GLASS_KIND_ENV, ""), _appkit_glass_class()
+        )
+        if kind == GLASS_KIND_VIBRANCY and pyobjc_available():
+            self.window_active = self._apply_fallback(window)
+            self._kind = "NSVisualEffectView"
+            self._keep_active(window)
+            return
         if self._library is None:
             if self._fallback:
                 self.window_active = self._apply_fallback(window)
@@ -235,6 +281,31 @@ class GlassController:
             native = objc.objc_object(c_void_p=int(window.winId())).window()
             keep_effects_active(native.contentView().superview())
         except Exception:  # noqa: BLE001 - the painted look still works
+            return
+
+    def is_key(self, window: QWidget) -> bool:
+        """The native window is key. True when it cannot be asked (no Cocoa)."""
+        if QGuiApplication.platformName() != GLASS_NATIVE_PLATFORM:
+            return True
+        try:
+            objc = importlib.import_module("objc")
+            native = objc.objc_object(c_void_p=int(window.winId())).window()
+            return bool(native.isKeyWindow())
+        except Exception:  # noqa: BLE001
+            return True
+
+    @staticmethod
+    def make_key(window: QWidget) -> None:
+        """Ask macOS to make the window key now, so its glass is not drawn inactive."""
+        if QGuiApplication.platformName() != GLASS_NATIVE_PLATFORM:
+            return
+        try:
+            objc = importlib.import_module("objc")
+            appkit = importlib.import_module("AppKit")
+            native = objc.objc_object(c_void_p=int(window.winId())).window()
+            appkit.NSApp.activateIgnoringOtherApps_(True)
+            native.makeKeyAndOrderFront_(None)
+        except Exception:  # noqa: BLE001 - the window is simply shown as before
             return
 
     @staticmethod

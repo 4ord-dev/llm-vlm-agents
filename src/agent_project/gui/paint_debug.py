@@ -101,7 +101,7 @@ def _native_snapshot(window) -> str:
     )
 
 
-def log_native_timeline(window) -> None:
+def log_native_timeline(window, reason: str = "show") -> None:
     """After a show, log the native window state at fixed delays (macOS, debug only).
 
     Finds out why the glass goes missing for a moment after the open animation.
@@ -112,9 +112,9 @@ def log_native_timeline(window) -> None:
 
         def snapshot(delay: int = delay) -> None:
             try:
-                log(f"timeline +{delay} ms: {_native_snapshot(window)}")
+                log(f"timeline[{reason}] +{delay} ms: {_native_snapshot(window)}")
             except Exception as error:  # noqa: BLE001 - debugging aid only
-                log(f"timeline +{delay} ms unavailable: {error}")
+                log(f"timeline[{reason}] +{delay} ms unavailable: {error}")
 
         QTimer.singleShot(delay, window, snapshot)
 

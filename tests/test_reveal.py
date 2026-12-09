@@ -194,3 +194,58 @@ def test_vibrancy_views_are_forced_active_so_a_background_window_keeps_its_glass
     views = [FakeEffectView(), FakeEffectView()]
     assert keep_effects_active(Root(views)) == len(views)
     assert all(view.states == [NS_VISUAL_EFFECT_ACTIVE] for view in views)
+
+
+KEY_WAIT_MS = 250
+
+
+def _armed(widget, key_of) -> FirstFrameReveal:
+    return FirstFrameReveal(widget, armed=True, key_of=key_of)
+
+
+def test_the_reveal_waits_for_the_key_window_then_fades(qapp, still_motion) -> None:
+    widget = QWidget()
+    widget.show()
+    key = {"on": False}
+    reveal = _armed(widget, lambda: key["on"])
+    reveal.on_show()
+    reveal.on_painted()
+    QTest.qWait(KEY_WAIT_MS)
+    assert widget.windowOpacity() == 0.0
+    key["on"] = True
+    _wait(lambda: widget.windowOpacity() == 1.0)
+    assert widget.windowOpacity() == 1.0
+    widget.close()
+
+
+def test_the_reveal_gives_up_waiting_for_the_key_after_the_timeout(
+    qapp, still_motion, monkeypatch
+) -> None:
+    from agent_project.gui import reveal as reveal_module
+
+    monkeypatch.setattr(reveal_module, "GUI_REVEAL_KEY_TIMEOUT_MS", 0)
+    widget = QWidget()
+    widget.show()
+    reveal = _armed(widget, lambda: False)
+    reveal.on_show()
+    reveal.on_painted()
+    _wait(lambda: widget.windowOpacity() == 1.0)
+    assert widget.windowOpacity() == 1.0
+    widget.close()
+
+
+def test_a_restore_hides_the_window_again_until_it_is_key(qapp, still_motion) -> None:
+    widget = QWidget()
+    widget.show()
+    key = {"on": True}
+    reveal = _armed(widget, lambda: key["on"])
+    reveal.on_show()
+    reveal.on_painted()
+    _wait(lambda: widget.windowOpacity() == 1.0)
+    key["on"] = False
+    reveal.on_restore()
+    assert widget.windowOpacity() == 0.0
+    key["on"] = True
+    _wait(lambda: widget.windowOpacity() == 1.0)
+    assert widget.windowOpacity() == 1.0
+    widget.close()

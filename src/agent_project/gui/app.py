@@ -220,7 +220,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._last_section = SECTION_CHATS
         self._glass_started = False
         self._painted_since_show = False
-        self._reveal = FirstFrameReveal(self)
+        self._reveal = FirstFrameReveal(self, key_of=lambda: self._glass.is_key(self))
         self._safe_top: int | None = None
         self._timer = QTimer(self)
         self._timer.setInterval(GUI_STEPS_TICK_MS)
@@ -455,6 +455,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         paint_debug.log_native(self)
         paint_debug.log_native_timeline(self)
         self._painted_since_show = False
+        self._glass.make_key(self)
         self._reveal.on_show()
         self._update_safe_area()
         if self._glass_started:
@@ -463,6 +464,9 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         handle = self.windowHandle()
         if handle is not None:
             handle.screenChanged.connect(lambda _screen: self._update_safe_area())
+            QApplication.instance().applicationStateChanged.connect(
+                lambda _state: paint_debug.log_native_timeline(self, "app state")
+            )
             if paint_debug.enabled():
                 handle.installEventFilter(paint_debug.ExposeLogger(self))
         self._glass.activate(self, TOKENS.radii.window)
@@ -471,8 +475,14 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def changeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().changeEvent(event)
-        if event.type() == QEvent.Type.WindowStateChange:
-            paint_debug.log(f"changeEvent WindowStateChange {self.windowState()}")
+        if event.type() != QEvent.Type.WindowStateChange:
+            return
+        paint_debug.log(f"changeEvent WindowStateChange {self.windowState()}")
+        paint_debug.log_native_timeline(self, "state change")
+        was_minimised = bool(event.oldState() & Qt.WindowState.WindowMinimized)
+        if was_minimised and not self.isMinimized():
+            self._glass.make_key(self)
+            self._reveal.on_restore()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         if not self._painted_since_show:

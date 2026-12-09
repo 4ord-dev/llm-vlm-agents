@@ -109,3 +109,49 @@ def test_slider_pushes_native_alpha(make_window) -> None:
     dialog._push_intensity()
     assert seen == [30]
     assert 0 < native_alpha(30) < native_alpha(100)
+
+
+class _FakeView:
+    def __init__(self, with_state: bool) -> None:
+        self.states: list[int] = []
+        if with_state:
+            self.setState_ = self.states.append  # noqa: N815 - Cocoa naming
+
+    def subviews(self) -> list:
+        return []
+
+
+class _Root:
+    def __init__(self, views: list) -> None:
+        self._views = views
+
+    def subviews(self) -> list:
+        return self._views
+
+
+def _named(name: str, view: _FakeView) -> _FakeView:
+    view.__class__ = type(name, (_FakeView,), {})
+    return view
+
+
+def test_keep_effects_active_counts_only_views_that_can_be_forced() -> None:
+    plain = _named("NSVisualEffectView", _FakeView(with_state=True))
+    glassy = _named("NSGlassEffectView", _FakeView(with_state=False))
+    assert glass.keep_effects_active(_Root([plain, glassy])) == 1
+    assert plain.states == [glass.NS_VISUAL_EFFECT_ACTIVE]
+    assert glass.keep_effects_active(_Root([glassy])) == 0
+
+
+def test_a_glass_class_without_state_defaults_to_vibrancy() -> None:
+    class NSGlassEffectView:  # no setState_, as on macOS 26
+        pass
+
+    class WithState:
+        def setState_(self, state) -> None:  # noqa: N802 - Cocoa naming
+            pass
+
+    assert glass.choose_glass_kind("", NSGlassEffectView) == "vibrancy"
+    assert glass.choose_glass_kind("", WithState) == "glass"
+    assert glass.choose_glass_kind("", None) == "glass"
+    assert glass.choose_glass_kind("glass", NSGlassEffectView) == "glass"
+    assert glass.choose_glass_kind("vibrancy", None) == "vibrancy"
