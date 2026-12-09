@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 from PySide6.QtTest import QTest
 
 from agent_project.gui import transcript_fade
@@ -178,3 +179,70 @@ def test_an_animation_rebuilds_at_most_once_per_frame(make_window, qapp) -> None
     window._log.add_agent("hello " * 20)
     QTest.qWait(BUBBLE_ANIMATION_MS)
     assert backdrop.builds() - before <= BUBBLE_ANIMATION_MS // FRAME_MS + 1
+
+
+RETINA = 2.0
+HIGH_DENSITY_SIZE = (200, 400)
+
+
+def _white_pixmap(width: int, height: int) -> QPixmap:
+    """A pixmap with an alpha channel (as Qt's effect sources have), density 2."""
+    pixmap = QPixmap(width, height)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.fillRect(pixmap.rect(), QColor("white"))
+    painter.end()
+    pixmap.setDevicePixelRatio(RETINA)
+    return pixmap
+
+
+def _edge_ramp(rows: int) -> QImage:
+    ramp = QImage(1, rows, QImage.Format.Format_ARGB32_Premultiplied)
+    for row in range(rows):
+        edge = min(row, rows - 1 - row) / (rows / 10)
+        ramp.setPixel(0, row, edge_alpha(edge) << 24)
+    return ramp
+
+
+def _alphas(target) -> list[int]:
+    image = target.toImage() if hasattr(target, "toImage") else target
+    return [image.pixelColor(10, row).alpha() for row in range(image.height())]
+
+
+def test_apply_ramp_reaches_both_borders_on_a_retina_pixmap() -> None:
+    pixmap = _white_pixmap(*HIGH_DENSITY_SIZE)
+    transcript_fade.apply_ramp(pixmap, _edge_ramp(HIGH_DENSITY_SIZE[1]))
+    column = _alphas(pixmap)
+    assert column[0] == 0 and column[-1] == 0
+    assert column[len(column) // 2] == FULL_ALPHA
+    assert 0 < column[len(column) // 20] < FULL_ALPHA
+
+
+def test_apply_ramp_reaches_both_borders_on_a_retina_image() -> None:
+    image = QImage(*HIGH_DENSITY_SIZE, QImage.Format.Format_ARGB32_Premultiplied)
+    image.setDevicePixelRatio(RETINA)
+    image.fill(QColor("white"))
+    transcript_fade.apply_ramp(image, _edge_ramp(HIGH_DENSITY_SIZE[1]))
+    column = _alphas(image)
+    assert column[0] == 0 and column[-1] == 0
+    assert column[len(column) // 2] == FULL_ALPHA
+
+
+def test_the_effect_fades_the_last_device_row_at_double_density(
+    make_window, qapp, monkeypatch
+) -> None:
+    window = _glass_window(make_window, qapp, SIZES[0])
+    captured: list[QImage] = []
+    original = transcript_fade.apply_ramp
+
+    def spy(target, ramp) -> None:
+        original(target, ramp)
+        captured.append(target.copy() if isinstance(target, QImage) else target)
+
+    monkeypatch.setattr(transcript_fade, "apply_ramp", spy)
+    source = _white_pixmap(window._log.width() * 2, window._log.height() * 2)
+    effect = window._log.graphicsEffect()
+    monkeypatch.setattr(effect, "sourcePixmap", lambda *_a, **_k: source)
+    window._log.grab()
+    last = captured[-1]
+    assert last.pixelColor(10, last.height() - 1).alpha() == 0

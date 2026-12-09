@@ -10,7 +10,7 @@ a bubble rising, a caret blinking or a panel sliding never shows a stale copy.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, QPoint, QRectF, Qt
+from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QSizeF, Qt
 from PySide6.QtGui import QImage, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import QAbstractScrollArea, QGraphicsEffect, QWidget
 
@@ -18,13 +18,37 @@ from agent_project.gui.edge_dissolve import FULL_ALPHA, edge_alpha
 from agent_project.gui.theme import TOKENS
 
 
+def apply_ramp(target: QImage | QPixmap, ramp: QImage) -> None:
+    """Multiply the alpha of `target` by `ramp` (1 pixel wide, one pixel per row).
+
+    A painter on a high-density target works in logical units, so the ramp is
+    stretched over the logical size; its first and last rows land on the
+    target's first and last device rows.
+    """
+    logical = QSizeF(target.width(), target.height()) / target.devicePixelRatio()
+    painter = QPainter(target)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    painter.drawImage(QRectF(QPointF(0, 0), logical), ramp)
+    painter.end()
+
+
+def solid_rows(ramp: QImage) -> tuple[int, int]:
+    """First row of the fully opaque middle and the row after its last row."""
+    rows = ramp.height()
+    opaque = [row for row in range(rows) if ramp.pixel(0, row) >> 24 == FULL_ALPHA]
+    if not opaque:
+        return rows, rows
+    return opaque[0], opaque[-1] + 1
+
+
 class _FadeEffect(QGraphicsEffect):
-    """Draws the live source with its alpha multiplied by the cached ramp."""
+    """Draws the live source; only its top and bottom bands are shaped by the ramp."""
 
     def __init__(self, parent: QObject, fade: TranscriptFade) -> None:
         super().__init__(parent)
         self._fade = fade
         self._ramp: QImage | None = None
+        self._solid: tuple[int, int] = (0, 0)
         self._ramp_key: tuple | None = None
 
     def draw(self, painter: QPainter) -> None:
@@ -32,23 +56,37 @@ class _FadeEffect(QGraphicsEffect):
         pixmap = self.sourcePixmap(device)
         if pixmap.isNull():
             return
-        offset = self.sourceBoundingRect(device).topLeft().toPoint()
+        offset = self.sourceBoundingRect(device).topLeft()
         ratio = pixmap.devicePixelRatio()
         rows = pixmap.height()
         key = (rows, ratio, *self._fade.window_geometry())
         if key != self._ramp_key or self._ramp is None:
             self._ramp = self._fade.ramp_image(rows, ratio)
+            self._solid = solid_rows(self._ramp)
             self._ramp_key = key
-        faded = QPixmap(pixmap)
-        shaper = QPainter(faded)
-        shaper.setCompositionMode(
-            QPainter.CompositionMode.CompositionMode_DestinationIn
-        )
-        shaper.drawImage(QRectF(0, 0, faded.width(), rows), self._ramp)
-        shaper.end()
+        image = pixmap.toImage()
+        width = image.width()
         painter.save()
         painter.setWorldTransform(QTransform())
-        painter.drawPixmap(offset, faded)
+        first, end = self._solid
+        for start, stop, shaped in (
+            (0, first, True),
+            (first, end, False),
+            (end, rows, True),
+        ):
+            if stop <= start:
+                continue
+            band = image.copy(0, start, width, stop - start)
+            if shaped:
+                band = band.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+                apply_ramp(band, self._ramp.copy(0, start, 1, stop - start))
+            target = QRectF(
+                offset.x(),
+                offset.y() + start / ratio,
+                width / ratio,
+                (stop - start) / ratio,
+            )
+            painter.drawImage(target, band)
         painter.restore()
 
 
@@ -103,10 +141,5 @@ class TranscriptFade(QObject):
         """`image` (the scroll area's size) with the ramp on its alpha."""
         result = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
         ramp = self.ramp_image(image.height(), image.devicePixelRatio())
-        painter = QPainter(result)
-        painter.setCompositionMode(
-            QPainter.CompositionMode.CompositionMode_DestinationIn
-        )
-        painter.drawImage(QRectF(0, 0, result.width(), result.height()), ramp)
-        painter.end()
+        apply_ramp(result, ramp)
         return result
