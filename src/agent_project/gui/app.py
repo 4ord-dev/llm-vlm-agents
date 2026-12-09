@@ -133,6 +133,7 @@ from agent_project.gui.popups import GlassMenu, install_tooltips
 from agent_project.gui.ports_panel import PortsPanel
 from agent_project.gui.print_card import PrintCard
 from agent_project.gui.rail_sections import build_sections
+from agent_project.gui.reveal import FirstFrameReveal
 from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.shell_layout import ShellLayout
 from agent_project.gui.side_dock import SideDock
@@ -212,6 +213,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._last_section = SECTION_CHATS
         self._glass_started = False
         self._painted_since_show = False
+        self._reveal = FirstFrameReveal(self)
         self._safe_top: int | None = None
         self._timer = QTimer(self)
         self._timer.setInterval(GUI_STEPS_TICK_MS)
@@ -338,6 +340,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._column.insets_changed.connect(self._empty.set_insets)
         self._backdrop = BackdropBlur(self._log)
         self._backdrop.solid_of = lambda: self._solid_look
+        self._backdrop.ready_of = lambda: self._painted_since_show
         self._composer.set_backdrop(self._backdrop)
         self._topbar.set_backdrop(self._backdrop)
         self._column.setParent(self)
@@ -426,7 +429,9 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().showEvent(event)
         paint_debug.log("showEvent")
+        paint_debug.log_native(self)
         self._painted_since_show = False
+        self._reveal.on_show()
         self._update_safe_area()
         if self._glass_started:
             return
@@ -448,6 +453,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         if not self._painted_since_show:
             self._painted_since_show = True
             paint_debug.log("first paint after show")
+            self._backdrop.invalidate()
+            self._reveal.on_painted()
         if self._glass.window_active and not self._solid_look:
             paint_glass_base(self)
             return

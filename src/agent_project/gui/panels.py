@@ -6,6 +6,7 @@ from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QWidget
 
+from agent_project.gui import paint_debug
 from agent_project.gui.backdrop import BackdropBlur, paint_glass
 from agent_project.gui.shadow import shadow_pixmap
 from agent_project.gui.theme import TOKENS, qt_color
@@ -30,8 +31,10 @@ def paint_glass_base(widget: QWidget) -> None:
 
     Without it the translucent window has no pixels until the first real paint.
     """
+    if paint_debug.no_veil():
+        return
     painter = QPainter(widget)
-    veil = qt_color(TOKENS.bg_bottom)
+    veil = qt_color(TOKENS.glass_tint)
     veil.setAlpha(TOKENS.glass.glass_base_alpha)
     painter.fillRect(widget.rect(), veil)
     painter.end()

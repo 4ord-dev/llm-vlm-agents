@@ -31,6 +31,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QAbstractScrollArea, QWidget
 
+from agent_project.gui import paint_debug
 from agent_project.gui.shadow import soften
 from agent_project.gui.theme import TOKENS, qt_color
 
@@ -73,9 +74,12 @@ class BackdropBlur(QObject):
         for widget in self._watched:
             widget.installEventFilter(self)
         self.solid_of: Callable[[], bool] = lambda: False
+        self.ready_of: Callable[[], bool] = lambda: True
 
     def register(self, target: QWidget, rect_of: Callable[[], QRectF]) -> None:
         """Blur what lies under `rect_of()` (target coordinates)."""
+        if paint_debug.no_backdrop():
+            return
         self._slots[target] = _Slot(rect_of)
         self.invalidate()
 
@@ -123,6 +127,8 @@ class BackdropBlur(QObject):
 
     def _rebuild(self) -> None:
         self._pending = False
+        if not self.ready_of():
+            return
         _state["builds"] += 1
         for target, slot in self._slots.items():
             if not target.isVisible():

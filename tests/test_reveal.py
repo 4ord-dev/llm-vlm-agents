@@ -1,0 +1,125 @@
+"""First-frame reveal and the black-flash bisect switches (headless parts)."""
+
+from __future__ import annotations
+
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QWidget
+
+from agent_project.consts import (
+    GUI_NO_BACKDROP_ENV,
+    GUI_NO_EDGE_ENV,
+    GUI_NO_VEIL_ENV,
+    GUI_REVEAL_FADE_MS,
+    GUI_REVEAL_FRAMES,
+)
+from agent_project.gui import backdrop, paint_debug
+from agent_project.gui.frame_clock import frame_clock
+from agent_project.gui.reveal import FirstFrameReveal
+from agent_project.gui.theme import TOKENS
+
+WAIT_STEP_MS = 20
+WAIT_STEPS = 80
+MAX_VEIL_ALPHA = 28
+
+
+def _wait(until) -> None:
+    for _ in range(WAIT_STEPS):
+        if until():
+            return
+        QTest.qWait(WAIT_STEP_MS)
+
+
+def _opacities(widget: QWidget, reveal: FirstFrameReveal) -> list[float]:
+    seen: list[float] = []
+    reveal.on_show()
+    seen.append(widget.windowOpacity())
+    reveal.on_painted()
+    for _ in range(WAIT_STEPS):
+        QTest.qWait(WAIT_STEP_MS)
+        seen.append(widget.windowOpacity())
+        if seen[-1] >= 1.0:
+            break
+    return seen
+
+
+def test_opacity_is_zero_until_painted_then_rises_monotonically(
+    qapp, still_motion
+) -> None:
+    import agent_project.gui.motion as motion
+
+    motion.set_enabled(True)
+    widget = QWidget()
+    widget.show()
+    reveal = FirstFrameReveal(widget, armed=True)
+    try:
+        seen = _opacities(widget, reveal)
+    finally:
+        motion.set_enabled(False)
+    assert seen[0] == 0.0 and seen[-1] == 1.0
+    assert seen == sorted(seen)
+    widget.close()
+
+
+def test_an_unarmed_reveal_never_touches_the_opacity(qapp) -> None:
+    widget = QWidget()
+    reveal = FirstFrameReveal(widget, armed=False)
+    reveal.on_show()
+    reveal.on_painted()
+    assert widget.windowOpacity() == 1.0
+
+
+def test_the_reveal_waits_the_configured_frames_and_leaves_the_clock(qapp) -> None:
+    widget = QWidget()
+    widget.show()
+    reveal = FirstFrameReveal(widget, armed=True)
+    reveal.on_show()
+    before = frame_clock().listeners()
+    reveal.on_painted()
+    assert frame_clock().listeners() == before + 1
+    _wait(lambda: frame_clock().listeners() == before)
+    assert frame_clock().listeners() == before
+    assert GUI_REVEAL_FRAMES >= 1 and GUI_REVEAL_FADE_MS > 0
+    widget.close()
+
+
+def test_the_veil_is_never_darker_than_the_background_bottom() -> None:
+    assert TOKENS.glass.glass_base_alpha <= MAX_VEIL_ALPHA
+    veil = TOKENS.glass_tint[:3]
+    assert sum(veil) >= sum(TOKENS.bg_bottom[:3])
+
+
+def test_no_blur_is_built_before_the_first_paint(make_window) -> None:
+    window = make_window()
+    before = backdrop.builds()
+    window._backdrop.invalidate()
+    QApplication.processEvents()
+    assert backdrop.builds() == before or window._painted_since_show
+    window.show()
+    for _ in range(6):
+        QApplication.processEvents()
+    assert window._painted_since_show
+
+
+def test_the_bisect_switches_read_the_environment(monkeypatch) -> None:
+    for name, check in (
+        (GUI_NO_BACKDROP_ENV, paint_debug.no_backdrop),
+        (GUI_NO_VEIL_ENV, paint_debug.no_veil),
+        (GUI_NO_EDGE_ENV, paint_debug.no_edge),
+    ):
+        monkeypatch.delenv(name, raising=False)
+        assert not check()
+        monkeypatch.setenv(name, "1")
+        assert check()
+
+
+def test_no_edge_hides_the_dissolve_strips(make_window, monkeypatch) -> None:
+    monkeypatch.setenv(GUI_NO_EDGE_ENV, "1")
+    window = make_window()
+    window.show()
+    QApplication.processEvents()
+    strips = [
+        child
+        for child in window._column.children()
+        if type(child).__name__ == "EdgeDissolve"
+    ]
+    assert strips and not any(strip.isVisible() for strip in strips)

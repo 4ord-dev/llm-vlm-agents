@@ -8,6 +8,7 @@ from PySide6.QtCore import QEvent, QObject, Signal
 from PySide6.QtWidgets import QWidget
 
 from agent_project.consts import GUI_COLUMN_STRETCH
+from agent_project.gui import paint_debug
 from agent_project.gui.edge_dissolve import EdgeDissolve
 from agent_project.gui.theme import TOKENS
 
@@ -33,6 +34,8 @@ class ChatColumn(QWidget):
         self.solid_of: Callable[[], bool] = lambda: True
         self._dissolve_top = self._dissolve(at_top=True)
         self._dissolve_bottom = self._dissolve(at_top=False)
+        for strip in (self._dissolve_top, self._dissolve_bottom):
+            strip.setVisible(not paint_debug.no_edge())
         body.lower()
         self._dissolve_top.stackUnder(topbar)
         self._dissolve_bottom.stackUnder(composer)

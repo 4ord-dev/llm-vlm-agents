@@ -754,7 +754,7 @@ changing an existing file asks the owner (`overwrite` grant, one per call).
 
 | Tool | Class | Notes |
 |---|---|---|
-| `create_document(path, title?, blocks[])` | reversible | `.docx`; blocks: heading, paragraph (bold/italic), bullets, numbered, table, page_break, image; never replaces a file |
+| `create_document(path, title?, blocks[])` | reversible | `.docx`; blocks: heading and paragraph (`text`), bullets and numbered (`items`), table (`rows`), page_break, image (`path`); `value`/`content`/`body` are accepted for the text, items or rows, cells may be numbers; errors name the expected shape; never replaces a file |
 | `read_document(path, offset?, limit?)` | read | numbered blocks and text, 50 per page |
 | `edit_document(path, ops[])` | asks | `append`, `replace_text(find, replace, count?)`, `insert_after_heading`, `delete_paragraph(index)` |
 | `create_spreadsheet(path, sheets[], header?)` | reversible | `.xlsx`; `"=SUM(B2:B3)"` stays a formula, numeric text becomes a number |
@@ -766,3 +766,18 @@ changing an existing file asks the owner (`overwrite` grant, one per call).
 The GUI shows a small file card (kind, name, what was done, Open) for every file
 the agent writes. Document tools are offered in the app chat; `odt/ods` and
 spreadsheet charts are not supported.
+
+## Debugging the window
+
+| Variable | Effect |
+|---|---|
+| `AGENTIC_DEBUG_PAINT=1` | timestamped show, expose and first-paint events, plus `NSWindow.alphaValue`, `isOpaque` and the glass views' alpha on macOS |
+| `AGENTIC_NO_BACKDROP=1` | no blurred glass behind the composer, model pill and Share |
+| `AGENTIC_NO_VEIL=1` | no light veil over the native glass window |
+| `AGENTIC_NO_EDGE=1` | no dissolving top and bottom edges |
+
+To find what flashes black when the window is shown (for example from the Dock):
+run `uv run agentic-gui` four times and show/hide the window each time: A with no
+switch, B with `AGENTIC_NO_BACKDROP=1`, C with `AGENTIC_NO_VEIL=1`, D with
+`AGENTIC_NO_EDGE=1`. The run where the flash disappears names the layer. On macOS
+the window is shown at opacity 0 and fades in after its first paint.

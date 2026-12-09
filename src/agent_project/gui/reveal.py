@@ -1,0 +1,82 @@
+"""Show the window at opacity 0 and fade it in once its first frame is painted.
+
+A translucent window has no pixels until it has painted; showing it earlier can
+flash black. Only macOS needs this; other platforms show at once.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QObject, QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QWidget
+
+from agent_project.consts import (
+    GUI_REVEAL_FADE_MS,
+    GUI_REVEAL_FRAMES,
+    GUI_REVEAL_TIMEOUT_MS,
+)
+from agent_project.gui import paint_debug
+from agent_project.gui.frame_clock import frame_clock
+from agent_project.gui.motion import animate
+
+NATIVE_GLASS_PLATFORM = "cocoa"
+
+
+class FirstFrameReveal(QObject):
+    """Opacity 0 on show; after the first paint and a couple of frames, fade to 1."""
+
+    def __init__(self, window: QWidget, armed: bool | None = None) -> None:
+        super().__init__(window)
+        self._window = window
+        self._armed = (
+            QGuiApplication.platformName() == NATIVE_GLASS_PLATFORM
+            if armed is None
+            else armed
+        )
+        self._waiting = False
+        self._frames = 0
+
+    def on_show(self) -> None:
+        """Hide the pixels (opacity 0) until the first paint has happened."""
+        if not self._armed or self._waiting:
+            return
+        self._waiting = True
+        self._frames = 0
+        self._window.setWindowOpacity(0.0)
+        QTimer.singleShot(GUI_REVEAL_TIMEOUT_MS, self._give_up)
+
+    def on_painted(self) -> None:
+        """The window painted: wait the frames, then fade in."""
+        if not self._waiting or self._frames:
+            return
+        self._frames = 1
+        frame_clock().subscribe(self._count_frame)
+
+    def _count_frame(self) -> None:
+        self._frames += 1
+        if self._frames <= GUI_REVEAL_FRAMES:
+            return
+        frame_clock().unsubscribe(self._count_frame)
+        self._fade_in()
+
+    def _give_up(self) -> None:
+        """Never leave the window invisible if no paint ever arrives."""
+        if self._waiting:
+            self._finish_wait()
+            self._window.setWindowOpacity(1.0)
+
+    def _finish_wait(self) -> None:
+        self._waiting = False
+        self._frames = 0
+
+    def _fade_in(self) -> None:
+        paint_debug.log("reveal: fade in")
+        self._finish_wait()
+        animate(
+            self._window,
+            0.0,
+            1.0,
+            self._window.setWindowOpacity,
+            GUI_REVEAL_FADE_MS,
+            key="reveal",
+        )
