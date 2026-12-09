@@ -525,6 +525,7 @@ QFrame#bubble-error {{
     border: 1px solid {c["danger_stroke"]};
     border-radius: {r.bubble}px;
 }}
+QLabel#print-problem {{ color: {c["danger"]}; }}
 QFrame#activity {{ background: transparent; border: none; }}
 QToolButton#activity-header {{
     background: transparent;

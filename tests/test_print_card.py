@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtGui import QColor, QImage
+from PySide6.QtTest import QTest
 
 from agent_project.gui.print_card import PrintCard
 from agent_project.printing import spool as spool_module
@@ -16,6 +17,8 @@ _PRINTERS = [
     Printer("Canon_iR", "Canon iR-ADV 4725", False, "idle", "Floor 2"),
 ]
 _COUNTDOWN_S = 3
+CANCEL_WAIT_STEPS = 100
+CANCEL_WAIT_MS = 50
 
 
 def _job(tmp_path: Path) -> PrintJob:
@@ -43,7 +46,9 @@ def test_allow_applies_the_options_once(qapp, tmp_path) -> None:
     card.cancel()
     assert answers == [True]
     assert (job.printer, job.copies, job.paper) == ("Canon_iR", 4, "A3")
-    card.show_result("Sent to Canon_iR \u00b7 job 7")
+    card.show_result(
+        {"message": "Sent to Canon_iR \u00b7 job 7", "job_id": "Canon_iR-7"}
+    )
     assert "job 7" in card.status.text()
 
 
@@ -107,3 +112,41 @@ def test_print_permission_round_trips_through_settings(make_window) -> None:
     saved = copy_settings(window._chat.settings)
     page.read_into(saved)
     assert saved.print_permission == "never"
+
+
+def test_a_stuck_job_shows_the_problem_and_a_cancel_button(
+    qapp, tmp_path, monkeypatch
+) -> None:
+    import os
+    import stat
+
+    log = tmp_path / "cancelled.txt"
+    script = tmp_path / "cancel"
+    script.write_text(f'#!/bin/sh\necho "$@" > {log}\n', encoding="utf-8")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    job = _job(tmp_path)
+    job.job_id = "RICOH_Aficio_MP_161-22"
+    card = PrintCard(job, _PRINTERS)
+    card.show_result(
+        {
+            "message": "Sent",
+            "job_id": job.job_id,
+            "queued": True,
+            "problem": "A door or cover is open.",
+        }
+    )
+    assert not card.problem_label.isHidden()
+    assert card.problem_label.text() == "A door or cover is open."
+    assert "RICOH_Aficio_MP_161-22" in card.job_label.text()
+    assert not card.cancel_job_button.isHidden()
+    done: list[str] = []
+    card.job_cancel_finished.connect(done.append)
+    card.cancel_job_button.click()
+    for _ in range(CANCEL_WAIT_STEPS):
+        if done:
+            break
+        QTest.qWait(CANCEL_WAIT_MS)
+    assert done
+    assert log.read_text().strip() == "RICOH_Aficio_MP_161-22"
+    assert card.problem_label.isHidden() and "Cancelled" in card.status.text()

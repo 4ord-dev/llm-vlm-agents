@@ -23,6 +23,7 @@ from agent_project.consts import (
     TOOL_ADD_MCP_SERVER,
     TOOL_ADD_SHEET,
     TOOL_CALL_MCP_TOOL,
+    TOOL_CANCEL_PRINT_JOB,
     TOOL_CREATE_DOCUMENT,
     TOOL_CREATE_NOTE,
     TOOL_CREATE_SPREADSHEET,
@@ -259,8 +260,9 @@ def _ids(cases):
 
 
 def test_every_sensitive_tool_has_a_case() -> None:
-    # print_document needs a print context; tests/test_printing.py covers it.
-    assert {case.tool for case in CASES} | {TOOL_PRINT_DOCUMENT} == set(SENSITIVE_TOOLS)
+    # The print tools need a print context; tests/test_printing.py covers them.
+    printing = {TOOL_PRINT_DOCUMENT, TOOL_CANCEL_PRINT_JOB}
+    assert {case.tool for case in CASES} | printing == set(SENSITIVE_TOOLS)
     assert set(TOOL_ACTIONS) == set(SENSITIVE_TOOLS)
 
 

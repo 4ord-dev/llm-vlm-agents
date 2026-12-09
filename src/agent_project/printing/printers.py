@@ -12,20 +12,19 @@ from agent_project.printing.constants import (
     COMMAND_TIMEOUT_S,
     LOCALE_ENV,
     LPSTAT,
-    STATE_DISABLED,
-    STATE_IDLE,
-    STATE_PRINTING,
-    STATE_UNKNOWN,
+)
+from agent_project.printing.reasons import SEVERITY_INFO
+from agent_project.printing.spool import print_spool
+from agent_project.printing.status import (
+    Status,
+    describe,
+    fetch_many,
+    queue_state,
 )
 
 _PRINTER_LINE = "printer "
 _DESCRIPTION = "Description:"
 _LOCATION = "Location:"
-_STATE_WORDS = (
-    ("is idle", STATE_IDLE),
-    ("now printing", STATE_PRINTING),
-    ("disabled", STATE_DISABLED),
-)
 
 
 @dataclass(frozen=True)
@@ -37,6 +36,8 @@ class Printer:
     is_default: bool
     state: str
     location: str
+    problems: tuple[str, ...] = ()
+    message: str = ""
 
     def public(self) -> dict[str, object]:
         return {
@@ -45,6 +46,8 @@ class Printer:
             "is_default": self.is_default,
             "state": self.state,
             "location": self.location,
+            "problems": list(self.problems),
+            "message": self.message,
         }
 
 
@@ -88,10 +91,7 @@ def parse_queues(text: str) -> dict[str, dict[str, str]]:
     for line in text.splitlines():
         if line.startswith(_PRINTER_LINE):
             current = line.split()[1]
-            state = next(
-                (value for word, value in _STATE_WORDS if word in line), STATE_UNKNOWN
-            )
-            queues[current] = {"state": state, "description": "", "location": ""}
+            queues[current] = {"description": "", "location": ""}
             continue
         stripped = line.strip()
         if current and stripped.startswith(_DESCRIPTION):
@@ -108,15 +108,22 @@ def list_printers() -> list[Printer]:
     names = [line.strip() for line in _lpstat("-e").splitlines() if line.strip()]
     default = parse_default(_lpstat("-d"))
     queues = parse_queues(_lpstat("-l", "-p"))
+    statuses = fetch_many(names, print_spool().root)
     printers = [
-        Printer(
-            name=name,
-            display_name=queues.get(name, {}).get("description")
-            or name.replace("_", " "),
-            is_default=name == default,
-            state=queues.get(name, {}).get("state", STATE_UNKNOWN),
-            location=queues.get(name, {}).get("location", ""),
-        )
-        for name in names
+        _printer(name, default, queues.get(name, {}), statuses[name]) for name in names
     ]
     return sorted(printers, key=lambda item: not item.is_default)
+
+
+def _printer(name: str, default: str, queue: dict[str, str], status: Status) -> Printer:
+    problems = describe(status)
+    serious = tuple(item.text for item in problems if item.severity != SEVERITY_INFO)
+    return Printer(
+        name=name,
+        display_name=queue.get("description") or name.replace("_", " "),
+        is_default=name == default,
+        state=queue_state(status, problems),
+        location=queue.get("location", ""),
+        problems=serious,
+        message=status.message,
+    )

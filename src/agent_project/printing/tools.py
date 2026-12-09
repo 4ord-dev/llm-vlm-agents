@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from agent_project.consts import (
     STATUS_INVALID,
     STATUS_NOT_FOUND,
     STATUS_OK,
+    TOOL_CANCEL_PRINT_JOB,
     TOOL_LIST_PRINTERS,
     TOOL_PREPARE_PRINT,
     TOOL_PRINT_DOCUMENT,
@@ -28,8 +30,15 @@ from agent_project.policy import PolicyState
 from agent_project.printing.constants import (
     ATTACHMENT_EXAMPLE,
     BAD_INPUT,
+    CANCEL,
+    CANCEL_FAILED,
+    CANCEL_SUBJECT_PREFIX,
     COMMAND_TIMEOUT_S,
     IMAGE_SUFFIXES,
+    JOB_CANCELLED,
+    JOB_DONE_STATE,
+    JOB_ENDED,
+    JOB_ENDED_STATES,
     JOB_PATTERN,
     LEVEL_NEVER,
     LP,
@@ -38,6 +47,7 @@ from agent_project.printing.constants import (
     NO_PRINTERS,
     NO_SOURCE,
     NOT_AVAILABLE,
+    NOT_OUR_JOB,
     NOT_PRINTABLE_TYPE,
     NOT_PRINTED,
     OFF_MESSAGE,
@@ -45,9 +55,13 @@ from agent_project.printing.constants import (
     PDF_SUFFIX,
     PREPARED,
     PREVIEW_SUFFIX,
+    PRINT_DONE,
     PRINT_FAILED,
+    PRINT_QUEUED,
     PRINT_SENT,
     PRINT_SENT_NO_ID,
+    PRINT_WATCH_S,
+    PRINT_WATCH_STEP_S,
     SECOND_PRINTER_REFUSED,
     TABLE_SUFFIXES,
     TEXT_SUFFIXES,
@@ -62,6 +76,7 @@ from agent_project.printing.printers import (
     list_printers,
     lp_available,
 )
+from agent_project.printing.reasons import SEVERITY_ERROR
 from agent_project.printing.render import (
     Rendered,
     RenderError,
@@ -71,7 +86,13 @@ from agent_project.printing.render import (
     render_text,
 )
 from agent_project.printing.spool import PrintJob
+from agent_project.printing.status import (
+    describe,
+    fetch_job_status,
+    problem_sentence,
+)
 from agent_project.printing.tool_args import (
+    CancelPrintJobArgs,
     ListPrintersArgs,
     PreparePrintArgs,
     PrintDocumentArgs,
@@ -83,16 +104,25 @@ _ARGS = {
     TOOL_LIST_PRINTERS: ListPrintersArgs,
     TOOL_PREPARE_PRINT: PreparePrintArgs,
     TOOL_PRINT_DOCUMENT: PrintDocumentArgs,
+    TOOL_CANCEL_PRINT_JOB: CancelPrintJobArgs,
 }
 PRINT_TOOL_NAMES = frozenset(_ARGS)
 _DESCRIPTIONS = {
-    TOOL_LIST_PRINTERS: "List printers: queue name, display name, default, state.",
+    TOOL_LIST_PRINTERS: (
+        "List printers: queue, name, default, state (idle|printing|stopped|"
+        "unreachable|unknown) and problems in plain English."
+    ),
     TOOL_PREPARE_PRINT: (
         "Render an image, PDF, DOCX, text, markdown, CSV/XLSX range or inline "
         "text/table to a PDF with a preview card. It prints nothing."
     ),
     TOOL_PRINT_DOCUMENT: (
-        "Send a prepared document to its printer. Python asks the owner first."
+        "Send a prepared document to its printer. Python asks the owner first. "
+        "If it fails, say why; never try another printer unless the owner asks."
+    ),
+    TOOL_CANCEL_PRINT_JOB: (
+        "Cancel a queued job this app sent (job_id from print_document). "
+        "Asks the owner."
     ),
 }
 
@@ -197,6 +227,8 @@ def _prepare(
         return observation(
             STATUS_NOT_FOUND, UNKNOWN_PRINTER.format(printer=args.printer)
         )
+    warning = _printer_warning(printer)
+    extra = {"warning": warning} if warning else {}
     spool = checks.printing.spool
     source_key = args.source or args.title
     if source_key in checks.failed_print_sources:
@@ -213,6 +245,7 @@ def _prepare(
             paper=earlier.paper,
             printer=printer.name,
             copies=earlier.copies,
+            **extra,
         )
     print_id = spool.new_id()
     pdf = spool.root / f"{print_id}{PDF_SUFFIX}"
@@ -252,7 +285,16 @@ def _prepare(
         paper=args.paper,
         printer=printer.name,
         copies=args.copies,
+        **extra,
     )
+
+
+def _printer_warning(printer: Printer) -> str:
+    """What is wrong with the printer now, in plain English; '' when nothing is."""
+    if not printer.problems:
+        return ""
+    says = f" Printer says: {printer.message}" if printer.message else ""
+    return f"{' '.join(printer.problems)}{says}"
 
 
 def _job_id_in(text: str) -> str:
@@ -307,12 +349,94 @@ def _send(job: PrintJob, checks: PolicyState | None = None) -> ToolObservation:
         return _failed(job, checks, reason)
     job_id = _job_id_in(done.stdout) or _newest_job(job.printer)
     job.sent = True
+    job.job_id = job_id
     job.result = (
         PRINT_SENT.format(printer=job.printer, job_id=job_id)
         if job_id
         else PRINT_SENT_NO_ID.format(printer=job.printer)
     )
+    watched = _watch(job, checks) if job_id else None
+    if watched is not None:
+        return watched
     return observation(STATUS_OK, job.result, job_id=job_id, printer=job.printer)
+
+
+def _watch(job: PrintJob, checks: PolicyState | None) -> ToolObservation | None:
+    """Look at the job for a moment: done, ended badly, or stuck on a problem."""
+    deadline = time.monotonic() + PRINT_WATCH_S
+    while True:
+        status = fetch_job_status(job.printer, job.job_id, job.pdf_path.parent)
+        if not status.known:
+            return None
+        errors = [p for p in describe(status) if p.severity == SEVERITY_ERROR]
+        sentence = problem_sentence(errors, status.message)
+        if status.state in JOB_ENDED_STATES:
+            return _failed(
+                job, checks, sentence or JOB_ENDED.format(state=status.state)
+            )
+        if status.state == JOB_DONE_STATE:
+            job.result = PRINT_DONE.format(printer=job.printer, job_id=job.job_id)
+            return observation(
+                STATUS_OK, job.result, job_id=job.job_id, printer=job.printer
+            )
+        if sentence:
+            job.queued = True
+            job.result = PRINT_QUEUED.format(
+                printer=job.printer, job_id=job.job_id, problem=sentence
+            )
+            return observation(
+                STATUS_OK,
+                job.result,
+                job_id=job.job_id,
+                printer=job.printer,
+                queued=True,
+                problem=sentence,
+            )
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(PRINT_WATCH_STEP_S)
+
+
+def cancel_job(job: PrintJob) -> ToolObservation:
+    """`cancel <job id>` for one job this app sent; never `cancel -a`."""
+    try:
+        done = subprocess.run(
+            [CANCEL, job.job_id],
+            capture_output=True,
+            text=True,
+            timeout=COMMAND_TIMEOUT_S,
+            env=command_env(),
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return observation(
+            STATUS_INVALID, CANCEL_FAILED.format(job_id=job.job_id, reason=error)
+        )
+    if done.returncode != 0:
+        reason = (done.stderr or done.stdout).strip() or str(done.returncode)
+        return observation(
+            STATUS_INVALID, CANCEL_FAILED.format(job_id=job.job_id, reason=reason)
+        )
+    job.queued = False
+    job.result = JOB_CANCELLED.format(job_id=job.job_id)
+    return observation(STATUS_OK, job.result, job_id=job.job_id)
+
+
+def _cancel_print_job(
+    args: CancelPrintJobArgs, gate: ConfirmationGate, checks: PolicyState
+) -> ToolObservation:
+    job = checks.printing.spool.by_job_id(args.job_id)
+    if job is None:
+        return observation(STATUS_NOT_FOUND, NOT_OUR_JOB.format(job_id=args.job_id))
+    blocked = checks.sensitive_block()
+    if blocked is not None:
+        return blocked
+    return run_gated(
+        TOOL_CANCEL_PRINT_JOB,
+        f"{CANCEL_SUBJECT_PREFIX}{job.job_id}",
+        gate,
+        lambda: cancel_job(job),
+    )
 
 
 def _failed(job: PrintJob, checks: PolicyState | None, reason: str) -> ToolObservation:
@@ -370,4 +494,6 @@ def run_print_tool(
         )
     if name == TOOL_PREPARE_PRINT:
         return _prepare(args, store, checks)
+    if name == TOOL_CANCEL_PRINT_JOB:
+        return _cancel_print_job(args, gate, checks)
     return _print_document(args, gate, checks)

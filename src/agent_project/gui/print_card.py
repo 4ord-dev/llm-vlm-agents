@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import threading
+
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
@@ -20,9 +23,11 @@ from PySide6.QtWidgets import (
 from agent_project.consts import (
     GUI_PRINT_ALLOW,
     GUI_PRINT_CANCEL,
+    GUI_PRINT_CANCEL_JOB,
     GUI_PRINT_CANCELLED,
     GUI_PRINT_COPIES,
     GUI_PRINT_COUNTDOWN,
+    GUI_PRINT_JOB_LINE,
     GUI_PRINT_NO_PREVIEW,
     GUI_PRINT_PAGES,
     GUI_PRINT_PAPER,
@@ -36,6 +41,7 @@ from agent_project.gui.theme import TOKENS
 from agent_project.printing.constants import COPIES_MAX, COPIES_MIN, PAPERS
 from agent_project.printing.printers import Printer
 from agent_project.printing.spool import PrintJob
+from agent_project.printing.tools import cancel_job
 
 
 class _Clickable(QLabel):
@@ -50,6 +56,7 @@ class PrintCard(QFrame):
     """Shows what will be printed. Nothing is sent until the owner allows it."""
 
     decided = Signal(bool)
+    job_cancel_finished = Signal(str)
 
     def __init__(
         self, job: PrintJob, printers: list[Printer], parent: QWidget | None = None
@@ -101,7 +108,22 @@ class PrintCard(QFrame):
         self.status = QLabel()
         self.status.setObjectName("hint")
         self.status.hide()
+        self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        self.problem_label = QLabel()
+        self.problem_label.setObjectName("print-problem")
+        self.problem_label.setWordWrap(True)
+        self.problem_label.hide()
+        layout.addWidget(self.problem_label)
+        self.job_label = QLabel()
+        self.job_label.setObjectName("hint")
+        self.job_label.hide()
+        layout.addWidget(self.job_label)
+        self.cancel_job_button = QPushButton(GUI_PRINT_CANCEL_JOB)
+        self.cancel_job_button.hide()
+        self.cancel_job_button.clicked.connect(self._cancel_job)
+        self.job_cancel_finished.connect(self._job_cancel_done)
+        layout.addWidget(self.cancel_job_button, 0, Qt.AlignmentFlag.AlignRight)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
         self.cancel_button = QPushButton(GUI_PRINT_CANCEL)
@@ -172,6 +194,28 @@ class PrintCard(QFrame):
             return
         self._show_status(GUI_PRINT_COUNTDOWN.format(seconds=self._countdown))
 
-    def show_result(self, text: str) -> None:
-        """The outcome: 'Sent to <printer> · job <id>' or the error."""
+    def show_result(self, reply: dict[str, object]) -> None:
+        """The outcome of `print_document`: text, problem, job id and Cancel job."""
+        job_id = str(reply.get("job_id") or "")
+        problem = str(reply.get("problem") or "")
+        self._show_status(str(reply.get("message", "")) if not problem else "")
+        self.problem_label.setVisible(bool(problem))
+        self.problem_label.setText(problem)
+        self.job_label.setVisible(bool(job_id))
+        self.job_label.setText(GUI_PRINT_JOB_LINE.format(job_id=job_id))
+        self.cancel_job_button.setVisible(bool(reply.get("queued")) and bool(job_id))
+
+    def _cancel_job(self) -> None:
+        """The owner's click is the consent; `cancel` runs off the GUI thread."""
+        self.cancel_job_button.setEnabled(False)
+
+        def work() -> None:
+            reply = json.loads(cancel_job(self.job).text)
+            self.job_cancel_finished.emit(str(reply.get("message", "")))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _job_cancel_done(self, text: str) -> None:
+        self.cancel_job_button.hide()
+        self.problem_label.hide()
         self._show_status(text)

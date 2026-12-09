@@ -1,0 +1,5 @@
+"get-job-attributes.test":
+    job-state (enum) = pending
+    job-state-reasons (keyword) = printer-stopped
+    job-printer-state-reasons (keyword) = door-open-report,offline-report
+    job-printer-state-message (textWithoutLanguage) = Відкриті дверцята

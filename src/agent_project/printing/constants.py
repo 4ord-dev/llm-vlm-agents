@@ -22,6 +22,13 @@ COPIES_MIN = 1
 COPIES_MAX = 99
 
 LPSTAT = "lpstat"
+IPPTOOL = "ipptool"
+CANCEL = "cancel"
+IPP_BASE = "ipp://localhost/printers/"
+STATUS_TIMEOUT_S = 4.0
+MESSAGE_MAX_CHARS = 200
+PRINT_WATCH_S = 3.0
+PRINT_WATCH_STEP_S = 0.5
 LP = "lp"
 # Harmless on Linux. macOS CUPS tools ignore it and answer in the system language,
 # so no output is ever parsed by its words.
@@ -32,6 +39,8 @@ STATE_IDLE = "idle"
 STATE_PRINTING = "printing"
 STATE_DISABLED = "disabled"
 STATE_UNKNOWN = "unknown"
+STATE_STOPPED = "stopped"
+STATE_UNREACHABLE = "unreachable"
 ALLOW_COUNTDOWN_S = 3
 
 PAGE_MARGIN_MM = 15.0
@@ -84,3 +93,15 @@ SECOND_PRINTER_REFUSED = (
 PREPARED = "Prepared {pages} page(s) on {paper} for {printer}. Nothing is printed yet."
 NOT_PRINTABLE_TYPE = "not a printable file type"
 NOTE_PREVIEW_MISSING = "no preview for this file type"
+CANCEL_SUBJECT_PREFIX = "cancel:"
+NOT_OUR_JOB = "Python only cancels print jobs this app sent. {job_id} is not one."
+JOB_CANCELLED = "Cancelled job {job_id}."
+CANCEL_FAILED = "Could not cancel job {job_id}: {reason}"
+PRINT_DONE = "Printed on {printer} \u00b7 job {job_id}"
+PRINT_QUEUED = (
+    "Sent to {printer} (job {job_id}), but it is not printing: {problem} "
+    "The job waits in the queue."
+)
+JOB_ENDED = "The printer ended the job ({state})."
+JOB_ENDED_STATES = frozenset({"aborted", "canceled"})
+JOB_DONE_STATE = "completed"

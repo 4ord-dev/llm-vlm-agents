@@ -31,6 +31,8 @@ class PrintJob:
     source: str = ""
     sent: bool = False
     result: str = ""
+    job_id: str = ""
+    queued: bool = False
 
 
 @dataclass
@@ -47,6 +49,13 @@ class PrintSpool:
     def add(self, job: PrintJob) -> None:
         with self._lock:
             self.jobs[job.print_id] = job
+
+    def by_job_id(self, job_id: str) -> PrintJob | None:
+        """The job this app sent as CUPS job `job_id`, or None for foreign ones."""
+        with self._lock:
+            return next(
+                (item for item in self.jobs.values() if item.job_id == job_id), None
+            )
 
     def get(self, print_id: str) -> PrintJob | None:
         with self._lock:

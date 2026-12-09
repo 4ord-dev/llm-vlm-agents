@@ -1,0 +1,5 @@
+"get-printer-attributes.test":
+    printer-state (enum) = idle
+    printer-state-reasons (keyword) = none
+    printer-state-message (textWithoutLanguage) = 
+    printer-is-accepting-jobs (boolean) = true

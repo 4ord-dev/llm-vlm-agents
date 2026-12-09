@@ -57,3 +57,11 @@ class PrintDocumentArgs(BaseModel):
     print_id: str = Field(
         min_length=1, max_length=40, description="From prepare_print."
     )
+
+
+class CancelPrintJobArgs(BaseModel):
+    """Cancel one queued job this app sent."""
+
+    job_id: str = Field(
+        min_length=1, max_length=80, description="The job_id from print_document."
+    )

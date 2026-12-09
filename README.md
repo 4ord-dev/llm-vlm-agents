@@ -439,7 +439,7 @@ go to `traces/agent.jsonl` and use virtual paths only.
 |---|---|
 | read | `read_document`, `read_sheet`, `list_printers`, `list_store`, `search_store`, `read_file`, `inspect_image`, `ask_corpus`, `read_clock`, `read_calendar`, `list_notes`, `read_note`, `desk_mcp_status`, `list_mcp_servers`, `list_mcp_tools`, `check_mcp_server`, `show_widget`, `widget_help` |
 | reversible (creates or moves, never loses data) | `create_document`, `create_spreadsheet`, `export_pdf`, `prepare_print`, `create_file`, `rename_file`, `create_note`, `image_facts`, `extract_frames` |
-| sensitive (one owner grant per call) | `print_document`, `edit_document`, `write_cells`, `add_sheet`, `delete_file`, `remove_note`, `update_note`, `run_shell` (when the policy asks), `set_desk_mcp`, `call_mcp_tool`, `add_mcp_server`, `update_mcp_server`, `remove_mcp_server` |
+| sensitive (one owner grant per call) | `print_document`, `cancel_print_job`, `edit_document`, `write_cells`, `add_sheet`, `delete_file`, `remove_note`, `update_note`, `run_shell` (when the policy asks), `set_desk_mcp`, `call_mcp_tool`, `add_mcp_server`, `update_mcp_server`, `remove_mcp_server` |
 
 Every sensitive tool goes through the same confirmation: the tool returns
 `confirmation_required`, Python (`agent._run_tool_call`) asks the owner, the
@@ -734,9 +734,10 @@ Settings → Devices → **Printing**: *Ask every time* (default), *Allow printi
 
 | Tool | Class | Notes |
 |---|---|---|
-| `list_printers` | read | queues from `lpstat` (C locale, argv lists, no shell); default first |
+| `list_printers` | read | queues from `lpstat` (argv lists, no shell); default first. `state` is `idle`, `printing`, `stopped`, `unreachable` or `unknown`, read from IPP (`ipptool`), never from localized words; `problems` are plain-English sentences (door open, jam, out of paper, toner, offline…) |
 | `prepare_print(source \| text \| table, printer?, copies, paper, ...)` | reversible | renders a PDF and a PNG preview in `~/.agentic/spool`; prints nothing |
-| `print_document(print_id)` | asks always | runs `lp -d queue -n copies -o media=paper -o fit-to-page file.pdf` only after the owner pressed Allow on the print card |
+| `print_document(print_id)` | asks always | runs `lp -d queue -n copies -o media=paper -o fit-to-page file.pdf` only after the owner pressed Allow on the print card. Success is exit code 0 (CUPS on macOS answers in the system language even with `LC_ALL=C`); the job id is the first `queue-N` token or the newest `lpstat -o` job. The job is watched for 3 s through IPP: `Printed`, `queued: true` with the reason (e.g. door open), or a failure. A failed print never moves to another printer on its own |
+| `cancel_print_job(job_id)` | asks always | runs `cancel <job_id>` for a job this app sent; never `cancel -a`. The print card has the same Cancel job button |
 
 Sources: image, PDF, `.docx`, text, markdown, CSV, XLSX range, or inline text or
 table. The GUI shows a **Print request** card (thumbnail, pages, printer,

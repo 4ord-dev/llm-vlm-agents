@@ -36,7 +36,7 @@ def test_printers_are_read_in_the_c_locale(fake_cups) -> None:
     found = printers_module.list_printers()
     assert [item.name for item in found] == ["RICOH_Aficio_MP_161", "Canon_iR"]
     assert found[0].is_default and found[0].display_name == "RICOH Aficio MP 161"
-    assert found[1].state == "idle" and found[1].location == "Floor 2"
+    assert found[1].state == "unknown" and found[1].location == "Floor 2"
 
 
 def test_no_cups_means_an_honest_empty_list(monkeypatch, tmp_path) -> None:

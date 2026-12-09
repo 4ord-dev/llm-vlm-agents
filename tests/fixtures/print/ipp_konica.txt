@@ -1,0 +1,5 @@
+"get-printer-attributes.test":
+    printer-state (enum) = processing
+    printer-state-reasons (keyword) = connecting-to-device-report,offline-report
+    printer-state-message (textWithoutLanguage) = Пошук принтера
+    printer-is-accepting-jobs (boolean) = true

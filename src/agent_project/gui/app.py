@@ -699,7 +699,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             return
         card = self._print_cards.get(str(call.get("print_id")))
         if card is not None:
-            card.show_result(str(reply.get("message", "")))
+            card.show_result(reply)
 
     def _show_file_card(self, observation: str) -> None:
         """A card for a document, spreadsheet or PDF the agent just wrote."""

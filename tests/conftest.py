@@ -137,3 +137,11 @@ def checks(tmp_path: Path):
     spool = PrintSpool(tmp_path / "spool")
     spool.root.mkdir()
     return PolicyState(require_inspect=False, printing=PrintContext(spool, "ask"))
+
+
+@pytest.fixture(autouse=True)
+def no_real_ipptool(monkeypatch) -> None:
+    """Tests never talk to the real CUPS over IPP; they opt in with a fake."""
+    import agent_project.printing.status as status
+
+    monkeypatch.setattr(status, "ipptool_path", lambda: "")
