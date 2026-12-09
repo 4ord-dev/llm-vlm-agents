@@ -23,18 +23,19 @@ def _glass_window(make_window, qapp, size):
     window._stack.setCurrentWidget(window._log)
     window._body.layout().activate()
     window._fade.set_active(True)
+    window._log.resize(window._log.size())
     return window
 
 
-def _opaque(fade) -> QImage:
-    image = QImage(fade.size(), QImage.Format.Format_ARGB32_Premultiplied)
+def _opaque(window) -> QImage:
+    image = QImage(window._log.size(), QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(QColor("white"))
-    return fade.faded(image)
+    return window._fade.faded(image)
 
 
-def _alpha(fade, image: QImage, window_row: int, column: int | None = None) -> int:
-    top = fade.mapTo(fade.window(), fade.rect().topLeft()).y()
-    x = fade.width() // 2 if column is None else column
+def _alpha(window, image: QImage, window_row: int, column: int | None = None) -> int:
+    top = window._log.mapTo(window, window._log.rect().topLeft()).y()
+    x = image.width() // 2 if column is None else column
     return image.pixelColor(x, window_row - top).alpha()
 
 
@@ -45,11 +46,12 @@ def test_smoothstep_is_flat_at_both_ends() -> None:
 
 
 @pytest.mark.parametrize("size", SIZES)
-def test_the_fade_is_a_child_of_the_column_body_not_a_window_band(
+def test_the_fade_is_one_live_effect_on_the_scroll_area(
     make_window, qapp, size
 ) -> None:
     window = _glass_window(make_window, qapp, size)
-    assert window._fade.parent() is window._body
+    assert isinstance(window._log.graphicsEffect(), transcript_fade._FadeEffect)
+    assert window._log.viewport().graphicsEffect() is None
     assert not [c for c in window.findChildren(object) if "Edge" in type(c).__name__]
 
 
@@ -58,11 +60,11 @@ def test_alpha_runs_from_zero_at_each_border_to_one_in_the_middle(
     make_window, qapp, size
 ) -> None:
     window = _glass_window(make_window, qapp, size)
-    fade, height = window._fade, window.height()
-    image = _opaque(fade)
+    height = window.height()
+    image = _opaque(window)
     top_band = window._topbar.height() + TOKENS.layout.edge_fade
     bottom_band = window._composer.height() + TOKENS.layout.edge_fade
-    column = [_alpha(fade, image, row) for row in range(height)]
+    column = [_alpha(window, image, row) for row in range(height)]
     assert column[0] == 0 and column[-1] == 0
     assert column[CLOSE_TO_BORDER] > 0 and column[-1 - CLOSE_TO_BORDER] > 0
     assert column[: top_band + 1] == sorted(column[: top_band + 1])
@@ -73,8 +75,8 @@ def test_alpha_runs_from_zero_at_each_border_to_one_in_the_middle(
     )
     assert all(a == FULL_ALPHA for a in column[top_band : height - 1 - bottom_band])
     for row in (height - 1 - CLOSE_TO_BORDER, height - bottom_band // 2):
-        assert _alpha(fade, image, row, SIDE_COLUMN) == column[row]
-        assert _alpha(fade, image, row, fade.width() - SIDE_COLUMN) == column[row]
+        assert _alpha(window, image, row, SIDE_COLUMN) == column[row]
+        assert _alpha(window, image, row, image.width() - SIDE_COLUMN) == column[row]
 
 
 def test_the_fade_never_paints_a_background_colour(
@@ -89,14 +91,13 @@ def test_the_fade_never_paints_a_background_colour(
             super().fillRect(*args)
 
     monkeypatch.setattr(transcript_fade, "QPainter", Spy)
-    window._fade.grab()
+    window._log.grab()
     assert fills == []
 
 
 def test_solid_mode_shows_the_live_transcript_and_no_fade(make_window, qapp) -> None:
     window = _glass_window(make_window, qapp, SIZES[0])
     window._fade.set_active(False)
-    assert not window._fade.isVisible()
     assert window._log.graphicsEffect() is None
 
 
@@ -105,9 +106,8 @@ STEP_AT_TOP_BAR = 8
 
 def test_the_top_alpha_has_no_step_where_the_top_bar_ends(make_window, qapp) -> None:
     window = _glass_window(make_window, qapp, SIZES[0])
-    fade = window._fade
-    image = _opaque(fade)
-    column = [_alpha(fade, image, row) for row in range(window.height())]
+    image = _opaque(window)
+    column = [_alpha(window, image, row) for row in range(window.height())]
     edge = window._topbar.height()
     assert max(abs(column[row + 1] - column[row]) for row in range(edge + 4)) <= (
         STEP_AT_TOP_BAR
@@ -132,13 +132,13 @@ def _alpha_sum(image: QImage) -> int:
 
 def test_a_new_reply_shows_without_any_scrolling(make_window, qapp) -> None:
     window = _glass_window(make_window, qapp, SIZES[0])
-    before = _alpha_sum(window._fade.grab().toImage())
+    before = _alpha_sum(window._log.grab().toImage())
     window._log.add_agent("hello " * 20)
     QTest.qWait(ANIMATION_WAIT_MS)
-    assert _alpha_sum(window._fade.grab().toImage()) > before
+    assert _alpha_sum(window._log.grab().toImage()) > before
 
 
-def test_a_repaint_without_a_layout_change_reaches_the_fade(make_window, qapp) -> None:
+def test_a_repaint_without_a_layout_change_is_live(make_window, qapp) -> None:
     from PySide6.QtWidgets import QLabel
 
     window = _glass_window(make_window, qapp, SIZES[0])
@@ -147,11 +147,26 @@ def test_a_repaint_without_a_layout_change_reaches_the_fade(make_window, qapp) -
     label.setStyleSheet("background: red;")
     label.show()
     QTest.qWait(REPAINT_WAIT_MS)
-    first = window._fade.grab().toImage()
+    first = window._log.grab().toImage()
     label.setStyleSheet("background: blue;")
     QTest.qWait(REPAINT_WAIT_MS)
-    assert window._fade.grab().toImage() != first
+    assert window._log.grab().toImage() != first
     label.deleteLater()
+
+
+def test_the_ramp_is_built_once_for_repeated_frames(
+    make_window, qapp, monkeypatch
+) -> None:
+    window = _glass_window(make_window, qapp, SIZES[0])
+    built: list[int] = []
+    original = window._fade.ramp_image
+    monkeypatch.setattr(
+        window._fade, "ramp_image", lambda *a: (built.append(1), original(*a))[1]
+    )
+    window._log.grab()
+    window._log.grab()
+    window._log.grab()
+    assert len(built) <= 1
 
 
 def test_an_animation_rebuilds_at_most_once_per_frame(make_window, qapp) -> None:

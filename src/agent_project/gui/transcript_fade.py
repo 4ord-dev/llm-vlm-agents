@@ -1,100 +1,84 @@
 """The transcript, shown through a transparent fade at the window's top and bottom.
 
-In glass mode the live transcript paints nothing (an effect on the scroll area
-swallows its drawing, but it still takes mouse and keys). This widget paints a
-cached copy of the viewport instead. The copy has its alpha multiplied by a
-vertical ramp: 0 at the window's top border, 1 below the top bar; 1 above the
-composer, 0 at the window's bottom border. Nothing is painted in the background
-colour, so whatever is behind the window shows through.
+In glass mode a `_FadeEffect` sits on the transcript scroll area. It takes the
+live picture of the area, multiplies its alpha by a vertical ramp (0 at the
+window's top border, 1 below the top bar; 1 above the composer, 0 at the
+window's bottom border) and draws it. Nothing is painted in the background
+colour, so whatever is behind the window shows through. The picture is live, so
+a bubble rising, a caret blinking or a panel sliding never shows a stale copy.
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt
-from PySide6.QtGui import QImage, QPainter, QPixmap
-from PySide6.QtWidgets import (
-    QAbstractScrollArea,
-    QGraphicsEffect,
-    QWidget,
-)
+from PySide6.QtCore import QObject, QPoint, QRectF, Qt
+from PySide6.QtGui import QImage, QPainter, QPixmap, QTransform
+from PySide6.QtWidgets import QAbstractScrollArea, QGraphicsEffect, QWidget
 
-from agent_project.gui.backdrop import BackdropBlur
 from agent_project.gui.edge_dissolve import FULL_ALPHA, edge_alpha
 from agent_project.gui.theme import TOKENS
 
-_RESYNC_EVENTS = frozenset({QEvent.Type.Resize, QEvent.Type.Move})
 
+class _FadeEffect(QGraphicsEffect):
+    """Draws the live source with its alpha multiplied by the cached ramp."""
 
-class _LiveRepaintEffect(QGraphicsEffect):
-    """Paints nothing, and tells the backdrop whenever the live transcript repaints.
-
-    Qt draws the effect each time any descendant asks for a repaint (a rising
-    bubble, a blinking caret, a game grid), so the cached copy never goes stale.
-    """
-
-    def __init__(self, parent: QObject, backdrop: BackdropBlur) -> None:
+    def __init__(self, parent: QObject, fade: TranscriptFade) -> None:
         super().__init__(parent)
-        self._backdrop = backdrop
+        self._fade = fade
+        self._ramp: QImage | None = None
+        self._ramp_key: tuple | None = None
 
-    def draw(self, _painter) -> None:
-        self._backdrop.content_repainted()
+    def draw(self, painter: QPainter) -> None:
+        device = Qt.CoordinateSystem.DeviceCoordinates
+        pixmap = self.sourcePixmap(device)
+        if pixmap.isNull():
+            return
+        offset = self.sourceBoundingRect(device).topLeft().toPoint()
+        ratio = pixmap.devicePixelRatio()
+        rows = pixmap.height()
+        key = (rows, ratio, *self._fade.window_geometry())
+        if key != self._ramp_key or self._ramp is None:
+            self._ramp = self._fade.ramp_image(rows, ratio)
+            self._ramp_key = key
+        faded = QPixmap(pixmap)
+        shaper = QPainter(faded)
+        shaper.setCompositionMode(
+            QPainter.CompositionMode.CompositionMode_DestinationIn
+        )
+        shaper.drawImage(QRectF(0, 0, faded.width(), rows), self._ramp)
+        shaper.end()
+        painter.save()
+        painter.setWorldTransform(QTransform())
+        painter.drawPixmap(offset, faded)
+        painter.restore()
 
 
-class TranscriptFade(QWidget):
-    """Paints the faded copy of the transcript viewport over the live one."""
+class TranscriptFade(QObject):
+    """Owns the fade effect of the transcript and the ramp it uses."""
 
     def __init__(
         self,
-        body: QWidget,
         source: QAbstractScrollArea,
-        backdrop: BackdropBlur,
         *,
         top_control: QWidget,
         bottom_control: QWidget,
     ) -> None:
-        super().__init__(body)
-        self._body = body
+        super().__init__(source)
         self._source = source
-        self._viewport = source.viewport()
-        self._backdrop = backdrop
         self._top_control = top_control
         self._bottom_control = bottom_control
-        self._faded: QImage | None = None
-        self._faded_key: tuple | None = None
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
-        self._viewport.installEventFilter(self)
-        body.installEventFilter(self)
-        backdrop.register(self, lambda: QRectF(self.rect()), downscale=0, passes=0)
-        self.set_active(False)
-
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
-        if watched in (self._viewport, self._body) and event.type() in _RESYNC_EVENTS:
-            self._follow_viewport()
-        return False
-
-    def _follow_viewport(self) -> None:
-        origin = self._viewport.mapTo(self._body, QPoint(0, 0))
-        self.setGeometry(origin.x(), origin.y(), *self._viewport.size().toTuple())
 
     def set_active(self, active: bool) -> None:
-        """Glass: show the faded copy and hide the live viewport; solid: the reverse."""
-        if active:
-            self._source.setGraphicsEffect(
-                _LiveRepaintEffect(self._source, self._backdrop)
-            )
-            self._follow_viewport()
-            self.raise_()
-        else:
-            self._source.setGraphicsEffect(None)
-        self.setVisible(active)
-        self._backdrop.invalidate()
+        """Glass: fade the live transcript; solid: show it as it is."""
+        self._source.setGraphicsEffect(
+            _FadeEffect(self._source, self) if active else None
+        )
 
-    def _window_rows(self) -> tuple[int, int, int]:
-        """Window height, the top band and the bottom band, in window rows."""
-        window = self.window()
+    def window_geometry(self) -> tuple[int, int, int, int]:
+        """What the ramp depends on: the area's window row, window height, bands."""
+        window = self._source.window()
         fade = TOKENS.layout.edge_fade
         return (
+            self._source.mapTo(window, QPoint(0, 0)).y(),
             window.height(),
             self._top_control.height() + fade,
             self._bottom_control.height() + fade,
@@ -102,46 +86,27 @@ class TranscriptFade(QWidget):
 
     def ramp_alpha(self, window_row: int) -> int:
         """Opacity (0-255) of the transcript at a row of the window."""
-        height, top_band, bottom_band = self._window_rows()
+        _top, height, top_band, bottom_band = self.window_geometry()
         top = edge_alpha(window_row / max(top_band, 1))
         bottom = edge_alpha((height - 1 - window_row) / max(bottom_band, 1))
         return top * bottom // FULL_ALPHA
 
-    def faded(self, image: QImage) -> QImage:
-        """`image` (this widget's size, any pixel ratio) with the ramp on its alpha."""
-        ratio = image.devicePixelRatio()
-        window = self.window()
-        top = self.mapTo(window, QPoint(0, 0)).y()
-        rows = image.height()
+    def ramp_image(self, rows: int, ratio: float) -> QImage:
+        """A 1 x `rows` image whose alpha is the ramp, one pixel per device row."""
+        top = self.window_geometry()[0]
         ramp = QImage(1, rows, QImage.Format.Format_ARGB32_Premultiplied)
         for row in range(rows):
-            alpha = self.ramp_alpha(top + int(row / ratio))
-            ramp.setPixel(0, row, alpha << 24)
+            ramp.setPixel(0, row, self.ramp_alpha(top + int(row / ratio)) << 24)
+        return ramp
+
+    def faded(self, image: QImage) -> QImage:
+        """`image` (the scroll area's size) with the ramp on its alpha."""
         result = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        ramp = self.ramp_image(image.height(), image.devicePixelRatio())
         painter = QPainter(result)
         painter.setCompositionMode(
             QPainter.CompositionMode.CompositionMode_DestinationIn
         )
-        painter.drawImage(QRectF(0, 0, self.width(), self.height()), ramp)
+        painter.drawImage(QRectF(0, 0, result.width(), result.height()), ramp)
         painter.end()
         return result
-
-    def _current(self, pixmap: QPixmap) -> QImage:
-        window = self.window()
-        key = (
-            pixmap.cacheKey(),
-            self.mapTo(window, QPoint(0, 0)).y(),
-            self._window_rows(),
-        )
-        if key != self._faded_key or self._faded is None:
-            self._faded = self.faded(pixmap.toImage())
-            self._faded_key = key
-        return self._faded
-
-    def paintEvent(self, _event) -> None:  # noqa: N802 - Qt naming
-        pixmap = self._backdrop.pixmap(self)
-        if pixmap is None:
-            return
-        painter = QPainter(self)
-        painter.drawImage(0, 0, self._current(pixmap))
-        painter.end()

@@ -101,3 +101,65 @@ def test_the_viewport_has_no_mask_in_glass_or_solid_mode(make_window, qapp) -> N
         window._solid = solid
         window._apply_translucency()
         assert window._log.viewport().mask().isEmpty()
+
+
+SLIDE_STEPS = (0.0, 0.25, 0.5, 0.75, 1.0)
+RELAYOUT_WAIT_MS = 80
+FRAME_BUDGET_MS = 10.0
+
+
+def _slide_frame(window, qapp, value: float) -> None:
+    window._shell._set_reveal(value)
+    qapp.sendPostedEvents(None, 0)
+    qapp.processEvents()
+
+
+def _widest_bubble(window) -> int:
+    from agent_project.gui.chat_view import ChatBubble
+
+    return max(b.width() for b in window.findChildren(ChatBubble))
+
+
+def test_the_column_stretches_live_while_the_panel_slides(make_window, qapp) -> None:
+    from PySide6.QtTest import QTest
+
+    window = _shown(make_window, qapp)
+    _fill(window, qapp)
+    widths, bubbles = [], []
+    for value in reversed(SLIDE_STEPS):
+        _slide_frame(window, qapp, value)
+        QTest.qWait(RELAYOUT_WAIT_MS)
+        widths.append(window._column.width())
+        bubbles.append(_widest_bubble(window))
+        assert window._column.x() + window._column.width() == window.width() - (
+            TOKENS.spacing.md
+        )
+    assert widths == sorted(widths)
+    assert bubbles == sorted(bubbles)
+    assert bubbles[-1] <= widths[-1]
+    before = window._column.geometry()
+    window._shell._finish()
+    assert window._column.geometry() == before
+
+
+def test_a_slide_frame_is_cheap_with_forty_bubbles(make_window, qapp) -> None:
+    import statistics
+    import time
+
+    window = _shown(make_window, qapp)
+    _fill(window, qapp)
+    costs = []
+    for value in (*reversed(SLIDE_STEPS), *SLIDE_STEPS):
+        started = time.perf_counter()
+        _slide_frame(window, qapp, value)
+        costs.append((time.perf_counter() - started) * 1000)
+    assert statistics.median(costs) <= FRAME_BUDGET_MS, costs
+
+
+def test_grabbing_after_a_repeated_show_works(make_window, qapp) -> None:
+    window = _shown(make_window, qapp)
+    window._fade.set_active(True)
+    window.hide()
+    window.show()
+    qapp.processEvents()
+    assert not window.grab().isNull()

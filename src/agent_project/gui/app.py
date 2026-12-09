@@ -362,13 +362,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._shell = ShellLayout(self, self._rail, self._dock, self._column)
         self._column.adopt_controls(self)
         self._fade = TranscriptFade(
-            self._body,
-            self._log,
-            self._backdrop,
-            top_control=self._topbar,
-            bottom_control=self._composer,
+            self._log, top_control=self._topbar, bottom_control=self._composer
         )
-        self._column.insets_changed.connect(lambda *_: self._fade.update())
 
     def _build_pill(self) -> None:
         pill = self._topbar.model_pill
