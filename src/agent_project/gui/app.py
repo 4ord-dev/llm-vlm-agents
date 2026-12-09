@@ -64,7 +64,9 @@ from agent_project.consts import (
     GUI_ACTION_SETTINGS,
     GUI_ACTION_STOP,
     GUI_ACTION_TOGGLE_CHATS,
+    GUI_BUSY_HINT,
     GUI_DRAFT_SAVE_MS,
+    GUI_EMPTY_REPLY,
     GUI_EXPORT_DONE,
     GUI_EXPORT_FAILED,
     GUI_EXPORT_FILTER_JSON,
@@ -88,6 +90,7 @@ from agent_project.consts import (
     SECTION_CHATS,
     SECTION_NONE,
     STATUS_OK,
+    STOP_EMPTY_REPLY,
     TOOL_PRINT_DOCUMENT,
     TOOL_SHOW_INTERACTIVE,
     TOOL_SHOW_WIDGET,
@@ -230,7 +233,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._step.connect(self._show_step)
         self._action.connect(self._show_action)
         self._tool.connect(self._show_tool)
-        self._answer.connect(self._show_answer)
+        self._answer.connect(self._answer_arrived)
         self._cancelled.connect(self._show_cancelled)
         self._error.connect(self._show_error)
         self._confirm_request.connect(self._show_confirm)
@@ -593,6 +596,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     def _send(self) -> None:
         typed = self._prompt.text()
         pending = list(self._pending)
+        if self._chat.busy and typed:
+            self._toast.show_message(GUI_BUSY_HINT)
         if self._chat.busy or (not typed and not pending):
             return
         if not typed:
@@ -777,6 +782,13 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         for card in self._print_cards.values():
             card.expire(GUI_PRINT_EXPIRED)
             self._sync_print_record(card)
+
+    def _answer_arrived(self, result: AgentResult) -> None:
+        """An empty model reply is a failure the owner can retry, not an answer."""
+        if result.stop_reason == STOP_EMPTY_REPLY and not self._turn_widgets:
+            self._show_error(RuntimeError(GUI_EMPTY_REPLY))
+            return
+        self._show_answer(result)
 
     def _show_answer(self, result: AgentResult) -> None:
         self._finish_run(result.steps)
