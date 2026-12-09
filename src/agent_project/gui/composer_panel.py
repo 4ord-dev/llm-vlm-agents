@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen, QTextCursor
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout
 
 from agent_project.consts import (
@@ -24,6 +24,8 @@ from agent_project.gui.popups import GlassMenu
 from agent_project.gui.send_button import SendButton
 from agent_project.gui.theme import TOKENS, qt_color
 
+HALF_PIXEL = 0.5
+
 
 class ComposerPanel(GlassPanel):
     """Owns the layout only. The window wires send, attach and voice."""
@@ -39,6 +41,7 @@ class ComposerPanel(GlassPanel):
         self.setAcceptDrops(False)
         hover_fade(self)
         self._focus_level = 0.0
+        self._press_level = 0.0
         self.chips = AttachStrip()
         self.prompt = Composer()
         self.prompt.setObjectName("composer-input")
@@ -77,6 +80,11 @@ class ComposerPanel(GlassPanel):
         outer.addWidget(self.chips)
         outer.addLayout(row)
         self.prompt.installEventFilter(self)
+        self.chips.installEventFilter(self)
+        self.prompt.setAttribute(Qt.WidgetAttribute.WA_Hover, False)
+        self.prompt.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
+        for button in (self.plus, self.mic, self.send_button):
+            button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
 
     def focus_ring_level(self) -> float:
         """0..1: how much of the accent ring around the input is showing."""
@@ -87,6 +95,8 @@ class ComposerPanel(GlassPanel):
             self._fade_focus(1.0)
         elif watched is self.prompt and event.type() == QEvent.Type.FocusOut:
             self._fade_focus(0.0)
+        elif watched is self.chips and event.type() == QEvent.Type.MouseButtonPress:
+            self.focus_prompt()
         return False
 
     def _fade_focus(self, target: float) -> None:
@@ -99,29 +109,45 @@ class ComposerPanel(GlassPanel):
         )
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt naming
-        self.prompt.setFocus()
+        self.focus_prompt()
         super().mousePressEvent(event)
+
+    def focus_prompt(self) -> None:
+        """A click anywhere on the block lands in the input, caret at the end."""
+        if not self.prompt.isEnabled():
+            return
+        if not self.prompt.hasFocus():
+            self.prompt.moveCursor(QTextCursor.MoveOperation.End)
+        self.prompt.setFocus(Qt.FocusReason.MouseFocusReason)
+        self._pulse_press()
+
+    def _pulse_press(self) -> None:
+        def setter(value: float) -> None:
+            self._press_level = value
+            self.update()
+
+        animate(self, 1.0, 0.0, setter, TOKENS.motion.base, key="press-ring")
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt naming
         super().paintEvent(event)
         hover = hover_level(self)
-        if hover <= 0 and self._focus_level <= 0:
+        if hover <= 0 and self._focus_level <= 0 and self._press_level <= 0:
             return
-        inset = TOKENS.spacing.xs
-        rect = QRectF(self.prompt.geometry()).adjusted(-inset, -inset, inset, inset)
+        rect = self.glass_rect().adjusted(
+            HALF_PIXEL, HALF_PIXEL, -HALF_PIXEL, -HALF_PIXEL
+        )
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        radius = TOKENS.radii.control
+        radius = TOKENS.radii.composer
         if hover > 0:
             soft = QColor(qt_color(TOKENS.chrome_stroke))
             soft.setAlpha(round(soft.alpha() * TOKENS.focus.hover_boost * hover))
             painter.setPen(QPen(soft, 1.0))
             painter.drawRoundedRect(rect, radius, radius)
-        if self._focus_level > 0:
+        level = max(self._focus_level * TOKENS.focus.ring_alpha, self._press_level)
+        if level > 0:
             ring = QColor(qt_color(TOKENS.accent))
-            ring.setAlpha(
-                round(ring.alpha() * TOKENS.focus.ring_alpha * self._focus_level)
-            )
+            ring.setAlpha(round(ring.alpha() * level))
             painter.setPen(QPen(ring, TOKENS.focus.ring_width))
             painter.drawRoundedRect(rect, radius, radius)
         painter.end()
