@@ -540,6 +540,8 @@ time are the budget.
 
 ## Commands
 
+Testing rules for agents: [notes/AGENT-RULES.md](notes/AGENT-RULES.md).
+
 ```bash
 uv run pytest
 uv run ruff check .
