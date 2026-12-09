@@ -48,8 +48,12 @@ def builds() -> int:
 
 
 class _Slot:
-    def __init__(self, rect_of: Callable[[], QRectF]) -> None:
+    def __init__(
+        self, rect_of: Callable[[], QRectF], downscale: int, passes: int
+    ) -> None:
         self.rect_of = rect_of
+        self.downscale = downscale
+        self.passes = passes
         self.pixmap: QPixmap | None = None
         self.key: tuple | None = None
 
@@ -76,11 +80,22 @@ class BackdropBlur(QObject):
         self.solid_of: Callable[[], bool] = lambda: False
         self.ready_of: Callable[[], bool] = lambda: True
 
-    def register(self, target: QWidget, rect_of: Callable[[], QRectF]) -> None:
+    def register(
+        self,
+        target: QWidget,
+        rect_of: Callable[[], QRectF],
+        downscale: int | None = None,
+        passes: int | None = None,
+    ) -> None:
         """Blur what lies under `rect_of()` (target coordinates)."""
         if paint_debug.no_backdrop():
             return
-        self._slots[target] = _Slot(rect_of)
+        glass = TOKENS.glass
+        self._slots[target] = _Slot(
+            rect_of,
+            glass.backdrop_downscale if downscale is None else downscale,
+            glass.backdrop_passes if passes is None else passes,
+        )
         self.invalidate()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
@@ -139,7 +154,7 @@ class BackdropBlur(QObject):
     def _build(self, target: QWidget, slot: _Slot) -> None:
         rect = slot.rect_of()
         ratio = target.devicePixelRatioF()
-        pad = TOKENS.glass.backdrop_downscale * TOKENS.glass.backdrop_passes
+        pad = slot.downscale * slot.passes
         size = rect.size().toSize()
         origin = self._origin(target, rect)
         padded = QRect(origin - QPoint(pad, pad), size + QSize(2 * pad, 2 * pad))
@@ -163,9 +178,7 @@ class BackdropBlur(QObject):
         finally:
             self._rendering = False
         image.setDevicePixelRatio(1.0)
-        blurred = soften(
-            image, TOKENS.glass.backdrop_downscale, TOKENS.glass.backdrop_passes
-        )
+        blurred = soften(image, slot.downscale, slot.passes)
         crop = QRect(
             round(pad * ratio),
             round(pad * ratio),
@@ -183,6 +196,7 @@ def paint_glass(
     radius: float,
     blurred: QPixmap | None,
     stroke: tuple[int, int, int, int],
+    tint_alpha: int | None = None,
 ) -> None:
     """Blur clipped to the rounded rect, a light tint that fades down, a stroke."""
     path = QPainterPath()
@@ -191,15 +205,17 @@ def paint_glass(
     painter.setClipPath(path)
     if blurred is not None:
         painter.drawPixmap(rect.topLeft(), blurred)
-    painter.fillPath(path, _tint(rect))
+    painter.fillPath(path, _tint(rect, tint_alpha))
     painter.restore()
     painter.setPen(QPen(qt_color(stroke), 1.0))
     painter.drawPath(path)
 
 
-def _tint(rect: QRectF) -> QLinearGradient:
+def _tint(rect: QRectF, tint_alpha: int | None = None) -> QLinearGradient:
     """The light tint, a little denser at the top and lighter at the bottom."""
     red, green, blue, alpha = TOKENS.glass_tint
+    if tint_alpha is not None:
+        alpha = tint_alpha
     spread = TOKENS.glass.tint_gradient_alpha
     gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
     gradient.setColorAt(0.0, QColor(red, green, blue, min(alpha + spread, 255)))

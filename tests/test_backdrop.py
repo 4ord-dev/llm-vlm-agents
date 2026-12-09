@@ -169,3 +169,40 @@ def test_the_blur_under_the_composer_is_built_from_a_masked_viewport(
         for x in range(0, image.width(), 8)
         for y in range(0, image.height(), 8)
     )
+
+
+_PILL_ENERGY_SLACK = 0.05
+
+
+def _region(window, widget) -> QImage:
+    rect_of = window._backdrop._slots[widget].rect_of
+    rect = rect_of().toRect()
+    origin = window._backdrop._origin(widget, rect_of())
+    return window._log.viewport().grab(QRect(origin, rect.size())).toImage()
+
+
+def test_the_composer_is_softer_than_the_pills_and_pills_stay(make_window) -> None:
+    from agent_project.gui.shadow import soften
+
+    window = _ready(make_window)
+    glass = TOKENS.glass
+    source = _region(window, window._composer)
+    composer_energy = _energy(
+        soften(
+            source,
+            glass.composer_backdrop_downscale,
+            glass.composer_backdrop_passes,
+        )
+    )
+    pill_energy = _energy(
+        soften(source, glass.backdrop_downscale, glass.backdrop_passes)
+    )
+    assert composer_energy < pill_energy
+    pill = window._backdrop.pixmap(window._topbar.model_pill)
+    assert pill is not None
+    pill_source = _region(window, window._topbar.model_pill)
+    expected = _energy(
+        soften(pill_source, glass.backdrop_downscale, glass.backdrop_passes)
+    )
+    actual = _energy(pill.toImage())
+    assert abs(actual - expected) <= _PILL_ENERGY_SLACK * max(expected, 1.0)

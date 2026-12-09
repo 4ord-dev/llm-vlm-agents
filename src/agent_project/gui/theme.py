@@ -130,6 +130,9 @@ class GlassScale:
     tint_gradient_alpha: int = 4
     backdrop_downscale: int = 6
     backdrop_passes: int = 3
+    composer_backdrop_downscale: int = 12
+    composer_backdrop_passes: int = 4
+    composer_tint_alpha: int = 56
     glass_base_alpha: int = 28
 
 

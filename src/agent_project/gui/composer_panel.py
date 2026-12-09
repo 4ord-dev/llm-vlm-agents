@@ -36,6 +36,16 @@ class ComposerPanel(GlassPanel):
     paste_image = Signal()
     send_or_stop = Signal()
 
+    def set_backdrop(self, backdrop) -> None:
+        """A heavier blur and tint than the pills, so typed text stays readable."""
+        glass = TOKENS.glass
+        super().set_backdrop(
+            backdrop,
+            glass.composer_backdrop_downscale,
+            glass.composer_backdrop_passes,
+            glass.composer_tint_alpha,
+        )
+
     def __init__(
         self, mic_button: QPushButton, voice_status: QWidget | None = None
     ) -> None:

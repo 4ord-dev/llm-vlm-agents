@@ -56,13 +56,21 @@ class GlassPanel(QFrame):
         self._native_glass = False
         self._highlight = False
         self._backdrop: BackdropBlur | None = None
+        self._tint_alpha: int | None = None
         margin = shadow_px
         self.setContentsMargins(margin, margin, margin, margin)
 
-    def set_backdrop(self, backdrop: BackdropBlur) -> None:
+    def set_backdrop(
+        self,
+        backdrop: BackdropBlur,
+        downscale: int | None = None,
+        passes: int | None = None,
+        tint_alpha: int | None = None,
+    ) -> None:
         """Blur the chat text scrolling under this panel instead of a flat fill."""
         self._backdrop = backdrop
-        backdrop.register(self, self.glass_rect)
+        self._tint_alpha = tint_alpha
+        backdrop.register(self, self.glass_rect, downscale, passes)
 
     def set_solid(self, solid: bool) -> None:
         self._solid = solid
@@ -93,6 +101,7 @@ class GlassPanel(QFrame):
                 self._radius,
                 self._backdrop.pixmap(self),
                 TOKENS.accent if self._highlight else self._stroke(),
+                self._tint_alpha,
             )
             painter.end()
             return
