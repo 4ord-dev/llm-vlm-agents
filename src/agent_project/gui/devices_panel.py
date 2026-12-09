@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -57,6 +58,23 @@ from agent_project.gui.flow_layout import FlowLayout
 from agent_project.gui.theme import TOKENS
 
 ACTIVITY_LINES = 6
+
+
+def _wrapping(text: str, object_name: str = "") -> QLabel:
+    label = QLabel(text)
+    if object_name:
+        label.setObjectName(object_name)
+    label.setWordWrap(True)
+    label.setMinimumWidth(0)
+    label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Minimum)
+    return label
+
+
+def _fit_width(card: QFrame) -> QFrame:
+    """Follow the dock width. A long label wraps instead of widening the card."""
+    card.setMinimumWidth(0)
+    card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Minimum)
+    return card
 
 
 def _dot(online: bool) -> QLabel:
@@ -112,15 +130,18 @@ class DevicesPanel(QWidget):
         self._rows = QVBoxLayout()
         self._rows.setSpacing(TOKENS.spacing.sm)
         holder = QWidget()
-        holder.setLayout(self._rows)
+        column = QVBoxLayout(holder)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(TOKENS.spacing.sm)
+        column.addLayout(self._rows)
+        self._empty = self._empty_state()
+        column.addWidget(self._empty)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(holder)
         outer.addWidget(scroll, 1)
-        self._empty = self._empty_state()
-        outer.addWidget(self._empty)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumHeight(self.fontMetrics().lineSpacing() * ACTIVITY_LINES)
@@ -139,11 +160,10 @@ class DevicesPanel(QWidget):
         return self._hub
 
     def _empty_state(self) -> QWidget:
-        card = QFrame()
+        card = _fit_width(QFrame())
         card.setObjectName("why-card")
         layout = QVBoxLayout(card)
-        title = QLabel(GUI_DEVICES_EMPTY_TITLE)
-        title.setObjectName("greeting-sub")
+        title = _wrapping(GUI_DEVICES_EMPTY_TITLE, "greeting-sub")
         body = QLabel(GUI_DEVICES_EMPTY_BODY)
         body.setWordWrap(True)
         self.help = CompanionHelp()
@@ -177,16 +197,15 @@ class DevicesPanel(QWidget):
         self._rows.addStretch(1)
 
     def _row(self, device: Device) -> QWidget:
-        card = QFrame()
+        card = _fit_width(QFrame())
         card.setObjectName("why-card")
         layout = QVBoxLayout(card)
         head = QHBoxLayout()
         badge = f"  [{GUI_SIM_BADGE}]" if device.simulated else ""
         head.addWidget(_dot(device.online))
-        head.addWidget(QLabel(device.name + badge), 1)
+        head.addWidget(_wrapping(device.name + badge), 1)
         layout.addLayout(head)
-        state = QLabel(status_text(device))
-        state.setObjectName("hint")
+        state = _wrapping(status_text(device), "hint")
         layout.addWidget(state)
         buttons: dict[str, QPushButton] = {}
         actions = FlowLayout(spacing=TOKENS.spacing.sm)
