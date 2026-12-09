@@ -85,6 +85,18 @@ def effect_views(root: Any) -> list[Any]:
     return found
 
 
+def keep_effects_active(root: Any) -> int:
+    """Vibrancy views follow the window's key state by default, so they draw flat
+    grey until the window becomes key. Force them active; returns how many.
+    """
+    forced = 0
+    for view in effect_views(root):
+        if hasattr(view, "setState_"):
+            view.setState_(NS_VISUAL_EFFECT_ACTIVE)
+            forced += 1
+    return forced
+
+
 def native_glass_possible(setting: str) -> bool:
     """Try native glass: Cocoa window system, setting not off, library present."""
     if setting == TRANSLUCENCY_OFF or sys.platform != "darwin":
@@ -212,6 +224,18 @@ class GlassController:
         if not self.window_active:
             return
         self._kind = self._first_effect_kind(window)
+        self._keep_active(window)
+
+    @staticmethod
+    def _keep_active(window: QWidget) -> None:
+        if QGuiApplication.platformName() != GLASS_NATIVE_PLATFORM:
+            return
+        try:
+            objc = importlib.import_module("objc")
+            native = objc.objc_object(c_void_p=int(window.winId())).window()
+            keep_effects_active(native.contentView().superview())
+        except Exception:  # noqa: BLE001 - the painted look still works
+            return
 
     @staticmethod
     def _first_effect_kind(window: QWidget) -> str:

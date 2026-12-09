@@ -165,3 +165,32 @@ def test_the_native_timeline_is_a_no_op_off_macos_or_without_the_switch(
     paint_debug.log_native_timeline(window)
     assert scheduled == []
     window.deleteLater()
+
+
+def test_vibrancy_views_are_forced_active_so_a_background_window_keeps_its_glass() -> (
+    None
+):
+    from agent_project.gui.glass import NS_VISUAL_EFFECT_ACTIVE, keep_effects_active
+
+    class FakeEffectView:
+        def __init__(self) -> None:
+            self.states: list[int] = []
+
+        def subviews(self) -> list:
+            return []
+
+        def setState_(self, state: int) -> None:  # noqa: N802 - Cocoa naming
+            self.states.append(state)
+
+    FakeEffectView.__name__ = "NSVisualEffectView"
+
+    class Root:
+        def __init__(self, children: list) -> None:
+            self.children = children
+
+        def subviews(self) -> list:
+            return self.children
+
+    views = [FakeEffectView(), FakeEffectView()]
+    assert keep_effects_active(Root(views)) == len(views)
+    assert all(view.states == [NS_VISUAL_EFFECT_ACTIVE] for view in views)
