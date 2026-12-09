@@ -105,3 +105,4 @@ PRINT_QUEUED = (
 JOB_ENDED = "The printer ended the job ({state})."
 JOB_ENDED_STATES = frozenset({"aborted", "canceled"})
 JOB_DONE_STATE = "completed"
+JOB_QUEUE_PROBLEM_STATES = frozenset({"pending", "pending-held", "processing-stopped"})

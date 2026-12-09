@@ -118,3 +118,19 @@ def problem_for(keyword: str) -> Problem:
     if suffix_severity is not None:
         return Problem(suffix_severity, code, sentence)
     return Problem(fixed or SEVERITY_ERROR, code, sentence)
+
+
+def is_error_reason(keyword: str) -> bool:
+    """True for an `-error` keyword, or a known keyword sent with no suffix as an error.
+
+    Unknown words such as `printer-stopped` are not errors: IPP job reasons often
+    have no severity suffix and must not fail a print by themselves.
+    """
+    base, suffix_severity = split_keyword(keyword.strip().lower())
+    if suffix_severity is not None:
+        return suffix_severity == SEVERITY_ERROR
+    entry = _TABLE.get(base)
+    if entry is None:
+        return False
+    _code, _sentence, fixed = entry
+    return (fixed or SEVERITY_ERROR) == SEVERITY_ERROR

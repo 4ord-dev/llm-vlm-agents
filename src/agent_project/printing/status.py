@@ -69,6 +69,7 @@ class Status:
 
     state: str = STATE_UNKNOWN
     reasons: tuple[str, ...] = ()
+    job_reasons: tuple[str, ...] = ()
     message: str = ""
     accepting: bool = True
     known: bool = False
@@ -110,10 +111,10 @@ def job_status(values: dict[str, str]) -> Status:
     """A Status from parsed job attributes (the printer's reasons ride along)."""
     if "job-state" not in values:
         return Status()
-    reasons = _reasons(values.get("job-printer-state-reasons", ""))
     return Status(
         state=values["job-state"],
-        reasons=reasons,
+        reasons=_reasons(values.get("job-printer-state-reasons", "")),
+        job_reasons=_reasons(values.get("job-state-reasons", "")),
         message=clean_message(values.get("job-printer-state-message", "")),
         known=True,
     )
@@ -155,13 +156,10 @@ def queue_state(status: Status, problems: list[Problem]) -> str:
     }.get(status.state, STATE_UNKNOWN)
 
 
-def problem_sentence(problems: list[Problem], message: str) -> str:
-    """'<worst sentence> Printer says: <message>' for the observation and the card."""
-    serious = [item for item in problems if item.severity != SEVERITY_INFO]
-    if not serious:
-        return ""
-    text = " ".join(item.text for item in serious)
-    return f"{text} Printer says: {message}" if message else text
+def problem_sentence(problems: list[Problem]) -> str:
+    """Plain sentences for real errors. The printer's free text is never included."""
+    serious = [item for item in problems if item.severity == SEVERITY_ERROR]
+    return " ".join(item.text for item in serious)
 
 
 def keywords_from_lpstat(text: str) -> tuple[str, ...]:

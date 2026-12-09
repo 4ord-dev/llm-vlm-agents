@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +39,7 @@ from agent_project.printing.constants import (
     JOB_ENDED,
     JOB_ENDED_STATES,
     JOB_PATTERN,
+    JOB_QUEUE_PROBLEM_STATES,
     LEVEL_NEVER,
     LP,
     LPSTAT,
@@ -60,8 +60,6 @@ from agent_project.printing.constants import (
     PRINT_QUEUED,
     PRINT_SENT,
     PRINT_SENT_NO_ID,
-    PRINT_WATCH_S,
-    PRINT_WATCH_STEP_S,
     SECOND_PRINTER_REFUSED,
     TABLE_SUFFIXES,
     TEXT_SUFFIXES,
@@ -76,7 +74,7 @@ from agent_project.printing.printers import (
     list_printers,
     lp_available,
 )
-from agent_project.printing.reasons import SEVERITY_ERROR
+from agent_project.printing.reasons import Problem, is_error_reason, problem_for
 from agent_project.printing.render import (
     Rendered,
     RenderError,
@@ -86,11 +84,7 @@ from agent_project.printing.render import (
     render_text,
 )
 from agent_project.printing.spool import PrintJob
-from agent_project.printing.status import (
-    describe,
-    fetch_job_status,
-    problem_sentence,
-)
+from agent_project.printing.status import fetch_job_status, problem_sentence
 from agent_project.printing.tool_args import (
     CancelPrintJobArgs,
     ListPrintersArgs,
@@ -361,40 +355,48 @@ def _send(job: PrintJob, checks: PolicyState | None = None) -> ToolObservation:
     return observation(STATUS_OK, job.result, job_id=job_id, printer=job.printer)
 
 
+def _error_problems(keywords: tuple[str, ...]) -> list[Problem]:
+    found: dict[str, Problem] = {}
+    for keyword in keywords:
+        if not is_error_reason(keyword):
+            continue
+        problem = problem_for(keyword)
+        found.setdefault(problem.text, problem)
+    return list(found.values())
+
+
 def _watch(job: PrintJob, checks: PolicyState | None) -> ToolObservation | None:
-    """Look at the job for a moment: done, ended badly, or stuck on a problem."""
-    deadline = time.monotonic() + PRINT_WATCH_S
-    while True:
-        status = fetch_job_status(job.printer, job.job_id, job.pdf_path.parent)
-        if not status.known:
-            return None
-        errors = [p for p in describe(status) if p.severity == SEVERITY_ERROR]
-        sentence = problem_sentence(errors, status.message)
-        if status.state in JOB_ENDED_STATES:
-            return _failed(
-                job, checks, sentence or JOB_ENDED.format(state=status.state)
-            )
-        if status.state == JOB_DONE_STATE:
-            job.result = PRINT_DONE.format(printer=job.printer, job_id=job.job_id)
-            return observation(
-                STATUS_OK, job.result, job_id=job.job_id, printer=job.printer
-            )
-        if sentence:
-            job.queued = True
-            job.result = PRINT_QUEUED.format(
-                printer=job.printer, job_id=job.job_id, problem=sentence
-            )
-            return observation(
-                STATUS_OK,
-                job.result,
-                job_id=job.job_id,
-                printer=job.printer,
-                queued=True,
-                problem=sentence,
-            )
-        if time.monotonic() >= deadline:
-            return None
-        time.sleep(PRINT_WATCH_STEP_S)
+    """One IPP read: the job's own state decides, never the printer's free text."""
+    status = fetch_job_status(job.printer, job.job_id, job.pdf_path.parent)
+    if not status.known:
+        return None
+    job_errors = _error_problems(status.job_reasons)
+    printer_errors = _error_problems(status.reasons)
+    if status.state in JOB_ENDED_STATES or job_errors:
+        sentence = problem_sentence(job_errors or printer_errors)
+        return _failed(job, checks, sentence or JOB_ENDED.format(state=status.state))
+    if status.state == JOB_DONE_STATE:
+        job.result = PRINT_DONE.format(printer=job.printer, job_id=job.job_id)
+        return observation(
+            STATUS_OK, job.result, job_id=job.job_id, printer=job.printer
+        )
+    if status.state in JOB_QUEUE_PROBLEM_STATES and printer_errors:
+        sentence = problem_sentence(printer_errors)
+        job.queued = True
+        job.result = PRINT_QUEUED.format(
+            printer=job.printer, job_id=job.job_id, problem=sentence
+        )
+        extra = {"printer_message": status.message} if status.message else {}
+        return observation(
+            STATUS_OK,
+            job.result,
+            job_id=job.job_id,
+            printer=job.printer,
+            queued=True,
+            problem=sentence,
+            **extra,
+        )
+    return None
 
 
 def cancel_job(job: PrintJob) -> ToolObservation:

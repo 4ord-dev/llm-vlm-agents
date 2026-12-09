@@ -216,6 +216,48 @@ def test_send_reports_an_aborted_job_as_a_failure(tmp_path, monkeypatch) -> None
     assert result.status == STATUS_INVALID and "jam" in result.text.lower()
 
 
+def _job_ipp(state: str, reasons: str = "none", message: str = "") -> str:
+    return (
+        f"    job-state (enum) = {state}\n"
+        f"    job-state-reasons (keyword) = none\n"
+        f"    job-printer-state-reasons (keyword) = {reasons}\n"
+        f"    job-printer-state-message (textWithoutLanguage) = {message}\n"
+    )
+
+
+def test_processing_with_report_reasons_is_not_a_problem(tmp_path, monkeypatch) -> None:
+    _fake(tmp_path, monkeypatch, "lp", "echo 'Q-26'")
+    text = _job_ipp(
+        "processing",
+        "media-empty-report,connecting-to-device-report",
+        "З'єднання із принтером встановлене.",
+    )
+    _serve(monkeypatch, text)
+    data = json.loads(_send(_job(tmp_path)).text)
+    assert data["status"] == STATUS_OK
+    assert "problem" not in data and "printer_message" not in data
+
+
+def test_pending_held_with_a_real_error_is_queued_without_the_free_text(
+    tmp_path, monkeypatch
+) -> None:
+    _fake(tmp_path, monkeypatch, "lp", "echo 'Q-9'")
+    text = _job_ipp("pending-held", "door-open-error", "Відкриті дверцята")
+    _serve(monkeypatch, text)
+    data = json.loads(_send(_job(tmp_path)).text)
+    assert data["queued"] is True
+    assert data["problem"] == "A door or cover is open."
+    assert "Відкриті" not in data["problem"]
+    assert data["printer_message"] == "Відкриті дверцята"
+
+
+def test_processing_with_a_warning_is_ok(tmp_path, monkeypatch) -> None:
+    _fake(tmp_path, monkeypatch, "lp", "echo 'Q-4'")
+    _serve(monkeypatch, _job_ipp("processing", "media-empty-warning"))
+    data = json.loads(_send(_job(tmp_path)).text)
+    assert data["status"] == STATUS_OK and "problem" not in data
+
+
 def test_send_without_ipptool_still_says_sent(tmp_path, monkeypatch) -> None:
     _fake(tmp_path, monkeypatch, "lp", "echo 'X-3'")
     result = _send(_job(tmp_path))

@@ -150,3 +150,30 @@ def test_a_stuck_job_shows_the_problem_and_a_cancel_button(
     assert done
     assert log.read_text().strip() == "RICOH_Aficio_MP_161-22"
     assert card.problem_label.isHidden() and "Cancelled" in card.status.text()
+
+
+def test_a_plain_send_has_no_red_text(qapp, tmp_path) -> None:
+    card = PrintCard(_job(tmp_path), _PRINTERS)
+    card.show_result({"message": "Sent to X", "job_id": "X-1"})
+    assert card.problem_label.isHidden()
+    assert card.says_label.isHidden()
+
+
+def test_the_printer_message_is_muted_and_kept_out_of_the_red_text(
+    qapp, tmp_path
+) -> None:
+    card = PrintCard(_job(tmp_path), _PRINTERS)
+    card.show_result(
+        {
+            "problem": "A door or cover is open.",
+            "printer_message": "З'єднання",
+            "queued": True,
+            "job_id": "Q-1",
+        }
+    )
+    assert not card.problem_label.isHidden()
+    assert card.problem_label.objectName() == "print-problem"
+    assert "З'єднання" not in card.problem_label.text()
+    assert card.says_label.text() == "З'єднання"
+    assert card.says_label.objectName() == "hint"
+    assert not card.says_label.isHidden()
