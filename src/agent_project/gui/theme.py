@@ -135,6 +135,10 @@ class GlassScale:
     composer_backdrop_downscale: int = 12
     composer_backdrop_passes: int = 4
     composer_tint: Rgba = (10, 12, 18, 150)
+    composer_focus_backdrop_downscale: int = 24
+    composer_focus_backdrop_passes: int = 6
+    composer_focus_tint: Rgba = (6, 8, 14, 205)
+    composer_focus_ms: int = 200
     glass_base_alpha: int = 28
 
 
@@ -192,7 +196,7 @@ class Tokens:
 TOKENS = Tokens()
 
 
-def _mix(solid: Rgba, glass: Rgba, weight: float) -> Rgba:
+def mix_rgba(solid: Rgba, glass: Rgba, weight: float) -> Rgba:
     """Blend two colours component by component; weight 1 is all `glass`."""
     red, green, blue, alpha = (
         round(a + (b - a) * weight) for a, b in zip(solid, glass, strict=True)
@@ -220,12 +224,12 @@ def apply_glass_intensity(intensity: int, tokens: Tokens = TOKENS) -> None:
     level = min(max(intensity, scale.minimum), scale.maximum) / scale.maximum
     weight = level**scale.fill_curve
     base = Tokens()
-    tokens.glass_fill = _mix(base.glass_fill_solid, base.glass_fill, weight)
-    tokens.glass_fill_strong = _mix(
+    tokens.glass_fill = mix_rgba(base.glass_fill_solid, base.glass_fill, weight)
+    tokens.glass_fill_strong = mix_rgba(
         base.glass_fill_solid, base.glass_fill_strong, weight
     )
-    tokens.bubble_fill = _mix(base.glass_fill_solid, base.bubble_fill, weight)
-    tokens.panel_fill = _mix(base.glass_fill_solid, base.panel_fill, weight)
+    tokens.bubble_fill = mix_rgba(base.glass_fill_solid, base.bubble_fill, weight)
+    tokens.panel_fill = mix_rgba(base.glass_fill_solid, base.panel_fill, weight)
     chrome = (
         scale.chrome_alpha_low
         + (scale.chrome_alpha_high - scale.chrome_alpha_low) * level

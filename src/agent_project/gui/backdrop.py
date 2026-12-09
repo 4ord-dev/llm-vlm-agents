@@ -39,12 +39,17 @@ from agent_project.gui.theme import TOKENS, Rgba, qt_color
 CONTENT_EVENTS = frozenset(
     {QEvent.Type.Resize, QEvent.Type.LayoutRequest, QEvent.Type.ChildAdded}
 )
-_state = {"builds": 0}
+_state = {"builds": 0, "strong_builds": 0}
 
 
 def builds() -> int:
     """How many rebuild passes ran (one per frame at most); tests watch this."""
     return _state["builds"]
+
+
+def strong_builds() -> int:
+    """How many strong (focus) blurs were built; tests watch this."""
+    return _state["strong_builds"]
 
 
 class _Slot:
@@ -57,6 +62,8 @@ class _Slot:
         self.pixmap: QPixmap | None = None
         self.key: tuple | None = None
         self.last_sharp: QImage | None = None
+        self.lazy = False
+        self.wanted = False
 
     @property
     def sharp(self) -> bool:
@@ -72,6 +79,7 @@ class BackdropBlur(QObject):
         self._source = source
         self._viewport = source.viewport()
         self._slots: dict[QWidget, _Slot] = {}
+        self._strong: dict[QWidget, _Slot] = {}
         self._pending = False
         self._live_pending = False
         self._rendering = False
@@ -104,6 +112,33 @@ class BackdropBlur(QObject):
             glass.backdrop_passes if passes is None else passes,
         )
         self.invalidate()
+
+    def register_strong(
+        self,
+        target: QWidget,
+        rect_of: Callable[[], QRectF],
+        downscale: int,
+        passes: int,
+    ) -> None:
+        """A second, heavier blur of the same region; built only while wanted."""
+        if paint_debug.no_backdrop():
+            return
+        slot = _Slot(rect_of, downscale, passes)
+        slot.lazy = True
+        self._strong[target] = slot
+
+    def set_strong_wanted(self, target: QWidget, wanted: bool) -> None:
+        """Build (or stop building) the strong blur of `target`."""
+        slot = self._strong.get(target)
+        if slot is None or slot.wanted == wanted:
+            return
+        slot.wanted = wanted
+        if wanted:
+            self.invalidate()
+
+    def strong_pixmap(self, target: QWidget) -> QPixmap | None:
+        slot = self._strong.get(target)
+        return None if slot is None else slot.pixmap
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
         if (
@@ -176,8 +211,8 @@ class BackdropBlur(QObject):
         if not self.ready_of():
             return
         _state["builds"] += 1
-        for target, slot in self._slots.items():
-            if not target.isVisible():
+        for target, slot in (*self._slots.items(), *self._strong.items()):
+            if not target.isVisible() or (slot.lazy and not slot.wanted):
                 continue
             if slot.sharp and slot.key is not None and slot.key[-1] == self._version:
                 continue
@@ -221,6 +256,8 @@ class BackdropBlur(QObject):
             image.setDevicePixelRatio(ratio)
             slot.pixmap = QPixmap.fromImage(image)
             return True
+        if slot.lazy:
+            _state["strong_builds"] += 1
         blurred = soften(image, slot.downscale, slot.passes)
         crop = QRect(
             round(pad * ratio),
@@ -241,14 +278,23 @@ def paint_glass(
     blurred: QPixmap | None,
     stroke: tuple[int, int, int, int],
     tint: Rgba | None = None,
+    strong: QPixmap | None = None,
+    strong_opacity: float = 0.0,
 ) -> None:
-    """Blur clipped to the rounded rect, a light tint that fades down, a stroke."""
+    """Blur clipped to the rounded rect, a light tint that fades down, a stroke.
+
+    `strong` is a heavier blur laid over the normal one at `strong_opacity`.
+    """
     path = QPainterPath()
     path.addRoundedRect(rect, radius, radius)
     painter.save()
     painter.setClipPath(path)
     if blurred is not None:
         painter.drawPixmap(rect.topLeft(), blurred)
+    if strong is not None and strong_opacity > 0:
+        painter.setOpacity(strong_opacity)
+        painter.drawPixmap(rect.topLeft(), strong)
+        painter.setOpacity(1.0)
     painter.fillPath(path, _tint(rect, tint))
     painter.restore()
     painter.setPen(QPen(qt_color(stroke), 1.0))

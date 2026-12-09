@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen, QTextCursor
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
@@ -44,6 +44,11 @@ class ComposerPanel(GlassPanel):
             glass.composer_backdrop_downscale,
             glass.composer_backdrop_passes,
             glass.composer_tint,
+            (
+                glass.composer_focus_backdrop_downscale,
+                glass.composer_focus_backdrop_passes,
+                glass.composer_focus_tint,
+            ),
         )
 
     def __init__(
@@ -104,6 +109,9 @@ class ComposerPanel(GlassPanel):
         for button in (self.plus, self.mic, self.send_button):
             button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
 
+    def focus_level(self) -> float:
+        return self._focus_level
+
     def focus_ring_level(self) -> float:
         """0..1: how much of the accent ring around the input is showing."""
         return self._focus_level
@@ -120,10 +128,20 @@ class ComposerPanel(GlassPanel):
     def _fade_focus(self, target: float) -> None:
         def setter(value: float) -> None:
             self._focus_level = value
+            if value <= 0 and self._backdrop is not None:
+                self._backdrop.set_strong_wanted(self, False)
             self.update()
 
+        if target > 0 and self._backdrop is not None:
+            self._backdrop.set_strong_wanted(self, True)
         animate(
-            self, self._focus_level, target, setter, TOKENS.motion.fast, key="focus"
+            self,
+            self._focus_level,
+            target,
+            setter,
+            TOKENS.glass.composer_focus_ms,
+            key="focus",
+            easing=QEasingCurve.Type.InOutCubic,
         )
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt naming

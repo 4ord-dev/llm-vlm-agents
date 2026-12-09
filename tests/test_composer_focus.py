@@ -96,3 +96,70 @@ def test_clicking_the_mic_does_not_take_focus_from_the_input(make_window) -> Non
     assert panel.plus.focusPolicy() == Qt.FocusPolicy.TabFocus
     assert panel.send_button.focusPolicy() == Qt.FocusPolicy.TabFocus
     assert panel.prompt.hasFocus()
+
+
+FOCUS_WAIT_MS = 260
+BUILD_WAIT_MS = 120
+LUMINANCE_SLOP = 2
+SAMPLE_STEP = 6
+
+
+def _glass_luminance(window) -> float:
+    image = window._composer.grab().toImage()
+    glass = window._composer.glass_rect().toRect().adjusted(60, 10, -60, -10)
+    values = [
+        image.pixelColor(x, y).lightness()
+        for x in range(glass.left(), glass.right(), SAMPLE_STEP)
+        for y in range(glass.top(), glass.bottom(), SAMPLE_STEP)
+    ]
+    return sum(values) / len(values)
+
+
+def _focus(window, kind: QEvent.Type) -> None:
+    from PySide6.QtGui import QFocusEvent
+
+    QApplication.sendEvent(window._prompt, QFocusEvent(kind))
+
+
+def test_focus_darkens_the_glass_and_focus_out_restores_it(make_window) -> None:
+    from PySide6.QtTest import QTest
+
+    from agent_project.gui import motion
+
+    motion.set_enabled(True)
+    window = _ready(make_window)
+    QTest.qWait(BUILD_WAIT_MS)
+    before = _glass_luminance(window)
+    _focus(window, QEvent.Type.FocusIn)
+    QTest.qWait(FOCUS_WAIT_MS)
+    assert window._composer.focus_ring_level() == 1.0
+    assert _glass_luminance(window) < before
+    _focus(window, QEvent.Type.FocusOut)
+    QTest.qWait(FOCUS_WAIT_MS)
+    assert abs(_glass_luminance(window) - before) <= LUMINANCE_SLOP
+
+
+def test_the_strong_blur_is_built_only_while_focused(make_window) -> None:
+    from PySide6.QtTest import QTest
+
+    from agent_project.gui import backdrop
+
+    window = _ready(make_window)
+    QTest.qWait(BUILD_WAIT_MS)
+    before = backdrop.strong_builds()
+    window._backdrop.invalidate()
+    QTest.qWait(BUILD_WAIT_MS)
+    assert backdrop.strong_builds() == before
+    _focus(window, QEvent.Type.FocusIn)
+    QTest.qWait(BUILD_WAIT_MS)
+    focused = backdrop.strong_builds()
+    assert focused > before
+    window._backdrop.invalidate()
+    QTest.qWait(BUILD_WAIT_MS)
+    assert backdrop.strong_builds() == focused + 1
+
+
+def test_a_still_motion_jumps_straight_to_focused(make_window) -> None:
+    window = _ready(make_window)
+    _focus(window, QEvent.Type.FocusIn)
+    assert window._composer.focus_ring_level() == 1.0

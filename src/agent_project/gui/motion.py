@@ -83,6 +83,7 @@ def animate(
     milliseconds: int,
     on_done: Callable[[], None] | None = None,
     key: str | None = None,
+    easing: QEasingCurve.Type | None = None,
 ) -> QVariantAnimation | None:
     """Run setter(start..end). Still: set the end value and finish at once.
 
@@ -104,7 +105,7 @@ def animate(
     animation.setStartValue(float(start))
     animation.setEndValue(float(end))
     animation.setDuration(milliseconds)
-    animation.setEasingCurve(_curve())
+    animation.setEasingCurve(_curve() if easing is None else QEasingCurve(easing))
     animation.valueChanged.connect(lambda value: setter(float(value)))
     if on_done is not None:
         animation.finished.connect(on_done)

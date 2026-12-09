@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QFrame, QWidget
 from agent_project.gui import paint_debug
 from agent_project.gui.backdrop import BackdropBlur, paint_glass
 from agent_project.gui.shadow import shadow_pixmap
-from agent_project.gui.theme import TOKENS, Rgba, qt_color
+from agent_project.gui.theme import TOKENS, Rgba, mix_rgba, qt_color
 
 
 def paint_backdrop(widget: QWidget, solid: bool) -> None:
@@ -57,6 +57,7 @@ class GlassPanel(QFrame):
         self._highlight = False
         self._backdrop: BackdropBlur | None = None
         self._tint: Rgba | None = None
+        self._focus_tint: Rgba | None = None
         margin = shadow_px
         self.setContentsMargins(margin, margin, margin, margin)
 
@@ -66,11 +67,23 @@ class GlassPanel(QFrame):
         downscale: int | None = None,
         passes: int | None = None,
         tint: Rgba | None = None,
+        focus: tuple[int, int, Rgba] | None = None,
     ) -> None:
-        """Blur the chat text scrolling under this panel instead of a flat fill."""
+        """Blur the chat text scrolling under this panel instead of a flat fill.
+
+        `focus` is (downscale, passes, tint) of the stronger look shown while
+        `focus_level()` is above zero.
+        """
         self._backdrop = backdrop
         self._tint = tint
         backdrop.register(self, self.glass_rect, downscale, passes)
+        if focus is not None:
+            self._focus_tint = focus[2]
+            backdrop.register_strong(self, self.glass_rect, focus[0], focus[1])
+
+    def focus_level(self) -> float:
+        """0..1: how far the stronger focus look is faded in (none by default)."""
+        return 0.0
 
     def set_solid(self, solid: bool) -> None:
         self._solid = solid
@@ -95,13 +108,19 @@ class GlassPanel(QFrame):
         rect = self.glass_rect()
         self._paint_shadow(painter, rect)
         if self._backdrop is not None and not self._solid:
+            level = self.focus_level()
+            tint = self._tint
+            if level > 0 and tint is not None and self._focus_tint is not None:
+                tint = mix_rgba(tint, self._focus_tint, level)
             paint_glass(
                 painter,
                 rect,
                 self._radius,
                 self._backdrop.pixmap(self),
                 TOKENS.accent if self._highlight else self._stroke(),
-                self._tint,
+                tint,
+                self._backdrop.strong_pixmap(self) if level > 0 else None,
+                level,
             )
             painter.end()
             return
