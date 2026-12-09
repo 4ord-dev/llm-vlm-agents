@@ -289,6 +289,16 @@ def _goal_text(goal: str, store: Store, attached: list[str], vision: bool) -> st
     return "\n".join(lines)
 
 
+def _prefix_note(message: dict[str, Any], note: str) -> None:
+    """Put an owner action in front of the model message, not the chat bubble."""
+    content = message["content"]
+    if isinstance(content, str):
+        message["content"] = f"{note}\n{content}"
+        return
+    if content and isinstance(content[0], dict) and "text" in content[0]:
+        content[0]["text"] = f"{note}\n{content[0]['text']}"
+
+
 def _user_goal_message(
     goal: str, store: Store, attached_images: list[str], vision: bool = True
 ) -> dict[str, Any]:
@@ -321,6 +331,7 @@ def run_agent(
     reporter: Any | None = None,
     should_stop: Callable[[], bool] | None = None,
     single_action: bool = False,
+    owner_note: str = "",
 ) -> AgentResult:
     """Run the tool loop until an answer or a hard stop.
 
@@ -346,6 +357,8 @@ def run_agent(
         messages.append({"role": "system", "content": system_prompt(single_action)})
     stub_failed_widget_calls(messages)
     messages.append(_user_goal_message(goal, store, images, profile.supports_vision))
+    if owner_note:
+        _prefix_note(messages[-1], owner_note)
     run = _Run(
         messages=messages,
         trace_path=trace_path,

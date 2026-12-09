@@ -153,6 +153,7 @@ class ChatController:
         self._goal = ""
         self.session = empty_session()
         self.messages: list[dict[str, Any]] = []
+        self.owner_notes: list[str] = []
         self.gate = ConfirmationGate()
 
     @property
@@ -273,6 +274,8 @@ class ChatController:
         self._busy = True
         self._cancel.clear()
         self._goal = goal
+        owner_note = "\n".join(self.owner_notes)
+        self.owner_notes.clear()
         note_prompt(self.session)
         mark = len(self.messages)
         try:
@@ -296,6 +299,7 @@ class ChatController:
                     self._settings.single_action, bool(images)
                 ),
                 ask_confirm=self._ask_confirm,
+                owner_note=owner_note,
                 reporter=_Reporter(self._listener),
                 should_stop=self._cancel.is_set,
             )

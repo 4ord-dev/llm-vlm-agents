@@ -168,6 +168,34 @@ def test_start_runs_on_worker_and_rejects_overlap(make) -> None:
     assert listener.events[-1] == "answer"
 
 
+class _Recording:
+    def __init__(self, texts: list[str]) -> None:
+        self.seen: list[list[dict]] = []
+        self._texts = list(texts)
+
+    def complete(self, messages, tools=None, *, parallel_tool_calls=None):
+        self.seen.append(json.loads(json.dumps(messages)))
+        return {"text": self._texts.pop(0), "tool_calls": [], "usage": {"cost": 0.0}}
+
+
+def _last_user(messages: list[dict]) -> str:
+    content = [item["content"] for item in messages if item["role"] == "user"][-1]
+    return content if isinstance(content, str) else content[0]["text"]
+
+
+def test_an_owner_cancel_note_prefixes_only_the_next_request(make) -> None:
+    controller, _listener, _data = make([])
+    client = _Recording(["First.", "Second."])
+    controller._client = client
+    controller.owner_notes.append("[Owner action: cancelled print job Q-1 on Canon.]")
+    controller.run_turn("hello")
+    controller.run_turn("again")
+    assert _last_user(client.seen[0]).startswith(
+        "[Owner action: cancelled print job Q-1 on Canon.]"
+    )
+    assert not _last_user(client.seen[1]).startswith("[Owner action:")
+
+
 def test_reset_chat_clears_state(make) -> None:
     controller, _listener, _data = make([{"text": "ok"}])
     controller.run_turn("hi")

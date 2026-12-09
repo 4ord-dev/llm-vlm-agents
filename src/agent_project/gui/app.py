@@ -158,7 +158,7 @@ from agent_project.mcp_service import desk_service
 from agent_project.mounts import StorePathError
 from agent_project.open_targets import OpenTargetError, resolve_for_open
 from agent_project.ports.factory import ports_backend
-from agent_project.printing.constants import ALLOW_COUNTDOWN_S
+from agent_project.printing.constants import ALLOW_COUNTDOWN_S, OWNER_CANCELLED_JOB
 from agent_project.printing.constants import LEVEL_ALLOW as PRINT_LEVEL_ALLOW
 from agent_project.printing.printers import list_printers
 from agent_project.printing.spool import print_spool
@@ -823,10 +823,22 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             return
         card = PrintCard(job, list_printers())
         card.decided.connect(self._chat.answer_confirm)
+        card.job_cancel_finished.connect(
+            lambda text, card=card: self._remember_print_cancel(card, text)
+        )
         self._print_cards[job.print_id] = card
         self._log.add_card(card)
         if self._chat.settings.print_permission == PRINT_LEVEL_ALLOW:
             card.start_countdown(ALLOW_COUNTDOWN_S)
+
+    def _remember_print_cancel(self, card: PrintCard, text: str) -> None:
+        """One note for the next model turn. A failed cancel says nothing."""
+        if not text.startswith("Cancelled job"):
+            return
+        name = card.job.printer_name or card.job.printer
+        self._chat.owner_notes.append(
+            OWNER_CANCELLED_JOB.format(job_id=card.job.job_id, printer_name=name)
+        )
 
     def _show_confirm(self, action: str, path: str, goal: str) -> None:
         if action == TOOL_PRINT_DOCUMENT:

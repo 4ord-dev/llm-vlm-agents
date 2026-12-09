@@ -152,6 +152,19 @@ def test_a_stuck_job_shows_the_problem_and_a_cancel_button(
     assert card.problem_label.isHidden() and "Cancelled" in card.status.text()
 
 
+def test_a_cancelled_job_is_one_note_for_the_agent(make_window, tmp_path) -> None:
+    window = make_window()
+    job = _job(tmp_path)
+    job.job_id = "Q-1"
+    job.printer_name = "Canon"
+    card = PrintCard(job, _PRINTERS)
+    window._remember_print_cancel(card, "Cancelled job Q-1.")
+    window._remember_print_cancel(card, "Could not cancel job Q-1.")
+    assert window._chat.owner_notes == [
+        "[Owner action: cancelled print job Q-1 on Canon.]"
+    ]
+
+
 def test_a_plain_send_has_no_red_text(qapp, tmp_path) -> None:
     card = PrintCard(_job(tmp_path), _PRINTERS)
     card.show_result({"message": "Sent to X", "job_id": "X-1"})

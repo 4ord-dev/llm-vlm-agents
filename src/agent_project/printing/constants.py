@@ -96,6 +96,7 @@ OWNER_MAY_CHANGE = (
     "report the printer named in print_document's result."
 )
 OWNER_CHANGED = 'The owner chose "{chosen}" instead of "{prepared}".'
+OWNER_CANCELLED_JOB = "[Owner action: cancelled print job {job_id} on {printer_name}.]"
 NOT_PRINTABLE_TYPE = "not a printable file type"
 NOTE_PREVIEW_MISSING = "no preview for this file type"
 CANCEL_SUBJECT_PREFIX = "cancel:"
