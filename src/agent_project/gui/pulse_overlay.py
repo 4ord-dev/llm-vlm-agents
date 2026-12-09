@@ -35,7 +35,7 @@ class PulseOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.hide()
-        self._follower = _Follower(self)
+        self._follower = Follower(self)
         button.installEventFilter(self._follower)
         panel.installEventFilter(self._follower)
         button.ringing_changed.connect(self.set_running)
@@ -89,7 +89,7 @@ class PulseOverlay(QWidget):
         painter.end()
 
 
-class _Follower(QObject):
+class Follower(QObject):
     """Keeps the overlay glued to the button when the layout moves it."""
 
     def __init__(self, overlay: PulseOverlay) -> None:

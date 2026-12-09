@@ -91,6 +91,7 @@ from agent_project.consts import (
     TOOL_SHOW_INTERACTIVE,
     TOOL_SHOW_WIDGET,
     TRANSLUCENCY_OFF,
+    VOICE_PREWARM_DELAY_MS,
 )
 from agent_project.corpus_tool import corpus_host
 from agent_project.devices.backends.base import BackendError
@@ -255,7 +256,9 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self.resize(TOKENS.layout.window_width, TOKENS.layout.window_height)
         self.setMinimumSize(GUI_WINDOW_MIN_WIDTH, GUI_WINDOW_MIN_HEIGHT)
         self.setAcceptDrops(True)
-        self._composer = ComposerPanel(self._voice.mic_button)
+        self._composer = ComposerPanel(self._voice.mic_button, self._voice.status_label)
+        self._voice.state_changed.connect(self._composer.mic_level.on_state)
+        self._voice.level_changed.connect(self._composer.mic_level.set_level)
         self._prompt = self._composer.prompt
         self._chips = self._composer.chips
         self._send_button = self._composer.send_button
@@ -361,7 +364,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             GUI_ACTION_TOGGLE_CHATS: self._toggle_chats,
             GUI_ACTION_ATTACH: self._attach,
             GUI_ACTION_PASTE_IMAGE: self._paste_clipboard_image,
-            GUI_ACTION_MIC: self._voice.listen,
+            GUI_ACTION_MIC: self._voice.toggle,
             GUI_ACTION_SEND: self._send,
             GUI_ACTION_STOP: self._stop,
             GUI_ACTION_SETTINGS: self._open_settings,
@@ -425,6 +428,10 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             panel.set_solid(self._solid)
         self._topbar.set_solid(self._solid)
         self.update()
+
+    def prewarm_voice(self) -> None:
+        """Load the speech stack in the background so the first click is instant."""
+        self._voice.prewarm()
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().showEvent(event)
@@ -1176,4 +1183,5 @@ def run_gui() -> None:
     install_tooltips(app)
     window = AgenticWindow()
     window.show()
+    QTimer.singleShot(VOICE_PREWARM_DELAY_MS, window.prewarm_voice)
     raise SystemExit(app.exec())

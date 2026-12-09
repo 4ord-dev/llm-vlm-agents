@@ -139,13 +139,20 @@ def test_gui_mic_inserts_transcript_or_reports_missing_extra(
     qapp, window, monkeypatch
 ) -> None:
     class Heard:
-        def listen(self, seconds):
+        def warm(self) -> None:
+            return None
+
+        def record(self, on_level, should_stop):
+            on_level(0.0)
+            return "audio"
+
+        def transcribe(self, audio) -> str:
             return "hello there"
 
     monkeypatch.setattr(voice_control, "make_listener", lambda: Heard())
     window._voice.mic_button.click()
     _wait_for(qapp, lambda: window._prompt.toPlainText() == "hello there")
-    _wait_for(qapp, lambda: window._voice.mic_button.isEnabled())
+    _wait_for(qapp, lambda: window._voice.state() == voice.VoiceState.IDLE)
 
     def missing():
         raise voice.VoiceUnavailable("Speech input is not installed.")
@@ -154,6 +161,7 @@ def test_gui_mic_inserts_transcript_or_reports_missing_extra(
     monkeypatch.setattr(voice_control, "make_listener", missing)
     window._voice.mic_button.click()
     _wait_for(qapp, lambda: "not installed" in window._toast.text())
+    _wait_for(qapp, lambda: window._voice.state() == voice.VoiceState.ERROR)
 
 
 def test_tui_speak_command_toggles_and_speaks(tmp_path: Path, monkeypatch) -> None:

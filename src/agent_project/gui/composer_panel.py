@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen, QTextCursor
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from agent_project.consts import (
     GUI_ATTACH_FILE_ACTION,
@@ -18,6 +18,7 @@ from agent_project.gui.animated_button import AnimatedButton
 from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.composer import Composer
 from agent_project.gui.icons import set_button_icon
+from agent_project.gui.mic_level import MicLevelOverlay
 from agent_project.gui.motion import animate, hover_fade, hover_level
 from agent_project.gui.panels import GlassPanel
 from agent_project.gui.popups import GlassMenu
@@ -35,7 +36,9 @@ class ComposerPanel(GlassPanel):
     paste_image = Signal()
     send_or_stop = Signal()
 
-    def __init__(self, mic_button: QPushButton) -> None:
+    def __init__(
+        self, mic_button: QPushButton, voice_status: QWidget | None = None
+    ) -> None:
         super().__init__(
             TOKENS.radii.composer, shadow_px=TOKENS.layout.shadow_blur, strong=True
         )
@@ -83,6 +86,9 @@ class ComposerPanel(GlassPanel):
         self.prompt.installEventFilter(self)
         self.chips.installEventFilter(self)
         self.pulse = PulseOverlay(self.send_button, self)
+        self.mic_level = MicLevelOverlay(self.mic, self)
+        if voice_status is not None:
+            outer.insertWidget(0, voice_status)
         self.prompt.setAttribute(Qt.WidgetAttribute.WA_Hover, False)
         self.prompt.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
         for button in (self.plus, self.mic, self.send_button):

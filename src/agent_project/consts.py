@@ -21,7 +21,32 @@ SEARCH_PATH_SCORE = 2
 SEARCH_TEXT_SCORE = 1
 TOOL_ASK_CORPUS = "ask_corpus"
 VOICE_MAX_SPEAK_CHARS = 1200
-VOICE_LISTEN_SECONDS = 6
+VOICE_MAX_SECONDS = 30.0
+VOICE_SILENCE_SECONDS = 1.2
+VOICE_NO_SPEECH_SECONDS = 8.0
+VOICE_BLOCK_SECONDS = 0.03
+VOICE_PREWARM_DELAY_MS = 800
+VOICE_SPEECH_RMS = 0.015
+VOICE_LEVEL_FULL_RMS = 0.12
+VOICE_ATTACK_MS = 40
+VOICE_RELEASE_MS = 220
+VOICE_RING_COUNT = 3
+VOICE_RING_REACH_PX = 12
+GUI_DEBUG_VOICE_ENV = "AGENTIC_DEBUG_VOICE"
+VOICE_STATUS_TEXT = {
+    "starting": "Starting the microphone\u2026",
+    "listening": "Listening \u2014 click the microphone to stop",
+    "stopping": "Stopping\u2026",
+    "transcribing": "Transcribing\u2026",
+}
+VOICE_TIPS = {
+    "idle": "Dictate",
+    "starting": "Starting\u2026 click to cancel",
+    "listening": "Listening \u2014 click to stop",
+    "stopping": "Stopping\u2026",
+    "transcribing": "Transcribing\u2026",
+    "error": "Dictate",
+}
 VOICE_SAMPLE_RATE = 16000
 VOICE_WHISPER_MODEL = "base"
 VOICE_SAY_PROGRAM = "say"

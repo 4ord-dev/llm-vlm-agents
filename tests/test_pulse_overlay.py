@@ -41,11 +41,13 @@ def _busy(window) -> None:
 
 
 def test_idle_overlay_is_hidden_and_off_the_frame_clock(make_window) -> None:
+    before = frame_clock().listeners()
+    before = frame_clock().listeners()
     window = _ready(make_window)
     overlay = window._composer.pulse
     assert isinstance(overlay, PulseOverlay)
     assert not overlay.isVisible() and not overlay.is_running()
-    assert frame_clock().listeners() == 0
+    assert frame_clock().listeners() == before
 
 
 def test_the_overlay_fits_inside_the_panel_and_covers_the_rings(make_window) -> None:

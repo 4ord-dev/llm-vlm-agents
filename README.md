@@ -772,6 +772,7 @@ spreadsheet charts are not supported.
 | Variable | Effect |
 |---|---|
 | `AGENTIC_DEBUG_PAINT=1` | timestamped show, expose and first-paint events, plus `NSWindow.alphaValue`, `isOpaque` and the glass views' alpha on macOS |
+| `AGENTIC_DEBUG_VOICE=1` | prints dictation latencies: click to listening, stop to transcribing |
 | `AGENTIC_NO_BACKDROP=1` | no blurred glass behind the composer, model pill and Share |
 | `AGENTIC_NO_VEIL=1` | no light veil over the native glass window |
 | `AGENTIC_NO_EDGE=1` | no dissolving top and bottom edges |
@@ -781,3 +782,13 @@ run `uv run python -m agent_project` four times and show/hide the window each ti
 switch, B with `AGENTIC_NO_BACKDROP=1`, C with `AGENTIC_NO_VEIL=1`, D with
 `AGENTIC_NO_EDGE=1`. The run where the flash disappears names the layer. On macOS
 the window is shown at opacity 0 and fades in after its first paint.
+
+## Dictation
+
+The microphone button streams audio at 16 kHz and shows its state: starting,
+listening (rings follow your voice), stopping, transcribing. The speech stack
+loads in the background shortly after the window opens, so the first click is
+instant. A click while listening stops at once; it also stops by itself after 1.2 s
+of silence following speech, 8 s without any speech, or 30 s in total. With
+Reduce motion the rings are a static outline. Errors (for example the missing voice
+extra) show a toast and the button returns to normal on the next click.
