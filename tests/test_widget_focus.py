@@ -134,17 +134,17 @@ def test_start_focuses_the_card_and_runs_one_runtime(
     assert len(built) == 1
 
 
-def test_the_faded_copy_shows_the_snake_moving(qapp, make_window) -> None:
+def test_the_faded_transcript_shows_the_snake_moving(qapp, make_window) -> None:
     window = make_window()
     window._fade.set_active(True)
     card = _snake_card(window)
     window._stack.setCurrentWidget(window._log)
     QTest.qWait(SNAKE_INTERVAL_MS)
-    before = window._fade.grab().toImage()
+    before = window._log.grab().toImage()
     from PySide6.QtWidgets import QPushButton
 
     next(
         b for b in card.findChildren(QPushButton) if b.text() == "Start / Restart"
     ).click()
     QTest.qWait(2 * SNAKE_INTERVAL_MS)
-    assert window._fade.grab().toImage() != before
+    assert window._log.grab().toImage() != before

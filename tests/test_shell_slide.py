@@ -1,12 +1,14 @@
-"""Sliding the side panel moves the chat column every frame, resizes it rarely."""
+"""Sliding the side panel moves and stretches the chat column together, every frame."""
 
 from __future__ import annotations
 
 from PySide6.QtWidgets import QApplication
 
+from agent_project.gui.theme import TOKENS
+
 _FRAMES = 30
-_MAX_RESIZES = 2
 _SETTLE = 6
+_GAP = TOKENS.spacing.md
 
 
 def _settle() -> None:
@@ -29,7 +31,7 @@ def _slide(window, opening: bool) -> tuple[list[int], list[int]]:
     return xs, widths
 
 
-def test_column_x_is_monotonic_each_frame_and_resizes_at_most_twice(
+def test_column_x_and_width_change_together_without_a_snap_at_the_end(
     make_window,
 ) -> None:
     window = make_window()
@@ -41,10 +43,11 @@ def test_column_x_is_monotonic_each_frame_and_resizes_at_most_twice(
     opening_xs, opening_widths = _slide(window, True)
     assert opening_xs == sorted(opening_xs)
     assert len(set(opening_xs)) > _FRAMES // 2
-    assert len(set(opening_widths)) <= _MAX_RESIZES
+    assert opening_widths == sorted(opening_widths, reverse=True)
+    assert window._column.x() + opening_widths[-1] == window.width() - _GAP
     closing_xs, closing_widths = _slide(window, False)
     assert closing_xs == sorted(closing_xs, reverse=True)
-    assert len(set(closing_widths)) <= _MAX_RESIZES
+    assert closing_widths == sorted(closing_widths)
 
 
 def test_column_ends_where_a_full_layout_puts_it(make_window) -> None:
