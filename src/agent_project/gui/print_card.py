@@ -164,6 +164,8 @@ class PrintCard(QFrame):
             self.allow_button,
         ):
             widget.setEnabled(False)
+        self.cancel_button.hide()
+        self.allow_button.hide()
 
     def _show_status(self, text: str) -> None:
         self.status.setText(text)

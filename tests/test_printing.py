@@ -235,3 +235,25 @@ def test_prepare_print_tells_the_model_to_call_print_document(
         item for item in print_specs() if item["function"]["name"] == "print_document"
     )
     assert "without asking" in spec["function"]["description"]
+
+
+def test_the_result_carries_what_the_owner_approved(
+    qapp, fake_cups, checks, store, monkeypatch
+) -> None:
+    _blank_image(store.resolve("/data/pic.png")[1])
+    reply = execute_tool(
+        store, "prepare_print", {"source": "/data/pic.png"}, policy=checks
+    )
+    job = checks.printing.spool.get(json.loads(reply.text)["print_id"])
+    job.copies = 2
+    job.paper = "A3"
+    monkeypatch.setattr(
+        "agent_project.printing.tools.subprocess.run", lambda *_a, **_k: _Done()
+    )
+    from agent_project.printing.tools import _send
+
+    sent = json.loads(_send(job).text)
+    assert sent["copies"] == 2 and sent["paper"] == "A3"
+    assert sent["approved_by_owner"] is True
+    assert "Approved on the card:" in sent["message"]
+    assert "2 copies" in sent["message"] and "A3" in sent["message"]

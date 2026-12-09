@@ -27,6 +27,7 @@ from agent_project.documents.tabular import TableError, read_table
 from agent_project.mounts import Store, StorePathError
 from agent_project.policy import PolicyState
 from agent_project.printing.constants import (
+    APPROVED_ON_CARD,
     ATTACHMENT_EXAMPLE,
     BAD_INPUT,
     CANCEL,
@@ -468,9 +469,21 @@ def _observe(
         note = OWNER_CHANGED.format(chosen=_shown(job), prepared=prepared)
         message = f"{message} {note}"
         extra["printer_changed_by_owner"] = True
+    unit = "copy" if job.copies == 1 else "copies"
+    approved = APPROVED_ON_CARD.format(
+        printer=_shown(job), copies=job.copies, unit=unit, paper=job.paper
+    )
+    message = f"{message} {approved}"
     job.result = message
     return observation(
-        status, message, printer=job.printer, printer_name=_shown(job), **extra
+        status,
+        message,
+        printer=job.printer,
+        printer_name=_shown(job),
+        copies=job.copies,
+        paper=job.paper,
+        approved_by_owner=True,
+        **extra,
     )
 
 

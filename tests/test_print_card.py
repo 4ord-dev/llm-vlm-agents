@@ -218,3 +218,19 @@ def test_the_printer_message_is_muted_and_kept_out_of_the_red_text(
     assert card.says_label.text() == "З'єднання"
     assert card.says_label.objectName() == "hint"
     assert not card.says_label.isHidden()
+
+
+def test_the_decision_buttons_disappear_after_every_decision(qapp, tmp_path) -> None:
+    allowed = PrintCard(_job(tmp_path), _PRINTERS)
+    allowed.allow()
+    cancelled = PrintCard(_job(tmp_path), _PRINTERS)
+    cancelled.cancel()
+    expired = PrintCard(_job(tmp_path), _PRINTERS)
+    expired.expire("No longer waiting for an answer.")
+    waiting = PrintCard(_job(tmp_path), _PRINTERS)
+    for card in (allowed, cancelled, expired):
+        assert card.allow_button.isHidden() and card.cancel_button.isHidden()
+        assert not card.allow_button.isVisible()
+        assert not card.cancel_button.isVisible()
+    assert not waiting.allow_button.isHidden()
+    assert not waiting.cancel_button.isHidden()

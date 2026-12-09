@@ -96,6 +96,7 @@ PREPARED = (
     "the chat is the confirmation, and the owner can change printer, copies and "
     "paper there."
 )
+APPROVED_ON_CARD = "Approved on the card: {printer}, {copies} {unit}, {paper}."
 OWNER_CHANGED = 'The owner chose "{chosen}" instead of "{prepared}".'
 OWNER_CANCELLED_JOB = "[Owner action: cancelled print job {job_id} on {printer_name}.]"
 NOT_PRINTABLE_TYPE = "not a printable file type"
