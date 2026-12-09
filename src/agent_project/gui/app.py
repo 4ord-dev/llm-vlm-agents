@@ -360,6 +360,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._column.setParent(self)
         self._rail.setParent(self)
         self._shell = ShellLayout(self, self._rail, self._dock, self._column)
+        self._shell.hold_blur = self._backdrop.hold
         self._column.adopt_controls(self)
         self._fade = TranscriptFade(
             self._log, top_control=self._topbar, bottom_control=self._composer

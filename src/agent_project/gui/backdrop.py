@@ -76,6 +76,8 @@ class BackdropBlur(QObject):
         self._strong: dict[QWidget, _Slot] = {}
         self._pending = False
         self._rendering = False
+        self._held = False
+        self._dirty = False
         self._version = 0
         source.verticalScrollBar().valueChanged.connect(self.invalidate)
         source.verticalScrollBar().rangeChanged.connect(self.invalidate)
@@ -142,8 +144,18 @@ class BackdropBlur(QObject):
             self.invalidate()
         return False
 
+    def hold(self, held: bool) -> None:
+        """While held, changes only mark the blurs dirty; releasing rebuilds once."""
+        self._held = held
+        if not held and self._dirty:
+            self._dirty = False
+            self.invalidate()
+
     def invalidate(self, *_args) -> None:
         """Content or scroll changed: rebuild once, after the current events."""
+        if self._held:
+            self._dirty = True
+            return
         self._version += 1
         if self._pending:
             return
@@ -177,6 +189,9 @@ class BackdropBlur(QObject):
 
     def _rebuild(self) -> None:
         self._pending = False
+        if self._held:
+            self._dirty = True
+            return
         if not self.ready_of():
             return
         _state["builds"] += 1

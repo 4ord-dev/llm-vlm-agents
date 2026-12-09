@@ -7,6 +7,8 @@ the column is always where it will end up and nothing snaps at the end.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QObject, QRect
 from PySide6.QtWidgets import QWidget
 
@@ -32,6 +34,7 @@ class ShellLayout(QObject):
         dock.setParent(self._clip)
         self._top = TOKENS.spacing.md
         self._reveal = 1.0
+        self.hold_blur: Callable[[bool], None] = lambda _held: None
 
     @property
     def reveal(self) -> float:
@@ -49,6 +52,7 @@ class ShellLayout(QObject):
     def set_open(self, opened: bool) -> None:
         """Slide the panel in or out; an animation in progress is interrupted."""
         target = 1.0 if opened else 0.0
+        self.hold_blur(True)
         if opened:
             self._dock.show()
             self._clip.show()
@@ -74,6 +78,7 @@ class ShellLayout(QObject):
         )
 
     def _finish(self) -> None:
+        self.hold_blur(False)
         if self._reveal <= 0.0:
             self._dock.hide()
             self._clip.hide()

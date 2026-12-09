@@ -163,3 +163,30 @@ def test_grabbing_after_a_repeated_show_works(make_window, qapp) -> None:
     window.show()
     qapp.processEvents()
     assert not window.grab().isNull()
+
+
+SLIDE_WAIT_MS = 300
+MAX_SLIDE_BUILDS = 2
+
+
+def test_a_real_slide_ends_where_a_relayout_puts_everything(make_window, qapp) -> None:
+    from PySide6.QtTest import QTest
+
+    from agent_project.gui import backdrop, motion
+
+    window = _shown(make_window, qapp)
+    _fill(window, qapp)
+    motion.set_enabled(True)
+    try:
+        builds = backdrop.builds()
+        window._shell.set_open(False)
+        QTest.qWait(SLIDE_WAIT_MS)
+        assert backdrop.builds() - builds <= MAX_SLIDE_BUILDS
+    finally:
+        motion.set_enabled(False)
+    column = window._column.geometry()
+    composer = window._composer.geometry()
+    window._shell.relayout()
+    window._column.relayout()
+    assert window._column.geometry() == column
+    assert window._composer.geometry() == composer
