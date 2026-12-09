@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sys
 import time
 from dataclasses import replace
@@ -71,12 +72,14 @@ from agent_project.consts import (
     GUI_EXPORT_FAILED,
     GUI_EXPORT_FILTER_JSON,
     GUI_EXPORT_FILTER_MARKDOWN,
+    GUI_INTERNAL_ERROR,
     GUI_LOOK_AT_ATTACHED,
     GUI_MCP_START,
     GUI_MCP_STOP,
     GUI_MENU_APP,
     GUI_MENU_EDIT,
     GUI_NO_CLIPBOARD_IMAGE,
+    GUI_PAINT_FALLBACK_MS,
     GUI_PASTED_IMAGE_NAME,
     GUI_PRINT_EXPIRED,
     GUI_PROVIDER_LABELS,
@@ -186,6 +189,7 @@ from agent_project.workspace import load_workspace, window_title
 
 _ATTACH_FILTER = "All files (*.*);;Images (*.png *.jpg *.jpeg *.webp *.gif)"
 _IS_MAC = sys.platform == "darwin"
+_LOG = logging.getLogger(__name__)
 
 
 class AgenticWindow(DemoSupport, UiPersistence, QWidget):
@@ -240,6 +244,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._legacy.connect(self._show_legacy)
         self._turn_widgets: list[dict] = []
         self._turn_saved = False
+        self._cosmetic_failed = False
         self._print_cards: dict[str, PrintCard] = {}
         self._print_records: dict[str, dict] = {}
         use_catalog(self._chat.scope.mcp_catalog())
@@ -455,6 +460,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         paint_debug.log_native(self)
         paint_debug.log_native_timeline(self)
         self._painted_since_show = False
+        QTimer.singleShot(GUI_PAINT_FALLBACK_MS, self, self._assume_painted)
         self._glass.make_key(self)
         self._reveal.on_show()
         self._update_safe_area()
@@ -472,6 +478,14 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._glass.activate(self, TOKENS.radii.window)
         paint_debug.log("glass: activate done")
         self._glass.set_alpha(self, native_alpha(self._chat.settings.glass_intensity))
+
+    def _assume_painted(self) -> None:
+        """Blur may start even when no paint event arrived after a show."""
+        if self._painted_since_show or not self.isVisible():
+            return
+        paint_debug.log("no paint after show: assuming painted")
+        self._painted_since_show = True
+        self._backdrop.invalidate()
 
     def changeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().changeEvent(event)
@@ -800,8 +814,38 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             return
         self._show_answer(result)
 
+    def _cosmetic(self, step, *args) -> None:
+        """Run a decorative step; its failure never loses the turn."""
+        try:
+            step(*args)
+        except Exception:
+            _LOG.exception("Reply step %s failed", getattr(step, "__name__", step))
+            self._cosmetic_failed = True
+
+    def _tell_if_cosmetic_failed(self) -> None:
+        if not self._cosmetic_failed:
+            return
+        self._cosmetic_failed = False
+        self._toast.show_message(GUI_INTERNAL_ERROR)
+
     def _show_answer(self, result: AgentResult) -> None:
+        self._cosmetic_failed = False
         self._finish_run(result.steps)
+        self._cosmetic(
+            self._log.add_agent,
+            result.answer,
+            result.cited_paths,
+            result.image_fields,
+        )
+        self._save_turn(
+            result.answer, list(result.cited_paths), list(result.image_fields)
+        )
+        self._cosmetic(self._show_run_stats, result)
+        self._cosmetic(self._voice.speak_answer, result.answer)
+        self._cosmetic(self._reload_chats)
+        self._tell_if_cosmetic_failed()
+
+    def _show_run_stats(self, result: AgentResult) -> None:
         self._topbar.model_pill.set_stats(
             format_run_stats(
                 self._chat.model_label[0],
@@ -811,12 +855,6 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
                 result.cost_usd,
             )
         )
-        self._save_turn(
-            result.answer, list(result.cited_paths), list(result.image_fields)
-        )
-        self._log.add_agent(result.answer, result.cited_paths, result.image_fields)
-        self._voice.speak_answer(result.answer)
-        self._reload_chats()
 
     def _show_cancelled(self, result: AgentResult) -> None:
         """A stopped run still keeps the cards it already showed."""
@@ -827,9 +865,12 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._show_answer(result)
 
     def _show_error(self, error: Exception) -> None:
+        self._cosmetic_failed = False
         self._finish_run(self._run_step)
-        self._save_turn("", [], [])
         self._error_bubble = self._log.add_error(str(error), is_settings_problem(error))
+        self._save_turn("", [], [])
+        self._cosmetic(self._reload_chats)
+        self._tell_if_cosmetic_failed()
 
     def _save_turn(
         self, answer: str, cited: list[str], image_fields: list[str]

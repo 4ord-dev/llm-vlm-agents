@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 from agent_project.consts import (  # noqa: E402
     AGENTIC_HOME_ENV,
+    GUI_INTERNAL_ERROR,
     GUI_PROVIDER_LABELS,
     TOOL_READ_FILE,
 )
@@ -30,7 +31,12 @@ from agent_project.gui.chat_view import ChatBubble  # noqa: E402
 from agent_project.gui.error_bubble import ErrorBubble  # noqa: E402
 from agent_project.llm import MockClient  # noqa: E402
 from agent_project.paths import data_host  # noqa: E402
-from agent_project.session import empty_session, list_chats, save_chat  # noqa: E402
+from agent_project.session import (  # noqa: E402
+    empty_session,
+    list_chats,
+    load_chat,
+    save_chat,
+)
 
 _WAIT_S = 5.0
 
@@ -223,3 +229,48 @@ def test_model_pill_shows_provider_and_model(qapp, make_window) -> None:
     text = window._topbar.model_pill.text()
     assert model in text
     assert GUI_PROVIDER_LABELS[provider] in text
+
+
+def _saved_turn_count(window: AgenticWindow) -> int:
+    loaded = load_chat(window._chat.session["id"], window._chat.chats_root)
+    return len((loaded or {}).get("turns") or [])
+
+
+def _answered(window: AgenticWindow) -> bool:
+    return not window._chat.busy and len(_bubbles(window, "bubble-in")) == 1
+
+
+@pytest.mark.parametrize("failing", ["set_stats", "speak_answer", "reload"])
+def test_a_cosmetic_failure_never_loses_the_turn(
+    qapp, make_window, monkeypatch, failing
+) -> None:
+    window = make_window([{"text": "fine"}])
+    boom = RuntimeError("boom")
+
+    def raise_boom(*_args, **_kwargs):
+        raise boom
+
+    if failing == "set_stats":
+        monkeypatch.setattr(window._topbar.model_pill, "set_stats", raise_boom)
+    if failing == "speak_answer":
+        monkeypatch.setattr(window._voice, "speak_answer", raise_boom)
+    if failing == "reload":
+        monkeypatch.setattr(window, "_reload_chats", raise_boom)
+    window._prompt.setText("hello")
+    window._send()
+    _wait_for(qapp, lambda: _answered(window))
+    assert _saved_turn_count(window) == 1
+    assert not window._chat.busy
+    assert GUI_INTERNAL_ERROR in window._toast.text()
+
+
+def test_the_window_becomes_ready_without_a_paint_after_a_second_show(
+    qapp, make_window
+) -> None:
+    window = make_window()
+    window.show()
+    QTest.qWait(80)
+    window.hide()
+    window.show()
+    QTest.qWait(200)
+    assert window._backdrop.ready_of()
