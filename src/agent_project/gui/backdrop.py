@@ -195,6 +195,7 @@ class BackdropBlur(QObject):
         if not self.ready_of():
             return
         _state["builds"] += 1
+        paint_debug.log(f"backdrop rebuild #{_state['builds']}")
         for target, slot in (*self._slots.items(), *self._strong.items()):
             if not target.isVisible() or (slot.lazy and not slot.wanted):
                 continue

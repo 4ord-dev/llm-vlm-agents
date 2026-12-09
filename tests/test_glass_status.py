@@ -155,3 +155,104 @@ def test_a_glass_class_without_state_defaults_to_vibrancy() -> None:
     assert glass.choose_glass_kind("", None) == "glass"
     assert glass.choose_glass_kind("glass", NSGlassEffectView) == "glass"
     assert glass.choose_glass_kind("vibrancy", None) == "vibrancy"
+
+
+def _cocoa_controller(monkeypatch) -> tuple[glass.GlassController, list[int]]:
+    """A controller that thinks it runs on Cocoa with Liquid Glass available."""
+
+    class NSGlassEffectView:  # no setState_, as on macOS 26
+        pass
+
+    created: list[int] = []
+    controller = glass.GlassController("auto")
+    monkeypatch.setattr(glass.QGuiApplication, "platformName", lambda: "cocoa")
+    monkeypatch.setattr(glass, "pyobjc_available", lambda: True)
+    monkeypatch.setattr(glass, "_appkit_glass_class", lambda: NSGlassEffectView)
+    monkeypatch.setattr(
+        controller, "_apply_fallback", lambda _window: created.append(1) or True
+    )
+    monkeypatch.setattr(controller, "_keep_active", lambda _window: None)
+    monkeypatch.setattr(controller, "_no_open_animation", lambda _window: None)
+    return controller, created
+
+
+def test_early_activation_builds_the_glass_once_and_later_calls_do_nothing(
+    qapp, monkeypatch
+) -> None:
+    controller, created = _cocoa_controller(monkeypatch)
+    window = QWidget()
+    assert controller.activate_early(window) is True
+    assert controller.window_active
+    assert controller.activate(window, 10.0) is False
+    assert controller.activate(window, 10.0) is False
+    assert created == [1]
+    window.deleteLater()
+
+
+def test_a_second_activation_without_early_glass_is_ignored(qapp, monkeypatch) -> None:
+    controller, created = _cocoa_controller(monkeypatch)
+    window = QWidget()
+    assert controller.activate(window, 10.0) is True
+    assert controller.activate(window, 10.0) is False
+    assert created == [1]
+    window.deleteLater()
+
+
+def _fake_native(active: bool, key: bool, calls: list[str]) -> tuple:
+    native = SimpleNamespace(
+        isKeyWindow=lambda: key,
+        makeKeyAndOrderFront_=lambda _sender: calls.append("order"),
+    )
+    view = SimpleNamespace(window=lambda: native)
+    objc = SimpleNamespace(objc_object=lambda c_void_p: view)
+    app = SimpleNamespace(
+        isActive=lambda: active,
+        activateIgnoringOtherApps_=lambda _flag: calls.append("activate"),
+    )
+    return objc, SimpleNamespace(NSApp=app)
+
+
+def _make_key_calls(monkeypatch, active: bool, key: bool) -> list[str]:
+    calls: list[str] = []
+    objc, appkit = _fake_native(active, key, calls)
+    modules = {"objc": objc, "AppKit": appkit}
+    monkeypatch.setattr(glass.QGuiApplication, "platformName", lambda: "cocoa")
+    monkeypatch.setattr(glass.importlib, "import_module", modules.__getitem__)
+    window = SimpleNamespace(winId=lambda: 1)
+    glass.GlassController.make_key(window)
+    return calls
+
+
+def test_make_key_skips_both_calls_when_already_active_and_key(monkeypatch) -> None:
+    assert _make_key_calls(monkeypatch, active=True, key=True) == []
+
+
+def test_make_key_asks_when_the_window_is_not_key(monkeypatch) -> None:
+    assert _make_key_calls(monkeypatch, active=True, key=False) == [
+        "activate",
+        "order",
+    ]
+
+
+def test_the_ledger_is_silent_without_the_debug_switch(monkeypatch, capsys) -> None:
+    from agent_project.consts import GUI_DEBUG_PAINT_ENV
+    from agent_project.gui import paint_debug
+
+    monkeypatch.delenv(GUI_DEBUG_PAINT_ENV, raising=False)
+    paint_debug.log("glass: something")
+    assert capsys.readouterr().err == ""
+    monkeypatch.setenv(GUI_DEBUG_PAINT_ENV, "1")
+    paint_debug.log("glass: something")
+    assert "glass: something" in capsys.readouterr().err
+
+
+def test_showing_twice_never_prepares_the_window_again(make_window, qapp) -> None:
+    library = FakeGlassLibrary()
+    window = make_window()
+    window._glass._library = library
+    window.show()
+    qapp.processEvents()
+    window.hide()
+    window.show()
+    qapp.processEvents()
+    assert library.prepared == 1

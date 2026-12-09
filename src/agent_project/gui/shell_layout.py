@@ -52,6 +52,10 @@ class ShellLayout(QObject):
     def set_open(self, opened: bool) -> None:
         """Slide the panel in or out; an animation in progress is interrupted."""
         target = 1.0 if opened else 0.0
+        if not self._window.isVisible():
+            self._set_reveal(target)
+            self._finish_without_hold(opened)
+            return
         self.hold_blur(True)
         if opened:
             self._dock.show()
@@ -76,6 +80,13 @@ class ShellLayout(QObject):
         return self._left() + round(
             (self._dock.width() + TOKENS.spacing.md) * self._reveal
         )
+
+    def _finish_without_hold(self, opened: bool) -> None:
+        """Before the first show nothing slides: the panel just takes its state."""
+        if opened:
+            self._dock.show()
+            self._clip.show()
+        self._finish()
 
     def _finish(self) -> None:
         self.hold_blur(False)

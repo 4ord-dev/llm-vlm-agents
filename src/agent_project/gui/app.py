@@ -222,7 +222,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._error_bubble: ErrorBubble | None = None
         self._narrow = False
         self._last_section = SECTION_CHATS
-        self._glass_started = False
+        self._handles_connected = False
         self._painted_since_show = False
         self._reveal = FirstFrameReveal(self, key_of=lambda: self._glass.is_key(self))
         self._safe_top: int | None = None
@@ -253,6 +253,10 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._glass = GlassController(self._chat.settings.translucency)
         self._build()
         self._glass.prepare(self)
+        if self._glass.activate_early(self):
+            self._glass.set_alpha(
+                self, native_alpha(self._chat.settings.glass_intensity)
+            )
         self._voice.heard.connect(self._prompt.insertPlainText)
         self._voice.failed.connect(self._toast.show_message)
         self._apply_scope(self._chat.scope, reset_chat=False)
@@ -428,8 +432,10 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         """Live: recolour the glass tokens, the style sheet and native glass."""
         apply_glass_intensity(intensity)
         app = QApplication.instance()
-        if app is not None:
-            app.setStyleSheet(build_qss(TOKENS))
+        qss = build_qss(TOKENS)
+        if app is not None and qss != app.styleSheet():
+            paint_debug.log("app.setStyleSheet (changed)")
+            app.setStyleSheet(qss)
         self._apply_translucency(intensity)
         self._glass.set_alpha(self, native_alpha(intensity))
 
@@ -460,18 +466,17 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._glass.make_key(self)
         self._reveal.on_show()
         self._update_safe_area()
-        if self._glass_started:
-            return
-        self._glass_started = True
         handle = self.windowHandle()
-        if handle is not None:
+        if handle is not None and not self._handles_connected:
+            self._handles_connected = True
             handle.screenChanged.connect(lambda _screen: self._update_safe_area())
             QApplication.instance().applicationStateChanged.connect(
                 lambda _state: paint_debug.log_native_timeline(self, "app state")
             )
             if paint_debug.enabled():
                 handle.installEventFilter(paint_debug.ExposeLogger(self))
-        self._glass.activate(self, TOKENS.radii.window)
+        if not self._glass.activate(self, TOKENS.radii.window):
+            return
         paint_debug.log("glass: activate done")
         self._glass.set_alpha(self, native_alpha(self._chat.settings.glass_intensity))
 
@@ -1350,5 +1355,6 @@ def schedule_prewarm(window: AgenticWindow) -> bool:
     """Start the voice prewarm later, unless AGENTIC_NO_PREWARM is set."""
     if paint_debug.no_prewarm():
         return False
+    paint_debug.log("schedule_prewarm")
     QTimer.singleShot(VOICE_PREWARM_DELAY_MS, window, window.prewarm_voice)
     return True

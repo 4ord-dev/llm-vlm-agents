@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import importlib
+import logging
 import os
 import sys
 from typing import Any
@@ -39,10 +40,13 @@ from agent_project.consts import (
     NS_VISUAL_EFFECT_ACTIVE,
     NS_VISUAL_EFFECT_BEHIND_WINDOW,
     NS_VISUAL_EFFECT_UNDER_WINDOW_BACKGROUND,
+    NS_WINDOW_ANIMATION_NONE,
     NS_WINDOW_BELOW,
     TRANSLUCENCY_OFF,
 )
 from agent_project.gui import paint_debug
+
+_LOG = logging.getLogger(__name__)
 
 _REDUCE_TRANSPARENCY_METHOD = "accessibilityDisplayShouldReduceTransparency"
 _REDUCE_MOTION_METHOD = "accessibilityDisplayShouldReduceMotion"
@@ -200,6 +204,7 @@ class GlassController:
         self._fallback_view: Any | None = None
         self._kind = ""
         self._activated = False
+        self._early = False
         self.window_active = False
 
     @property
@@ -236,8 +241,57 @@ class GlassController:
             self._library = None
             self._fallback = pyobjc_available()
 
-    def activate(self, window: QWidget, window_radius: float) -> None:
-        """After the first show: apply glass to the window and the panels."""
+    def activate_early(self, window: QWidget) -> bool:
+        """Before the first show: build the vibrancy glass once, never shown twice.
+
+        Returns False when the window has no native window yet or the glass
+        kind is Liquid Glass; `activate` then does the work after the show.
+        """
+        paint_debug.log("glass: activate_early start")
+        if QGuiApplication.platformName() != GLASS_NATIVE_PLATFORM:
+            return False
+        if not pyobjc_available():
+            return False
+        kind = choose_glass_kind(
+            os.environ.get(GLASS_KIND_ENV, ""), _appkit_glass_class()
+        )
+        if kind != GLASS_KIND_VIBRANCY:
+            return False
+        window.winId()
+        if not self._apply_fallback(window):
+            paint_debug.log("glass: activate_early found no native window")
+            return False
+        self.window_active = True
+        self._kind = "NSVisualEffectView"
+        self._activated = True
+        self._early = True
+        self._keep_active(window)
+        self._no_open_animation(window)
+        paint_debug.log("glass: activate_early done")
+        return True
+
+    @staticmethod
+    def _no_open_animation(window: QWidget) -> None:
+        """Our reveal fade replaces the zoom-in; its last frames were flat glass."""
+        if paint_debug.no_anim_none():
+            return
+        try:
+            objc = importlib.import_module("objc")
+            native = objc.objc_object(c_void_p=int(window.winId())).window()
+            native.setAnimationBehavior_(NS_WINDOW_ANIMATION_NONE)
+        except Exception:  # noqa: BLE001 - the system animation just stays
+            return
+
+    def activate(self, window: QWidget, window_radius: float) -> bool:
+        """After the first show: apply glass unless `activate_early` already did.
+
+        Returns True when it applied glass now.
+        """
+        if self._early:
+            return False
+        if self._activated:
+            _LOG.warning("Glass activated twice; the second call is ignored")
+            return False
         self._activated = True
         paint_debug.log("glass: activate start")
         self._prepare_native(window)
@@ -248,17 +302,17 @@ class GlassController:
             self.window_active = self._apply_fallback(window)
             self._kind = "NSVisualEffectView"
             self._keep_active(window)
-            return
+            return True
         if self._library is None:
             if self._fallback:
                 self.window_active = self._apply_fallback(window)
-                return
+                return True
             self.window_active = (
                 apply_windows_backdrop(window)
                 if (self._setting != TRANSLUCENCY_OFF)
                 else False
             )
-            return
+            return True
         options = self._library.GlassOptions
         try:
             result = self._library.apply_glass_to_window(
@@ -268,9 +322,10 @@ class GlassController:
             result = None
         self.window_active = result is not None
         if not self.window_active:
-            return
+            return True
         self._kind = self._first_effect_kind(window)
         self._keep_active(window)
+        return True
 
     @staticmethod
     def _keep_active(window: QWidget) -> None:
@@ -299,10 +354,16 @@ class GlassController:
         """Ask macOS to make the window key now, so its glass is not drawn inactive."""
         if QGuiApplication.platformName() != GLASS_NATIVE_PLATFORM:
             return
+        if paint_debug.no_make_key():
+            return
         try:
             objc = importlib.import_module("objc")
             appkit = importlib.import_module("AppKit")
             native = objc.objc_object(c_void_p=int(window.winId())).window()
+            if appkit.NSApp.isActive() and native.isKeyWindow():
+                paint_debug.log("glass: make_key skipped, already key")
+                return
+            paint_debug.log("glass: make_key")
             appkit.NSApp.activateIgnoringOtherApps_(True)
             native.makeKeyAndOrderFront_(None)
         except Exception:  # noqa: BLE001 - the window is simply shown as before
@@ -322,6 +383,7 @@ class GlassController:
 
     def _apply_fallback(self, window: QWidget) -> bool:
         """Minimal pyobjc path: a behind-window vibrancy view under the content."""
+        paint_debug.log("glass: _apply_fallback")
         try:
             objc = importlib.import_module("objc")
             appkit = importlib.import_module("AppKit")
@@ -344,6 +406,7 @@ class GlassController:
 
     def set_alpha(self, window: QWidget, alpha: float) -> bool:
         """Set alphaValue on the native glass views; False when none were reached."""
+        paint_debug.log(f"glass: set_alpha {alpha:.2f}")
         if not self.window_active or sys.platform != "darwin":
             return False
         if QGuiApplication.platformName() != GLASS_NATIVE_PLATFORM:
