@@ -155,6 +155,8 @@ class Tokens:
     glass_fill: Rgba = (255, 255, 255, 18)
     glass_fill_strong: Rgba = (255, 255, 255, 30)
     glass_fill_solid: Rgba = (40, 45, 58, 255)
+    bubble_fill: Rgba = (14, 17, 26, 120)
+    panel_fill: Rgba = (14, 17, 26, 105)
     glass_stroke: Rgba = (255, 255, 255, 46)
     glass_stroke_soft: Rgba = (255, 255, 255, 26)
     chrome_fill: Rgba = (14, 17, 24, 178)
@@ -198,6 +200,20 @@ def _mix(solid: Rgba, glass: Rgba, weight: float) -> Rgba:
     return red, green, blue, alpha
 
 
+def _over(top: Rgba, bottom: Rgba) -> Rgba:
+    """`top` painted over `bottom`, as one colour."""
+    top_alpha = top[3] / 255
+    bottom_alpha = bottom[3] / 255
+    alpha = top_alpha + bottom_alpha * (1 - top_alpha)
+    if alpha == 0:
+        return 0, 0, 0, 0
+    red, green, blue = (
+        round((t * top_alpha + b * bottom_alpha * (1 - top_alpha)) / alpha)
+        for t, b in zip(top[:3], bottom[:3], strict=True)
+    )
+    return red, green, blue, round(alpha * 255)
+
+
 def apply_glass_intensity(intensity: int, tokens: Tokens = TOKENS) -> None:
     """Recompute the glass colours in place: 0 is solid, 100 the clearest glass."""
     scale = tokens.glass
@@ -208,6 +224,8 @@ def apply_glass_intensity(intensity: int, tokens: Tokens = TOKENS) -> None:
     tokens.glass_fill_strong = _mix(
         base.glass_fill_solid, base.glass_fill_strong, weight
     )
+    tokens.bubble_fill = _mix(base.glass_fill_solid, base.bubble_fill, weight)
+    tokens.panel_fill = _mix(base.glass_fill_solid, base.panel_fill, weight)
     chrome = (
         scale.chrome_alpha_low
         + (scale.chrome_alpha_high - scale.chrome_alpha_low) * level
@@ -525,12 +543,12 @@ QScrollArea > QWidget, QScrollArea > QWidget > QWidget {{ background: transparen
 QStackedWidget, QTabWidget > QWidget {{ background: transparent; }}
 QWidget#transcript-host, QWidget#column {{ background: transparent; }}
 QFrame#bubble-out {{
-    background: {c["bubble_user_fill"]};
+    background: {qss_color(_over(tokens.bubble_user_fill, tokens.bubble_fill))};
     border: 1px solid {c["bubble_user_stroke"]};
     border-radius: {r.bubble}px;
 }}
 QFrame#bubble-in {{
-    background: {c["glass_fill"]};
+    background: {c["bubble_fill"]};
     border: 1px solid {c["glass_stroke_soft"]};
     border-radius: {r.bubble}px;
 }}
@@ -621,6 +639,3 @@ QLabel#dot-on {{ background: {c["success"]}; border-radius: {lay.dot // 2}px; }}
 QLabel#dot-off {{ background: {c["text_muted"]}; border-radius: {lay.dot // 2}px; }}
 QFrame#drop-active {{ border: 2px dashed {c["accent"]}; border-radius: {r.composer}px; }}
 """
-
-
-GLASS_QSS = build_qss()

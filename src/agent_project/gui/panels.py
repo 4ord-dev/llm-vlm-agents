@@ -107,8 +107,7 @@ class GlassPanel(QFrame):
             return
         path = QPainterPath()
         path.addRoundedRect(rect, self._radius, self._radius)
-        if self._strong or not self._native_glass:
-            painter.fillPath(path, self._fill())
+        painter.fillPath(path, self._fill())
         stroke = TOKENS.accent if self._highlight else self._stroke()
         painter.setPen(QPen(qt_color(stroke), 1.0))
         painter.drawPath(path)
@@ -119,7 +118,7 @@ class GlassPanel(QFrame):
             return qt_color(TOKENS.glass_fill_solid)
         if self._strong:
             return qt_color(TOKENS.chrome_fill)
-        return qt_color(TOKENS.glass_fill)
+        return qt_color(TOKENS.panel_fill)
 
     def _stroke(self):
         return TOKENS.chrome_stroke if self._strong else TOKENS.glass_stroke

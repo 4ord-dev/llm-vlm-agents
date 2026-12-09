@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QMenu, QPushButton  # noqa: E402
 from agent_project.consts import GUI_COMPOSER_MAX_FRACTION  # noqa: E402
 from agent_project.gui import icons  # noqa: E402
 from agent_project.gui.popups import GlassMenu, TooltipFilter  # noqa: E402
-from agent_project.gui.theme import GLASS_QSS, TOKENS  # noqa: E402
+from agent_project.gui.theme import TOKENS, build_qss  # noqa: E402
 
 _CENTRE_TOLERANCE_PX = 0.5
 _GUI_SOURCES = Path(__file__).parents[1] / "src" / "agent_project" / "gui"
@@ -62,7 +62,7 @@ def test_menus_are_glass(make_window) -> None:
 
 
 def test_qss_has_no_native_tooltip_rule() -> None:
-    assert "QToolTip" not in GLASS_QSS
+    assert "QToolTip" not in build_qss()
 
 
 def test_tooltip_filter_shows_the_glass_card(make_window, qapp) -> None:

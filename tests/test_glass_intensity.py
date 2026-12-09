@@ -9,13 +9,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from agent_project.consts import GLASS_INTENSITY_DEFAULT  # noqa: E402
 from agent_project.gui.glass import effect_views  # noqa: E402
 from agent_project.gui.settings_dialog import SettingsDialog  # noqa: E402
 from agent_project.gui.theme import (  # noqa: E402
     TOKENS,
+    Tokens,
     apply_glass_intensity,
     build_qss,
     native_alpha,
+    qss_color,
 )
 
 _LEVELS = (0, 50, 100)
@@ -110,3 +113,20 @@ def test_effect_views_are_found_at_any_depth(name: str) -> None:
     inner = _FakeView(name)
     root = _FakeView("NSView", [_FakeView("NSView", [inner]), _FakeView("NSView")])
     assert effect_views(root) == [inner]
+
+
+def test_bubbles_and_panels_are_denser_than_the_plain_glass_fill() -> None:
+    tokens = Tokens()
+    apply_glass_intensity(GLASS_INTENSITY_DEFAULT, tokens)
+    assert tokens.bubble_fill[3] > tokens.glass_fill[3]
+    assert tokens.panel_fill[3] > tokens.glass_fill[3]
+    assert tokens.bubble_fill[3] <= 255 and tokens.panel_fill[3] <= 255
+    qss = build_qss(tokens)
+    assert qss_color(tokens.bubble_fill) in qss
+
+
+def test_at_zero_intensity_bubbles_and_panels_are_solid() -> None:
+    tokens = Tokens()
+    apply_glass_intensity(0, tokens)
+    assert tokens.bubble_fill[3] == tokens.panel_fill[3] == 255
+    assert tokens.bubble_fill == tokens.glass_fill_solid

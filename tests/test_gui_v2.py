@@ -36,7 +36,7 @@ from agent_project.gui import glass  # noqa: E402
 from agent_project.gui.actions import ACTION_IDS  # noqa: E402
 from agent_project.gui.app import AgenticWindow  # noqa: E402
 from agent_project.gui.chat_groups import group_chats  # noqa: E402
-from agent_project.gui.theme import GLASS_QSS, TOKENS, build_qss  # noqa: E402
+from agent_project.gui.theme import TOKENS, build_qss  # noqa: E402
 from agent_project.settings import copy_settings  # noqa: E402
 
 _HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}\b")
@@ -188,16 +188,16 @@ def test_theme_tokens_produce_valid_qss(qapp) -> None:
     previous = qInstallMessageHandler(collect)
     try:
         probe = QWidget()
-        probe.setStyleSheet(GLASS_QSS)
+        probe.setStyleSheet(build_qss())
         probe.show()
         qapp.processEvents()
         probe.close()
     finally:
         qInstallMessageHandler(previous)
     assert not [m for m in messages if "parse" in m.lower()]
-    assert GLASS_QSS == build_qss()
-    assert GLASS_QSS.count("{") == GLASS_QSS.count("}")
-    assert f"border-radius: {TOKENS.radii.bubble}px" in GLASS_QSS
+    qss = build_qss()
+    assert qss.count("{") == qss.count("}")
+    assert f"border-radius: {TOKENS.radii.bubble}px" in qss
 
 
 def test_gui_modules_hold_no_colour_literals() -> None:

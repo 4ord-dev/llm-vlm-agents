@@ -15,7 +15,7 @@ from agent_project.devices.hub import DeviceHub
 from agent_project.devices.models import Device
 from agent_project.gui.devices_panel import DevicesPanel
 from agent_project.gui.ports_panel import PortsPanel
-from agent_project.gui.theme import GLASS_QSS, TOKENS
+from agent_project.gui.theme import TOKENS, build_qss
 from agent_project.ports.backends.mock import MockPortsBackend
 
 FIXTURE = Path(__file__).parent / "fixtures" / "ports" / "hub_keyboard_ssd.json"
@@ -31,7 +31,7 @@ def no_keychain(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def styled(qapp):
-    qapp.setStyleSheet(GLASS_QSS)
+    qapp.setStyleSheet(build_qss())
     yield
     qapp.setStyleSheet("")
 

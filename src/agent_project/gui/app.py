@@ -143,7 +143,6 @@ from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.shell_layout import ShellLayout
 from agent_project.gui.side_dock import SideDock
 from agent_project.gui.theme import (
-    GLASS_QSS,
     TOKENS,
     apply_glass_intensity,
     build_qss,
@@ -1290,7 +1289,7 @@ def run_gui() -> None:
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
     app = QApplication.instance() or QApplication([])
     app.setApplicationName(APP_NAME)
-    app.setStyleSheet(GLASS_QSS)
+    app.setStyleSheet(build_qss(TOKENS))
     install_tooltips(app)
     window = AgenticWindow()
     window.show()
