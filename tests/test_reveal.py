@@ -8,10 +8,14 @@ from PySide6.QtWidgets import QApplication, QWidget
 from agent_project.consts import (
     GUI_NO_BACKDROP_ENV,
     GUI_NO_EDGE_ENV,
+    GUI_NO_PREWARM_ENV,
+    GUI_NO_REVEAL_ENV,
     GUI_NO_VEIL_ENV,
     GUI_REVEAL_FADE_MS,
     GUI_REVEAL_FRAMES,
+    VOICE_PREWARM_DELAY_MS,
 )
+from agent_project.gui import app as gui_app
 from agent_project.gui import backdrop, paint_debug
 from agent_project.gui.frame_clock import frame_clock
 from agent_project.gui.reveal import FirstFrameReveal
@@ -110,6 +114,38 @@ def test_the_bisect_switches_read_the_environment(monkeypatch) -> None:
         assert not check()
         monkeypatch.setenv(name, "1")
         assert check()
+
+
+def test_no_reveal_keeps_the_window_opaque_through_show_and_paint(
+    qapp, monkeypatch
+) -> None:
+    monkeypatch.setenv(GUI_NO_REVEAL_ENV, "1")
+    widget = QWidget()
+    reveal = FirstFrameReveal(widget, armed=True)
+    seen = [widget.windowOpacity()]
+    widget.show()
+    reveal.on_show()
+    seen.append(widget.windowOpacity())
+    reveal.on_painted()
+    for _ in range(6):
+        QTest.qWait(WAIT_STEP_MS)
+        seen.append(widget.windowOpacity())
+    assert set(seen) == {1.0}
+    widget.close()
+
+
+def test_no_prewarm_schedules_no_timer(make_window, monkeypatch) -> None:
+    window = make_window()
+    scheduled: list[int] = []
+    monkeypatch.setattr(
+        gui_app.QTimer, "singleShot", lambda *args: scheduled.append(args[0])
+    )
+    monkeypatch.setenv(GUI_NO_PREWARM_ENV, "1")
+    assert gui_app.schedule_prewarm(window) is False
+    assert scheduled == []
+    monkeypatch.delenv(GUI_NO_PREWARM_ENV)
+    assert gui_app.schedule_prewarm(window) is True
+    assert scheduled == [VOICE_PREWARM_DELAY_MS]
 
 
 def test_no_edge_hides_the_dissolve_strips(make_window, monkeypatch) -> None:

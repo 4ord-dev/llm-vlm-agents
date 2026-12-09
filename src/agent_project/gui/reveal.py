@@ -32,7 +32,7 @@ class FirstFrameReveal(QObject):
             QGuiApplication.platformName() == NATIVE_GLASS_PLATFORM
             if armed is None
             else armed
-        )
+        ) and not paint_debug.no_reveal()
         self._waiting = False
         self._frames = 0
 
@@ -42,8 +42,12 @@ class FirstFrameReveal(QObject):
             return
         self._waiting = True
         self._frames = 0
-        self._window.setWindowOpacity(0.0)
-        QTimer.singleShot(GUI_REVEAL_TIMEOUT_MS, self._give_up)
+        self._set_opacity(0.0)
+        QTimer.singleShot(GUI_REVEAL_TIMEOUT_MS, self, self._give_up)
+
+    def _set_opacity(self, value: float) -> None:
+        paint_debug.log(f"reveal: setWindowOpacity({value:.2f})")
+        self._window.setWindowOpacity(value)
 
     def on_painted(self) -> None:
         """The window painted: wait the frames, then fade in."""
@@ -63,7 +67,7 @@ class FirstFrameReveal(QObject):
         """Never leave the window invisible if no paint ever arrives."""
         if self._waiting:
             self._finish_wait()
-            self._window.setWindowOpacity(1.0)
+            self._set_opacity(1.0)
 
     def _finish_wait(self) -> None:
         self._waiting = False
@@ -76,7 +80,7 @@ class FirstFrameReveal(QObject):
             self._window,
             0.0,
             1.0,
-            self._window.setWindowOpacity,
+            self._set_opacity,
             GUI_REVEAL_FADE_MS,
             key="reveal",
         )

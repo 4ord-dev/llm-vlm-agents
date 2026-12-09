@@ -2,6 +2,8 @@
 
 `AGENTIC_NO_BACKDROP`, `AGENTIC_NO_VEIL` and `AGENTIC_NO_EDGE` switch one painted
 layer off each, to find which one flashes black when the window is shown.
+`AGENTIC_NO_REVEAL` keeps the window opacity untouched; `AGENTIC_NO_PREWARM`
+skips the delayed voice prewarm.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ from agent_project.consts import (
     GUI_DEBUG_PAINT_ENV,
     GUI_NO_BACKDROP_ENV,
     GUI_NO_EDGE_ENV,
+    GUI_NO_PREWARM_ENV,
+    GUI_NO_REVEAL_ENV,
     GUI_NO_VEIL_ENV,
 )
 
@@ -51,6 +55,14 @@ def no_veil() -> bool:
 
 def no_edge() -> bool:
     return switched_off(GUI_NO_EDGE_ENV)
+
+
+def no_reveal() -> bool:
+    return switched_off(GUI_NO_REVEAL_ENV)
+
+
+def no_prewarm() -> bool:
+    return switched_off(GUI_NO_PREWARM_ENV)
 
 
 def log_native(window) -> None:

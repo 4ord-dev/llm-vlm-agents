@@ -455,6 +455,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             if paint_debug.enabled():
                 handle.installEventFilter(paint_debug.ExposeLogger(self))
         self._glass.activate(self, TOKENS.radii.window)
+        paint_debug.log("glass: activate done")
         self._glass.set_alpha(self, native_alpha(self._chat.settings.glass_intensity))
 
     def changeEvent(self, event) -> None:  # noqa: N802 - Qt naming
@@ -1271,5 +1272,13 @@ def run_gui() -> None:
     install_tooltips(app)
     window = AgenticWindow()
     window.show()
-    QTimer.singleShot(VOICE_PREWARM_DELAY_MS, window.prewarm_voice)
+    schedule_prewarm(window)
     raise SystemExit(app.exec())
+
+
+def schedule_prewarm(window: AgenticWindow) -> bool:
+    """Start the voice prewarm later, unless AGENTIC_NO_PREWARM is set."""
+    if paint_debug.no_prewarm():
+        return False
+    QTimer.singleShot(VOICE_PREWARM_DELAY_MS, window, window.prewarm_voice)
+    return True

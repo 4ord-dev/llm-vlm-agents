@@ -38,6 +38,7 @@ from agent_project.consts import (
     NS_WINDOW_BELOW,
     TRANSLUCENCY_OFF,
 )
+from agent_project.gui import paint_debug
 
 _REDUCE_TRANSPARENCY_METHOD = "accessibilityDisplayShouldReduceTransparency"
 _REDUCE_MOTION_METHOD = "accessibilityDisplayShouldReduceMotion"
@@ -188,6 +189,7 @@ class GlassController:
     def activate(self, window: QWidget, window_radius: float) -> None:
         """After the first show: apply glass to the window and the panels."""
         self._activated = True
+        paint_debug.log("glass: activate start")
         self._prepare_native(window)
         if self._library is None:
             if self._fallback:
