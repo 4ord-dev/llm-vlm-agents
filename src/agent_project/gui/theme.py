@@ -533,6 +533,8 @@ QFrame#bubble-error {{
     border-radius: {r.bubble}px;
 }}
 QLabel#print-problem {{ color: {c["danger"]}; }}
+QLabel#hint[tone="ok"] {{ color: {c["success"]}; }}
+QLabel#hint[tone="error"] {{ color: {c["danger"]}; }}
 QFrame#activity {{ background: transparent; border: none; }}
 QToolButton#activity-header {{
     background: transparent;

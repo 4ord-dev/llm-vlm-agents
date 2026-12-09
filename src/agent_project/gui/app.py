@@ -910,6 +910,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             "job_id": job.job_id,
             "result": job.result,
             "status": card.status.text(),
+            "status_tone": str(card.status.property("tone") or ""),
         }
         self._turn_widgets.append(record)
         self._print_records[job.print_id] = record
@@ -926,6 +927,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         record["job_id"] = job.job_id
         record["result"] = job.result
         record["status"] = card.status.text()
+        record["status_tone"] = str(card.status.property("tone") or "")
 
     def _remember_print_cancel(self, card: PrintCard, text: str) -> None:
         """One note for the next model turn. A failed cancel says nothing."""

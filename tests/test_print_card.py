@@ -50,7 +50,7 @@ def test_allow_applies_the_options_once(qapp, tmp_path) -> None:
     card.show_result(
         {"message": "Sent to Canon_iR \u00b7 job 7", "job_id": "Canon_iR-7"}
     )
-    assert "job 7" in card.status.text()
+    assert card.status.text().startswith("\u2713 Sent to")
 
 
 def test_cancel_sends_nothing_and_locks_the_card(qapp, tmp_path) -> None:
@@ -98,7 +98,7 @@ def test_window_shows_the_card_and_answers_the_agent(
         '{"print_id": "pr-1"}',
         '{"status": "ok", "message": "Sent to X \\u00b7 job 9"}',
     )
-    assert "job 9" in card.status.text()
+    assert card.status.text().startswith("\u2713 Sent to")
 
 
 def test_print_permission_round_trips_through_settings(make_window) -> None:
@@ -137,9 +137,9 @@ def test_a_stuck_job_shows_the_problem_and_a_cancel_button(
             "problem": "A door or cover is open.",
         }
     )
-    assert not card.problem_label.isHidden()
-    assert card.problem_label.text() == "A door or cover is open."
-    assert "RICOH_Aficio_MP_161-22" in card.job_label.text()
+    assert card.status.text() == "\u2715 Print failed: A door or cover is open."
+    assert card.status.property("tone") == "error"
+    assert card.problem_label.isHidden()
     assert not card.cancel_job_button.isHidden()
     done: list[str] = []
     card.job_cancel_finished.connect(done.append)
@@ -213,9 +213,8 @@ def test_the_printer_message_is_muted_and_kept_out_of_the_red_text(
             "job_id": "Q-1",
         }
     )
-    assert not card.problem_label.isHidden()
-    assert card.problem_label.objectName() == "print-problem"
-    assert "З'єднання" not in card.problem_label.text()
+    assert card.problem_label.isHidden()
+    assert "З'єднання" not in card.status.text()
     assert card.says_label.text() == "З'єднання"
     assert card.says_label.objectName() == "hint"
     assert not card.says_label.isHidden()
@@ -261,3 +260,46 @@ def test_a_restored_card_without_printers_shows_the_printer_name(
     card = PrintCard(job, [])
     assert card.printer_box.currentText() == "RICOH Aficio MP 161"
     assert card.printer_box.currentData() == job.printer
+
+
+_LONG = (
+    "Sent to RICOH Aficio MP 161 (job RICOH-29). Approved on the card: x, 1 copy, A4."
+)
+
+
+def test_a_sent_job_is_one_short_green_line_without_the_job_id(qapp, tmp_path) -> None:
+    from PySide6.QtWidgets import QLabel
+
+    card = PrintCard(_job(tmp_path), _PRINTERS)
+    card.show_result(
+        {
+            "status": "ok",
+            "queued": True,
+            "printer_name": "RICOH Aficio MP 161",
+            "copies": 1,
+            "paper": "A4",
+            "message": _LONG,
+            "job_id": "X-29",
+        }
+    )
+    assert card.status.text() == "\u2713 Sent to RICOH Aficio MP 161 \u00b7 1 copy, A4"
+    assert card.status.property("tone") == "ok"
+    texts = " ".join(label.text() for label in card.findChildren(QLabel))
+    assert "X-29" not in texts and "Approved on the card" not in texts
+    assert not card.cancel_job_button.isHidden()
+
+
+def test_a_failure_is_one_short_red_line(qapp, tmp_path) -> None:
+    card = PrintCard(_job(tmp_path), _PRINTERS)
+    card.show_result(
+        {"status": "invalid", "message": "Printer is offline. " + "x" * 300}
+    )
+    assert card.status.text() == "\u2715 Print failed: Printer is offline."
+    assert card.status.property("tone") == "error"
+
+
+def test_a_replayed_card_keeps_the_status_text_and_tone(qapp, tmp_path) -> None:
+    card = PrintCard(_job(tmp_path), _PRINTERS)
+    card.expire("\u2713 Sent to X \u00b7 1 copy, A4", "ok")
+    assert card.status.property("tone") == "ok"
+    assert card.status.text().startswith("\u2713 Sent")

@@ -459,7 +459,10 @@ def _replay_print(item: dict) -> PrintCard:
         job_id=str(item.get("job_id") or ""),
     )
     card = PrintCard(job, [])
-    card.expire(str(item.get("status") or "") or GUI_PRINT_EXPIRED)
+    card.expire(
+        str(item.get("status") or "") or GUI_PRINT_EXPIRED,
+        str(item.get("status_tone") or ""),
+    )
     return card
 
 

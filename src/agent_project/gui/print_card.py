@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -26,22 +27,33 @@ from agent_project.consts import (
     GUI_PRINT_CANCEL_JOB,
     GUI_PRINT_CANCELLED,
     GUI_PRINT_COPIES,
+    GUI_PRINT_COPIES_PLURAL,
+    GUI_PRINT_COPY,
     GUI_PRINT_COUNTDOWN,
-    GUI_PRINT_JOB_LINE,
+    GUI_PRINT_FAILED,
     GUI_PRINT_NO_PREVIEW,
     GUI_PRINT_PAGES,
     GUI_PRINT_PAPER,
     GUI_PRINT_PRINTER,
+    GUI_PRINT_REASON_MAX,
+    GUI_PRINT_SENT,
     GUI_PRINT_THUMB_PX,
     GUI_PRINT_TICK_MS,
     GUI_PRINT_TITLE,
+    GUI_PRINT_TONE_ERROR,
+    GUI_PRINT_TONE_OK,
     GUI_PRINT_ZOOM_PX,
+    STATUS_OK,
 )
 from agent_project.gui.theme import TOKENS
 from agent_project.printing.constants import COPIES_MAX, COPIES_MIN, PAPERS
 from agent_project.printing.printers import Printer
 from agent_project.printing.spool import PrintJob
 from agent_project.printing.tools import cancel_job
+
+
+def _first_sentence(text: str) -> str:
+    return re.split(r"(?<=[.!?])\s", text.strip(), maxsplit=1)[0][:GUI_PRINT_REASON_MAX]
 
 
 class _Clickable(QLabel):
@@ -122,10 +134,6 @@ class PrintCard(QFrame):
         self.says_label.setWordWrap(True)
         self.says_label.hide()
         layout.addWidget(self.says_label)
-        self.job_label = QLabel()
-        self.job_label.setObjectName("hint")
-        self.job_label.hide()
-        layout.addWidget(self.job_label)
         self.cancel_job_button = QPushButton(GUI_PRINT_CANCEL_JOB)
         self.cancel_job_button.hide()
         self.cancel_job_button.clicked.connect(self._cancel_job)
@@ -176,17 +184,24 @@ class PrintCard(QFrame):
         widget.style().unpolish(widget)
         widget.style().polish(widget)
 
-    def _show_status(self, text: str) -> None:
+    def _show_status(self, text: str, tone: str = "") -> None:
         self.status.setText(text)
+        self.set_tone(tone)
         self.status.show()
 
-    def expire(self, text: str) -> None:
+    def set_tone(self, tone: str) -> None:
+        """Colour the status line: `ok` green, `error` red, '' plain."""
+        self.status.setProperty("tone", tone)
+        self.status.style().unpolish(self.status)
+        self.status.style().polish(self.status)
+
+    def expire(self, text: str, tone: str = "") -> None:
         """A run ended before the owner answered. Leave a settled card alone."""
         if not self.allow_button.isEnabled() or self.cancel_job_button.isVisible():
             return
         self._lock()
         self.cancel_job_button.setEnabled(False)
-        self._show_status(text)
+        self._show_status(text, tone)
 
     def allow(self) -> None:
         """Take the options as shown, then let the agent's call go through."""
@@ -220,19 +235,35 @@ class PrintCard(QFrame):
         self._show_status(GUI_PRINT_COUNTDOWN.format(seconds=self._countdown))
 
     def show_result(self, reply: dict[str, object]) -> None:
-        """The outcome of `print_document`: text, problem, job id and Cancel job."""
+        """The outcome of `print_document` as one short coloured line, and Cancel job.
+
+        The tool's own message is longer: the model needs it, the card does not.
+        """
         job_id = str(reply.get("job_id") or "")
         problem = str(reply.get("problem") or "")
         printer_message = str(reply.get("printer_message") or "")
-        self._show_status(str(reply.get("message", "")) if not problem else "")
-        self.problem_label.setVisible(bool(problem))
-        self.problem_label.setText(problem)
-        show_message = bool(problem) and bool(printer_message)
+        failed = bool(problem) or reply.get("status", STATUS_OK) != STATUS_OK
+        if failed:
+            reason = problem or _first_sentence(str(reply.get("message") or ""))
+            self._show_status(
+                GUI_PRINT_FAILED.format(reason=reason), GUI_PRINT_TONE_ERROR
+            )
+        else:
+            self._show_status(self._sent_text(reply), GUI_PRINT_TONE_OK)
+        self.problem_label.hide()
+        show_message = failed and bool(printer_message)
         self.says_label.setVisible(show_message)
         self.says_label.setText(printer_message if show_message else "")
-        self.job_label.setVisible(bool(job_id))
-        self.job_label.setText(GUI_PRINT_JOB_LINE.format(job_id=job_id))
         self.cancel_job_button.setVisible(bool(reply.get("queued")) and bool(job_id))
+
+    def _sent_text(self, reply: dict[str, object]) -> str:
+        copies = int(reply.get("copies") or self.job.copies)
+        return GUI_PRINT_SENT.format(
+            printer=str(reply.get("printer_name") or self.job.printer_name),
+            copies=copies,
+            unit=GUI_PRINT_COPY if copies == 1 else GUI_PRINT_COPIES_PLURAL,
+            paper=str(reply.get("paper") or self.job.paper),
+        )
 
     def _cancel_job(self) -> None:
         """The owner's click is the consent; `cancel` runs off the GUI thread."""
