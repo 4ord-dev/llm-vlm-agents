@@ -98,3 +98,17 @@ def test_companion_steps_fit_the_dock_width(qapp, tmp_path, width) -> None:
     _assert_buttons_inside_cards(panel)
     hub.close()
     panel.close()
+
+
+def test_the_pulse_overlay_stays_inside_the_composer(make_window) -> None:
+    window = make_window()
+    window.resize(1180, 800)
+    window.show()
+    _settle()
+    window._composer.send_button.set_busy_state(True)
+    _settle()
+    panel = window._composer
+    try:
+        assert panel.rect().contains(panel.pulse.geometry())
+    finally:
+        panel.pulse.set_running(False)

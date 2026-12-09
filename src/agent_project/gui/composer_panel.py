@@ -21,6 +21,7 @@ from agent_project.gui.icons import set_button_icon
 from agent_project.gui.motion import animate, hover_fade, hover_level
 from agent_project.gui.panels import GlassPanel
 from agent_project.gui.popups import GlassMenu
+from agent_project.gui.pulse_overlay import PulseOverlay
 from agent_project.gui.send_button import SendButton
 from agent_project.gui.theme import TOKENS, qt_color
 
@@ -81,6 +82,7 @@ class ComposerPanel(GlassPanel):
         outer.addLayout(row)
         self.prompt.installEventFilter(self)
         self.chips.installEventFilter(self)
+        self.pulse = PulseOverlay(self.send_button, self)
         self.prompt.setAttribute(Qt.WidgetAttribute.WA_Hover, False)
         self.prompt.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
         for button in (self.plus, self.mic, self.send_button):

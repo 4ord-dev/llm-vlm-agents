@@ -2,24 +2,18 @@
 
 from __future__ import annotations
 
-import time
-
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPaintEvent
 from PySide6.QtWidgets import QWidget
 
 from agent_project.consts import (
     GUI_SEND_BUSY_FADE_MS,
-    GUI_SEND_RING_GROW_PX,
-    GUI_SEND_RING_PERIOD_MS,
 )
 from agent_project.gui.animated_button import AnimatedButton
-from agent_project.gui.frame_clock import frame_clock
 from agent_project.gui.motion import animate, hover_level
 from agent_project.gui.theme import TOKENS, qt_color
 
 BUSY_KEY = "send-busy"
-_MS_PER_S = 1000
 
 
 def _mix(start: QColor, end: QColor, level: float) -> QColor:
@@ -33,6 +27,8 @@ def _mix(start: QColor, end: QColor, level: float) -> QColor:
 
 class SendButton(AnimatedButton):
     """White arrow while idle, red square while a run is going."""
+
+    ringing_changed = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__()
@@ -60,11 +56,7 @@ class SendButton(AnimatedButton):
         if ringing == self._ringing:
             return
         self._ringing = ringing
-        clock = frame_clock()
-        if ringing:
-            clock.subscribe(self.update)
-            return
-        clock.unsubscribe(self.update)
+        self.ringing_changed.emit(ringing)
 
     def _set_level(self, level: float) -> None:
         self._busy_level = level
@@ -87,18 +79,5 @@ class SendButton(AnimatedButton):
             shade = QColor(0, 0, 0, round(TOKENS.glass.send_hover_alpha * hover))
             painter.setBrush(shade)
             painter.drawEllipse(QRectF(self.rect()))
-        if self._busy_level > 0:
-            self._paint_ring(painter)
         painter.end()
         super().paintEvent(event)
-
-    def _paint_ring(self, painter: QPainter) -> None:
-        phase = (time.monotonic() * _MS_PER_S % GUI_SEND_RING_PERIOD_MS) / (
-            GUI_SEND_RING_PERIOD_MS
-        )
-        grow = GUI_SEND_RING_GROW_PX * phase
-        color = QColor(qt_color(TOKENS.danger))
-        color.setAlpha(round(color.alpha() * (1 - phase) * self._busy_level))
-        painter.setPen(QPen(color, 1.5))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawEllipse(QRectF(self.rect()).adjusted(-grow, -grow, grow, grow))
