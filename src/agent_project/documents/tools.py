@@ -96,7 +96,8 @@ DOCUMENT_TOOL_NAMES = frozenset(_ARGS)
 _DESCRIPTIONS = {
     TOOL_CREATE_DOCUMENT: (
         "Create a new .docx from blocks: heading, paragraph, bullets, numbered, "
-        "table, page_break, image. Never replaces a file."
+        'table, page_break, image. Heading and paragraph carry "text", lists '
+        'carry "items", a table carries "rows". Never replaces a file.'
     ),
     TOOL_READ_DOCUMENT: "Read a .docx as numbered blocks, one page at a time.",
     TOOL_EDIT_DOCUMENT: (

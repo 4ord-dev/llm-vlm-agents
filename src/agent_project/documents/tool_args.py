@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from agent_project.documents.block_input import normalise_block
 from agent_project.documents.constants import READ_PAGE_BLOCKS, READ_PAGE_ROWS
 from agent_project.tool_input import clean_input
 
@@ -31,7 +32,7 @@ class Block(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _blank_means_not_given(cls, data):
-        return clean_input(data, ("items", "rows", "path"), ())
+        return normalise_block(clean_input(data, ("items", "rows", "path"), ()))
 
 
 class CreateDocumentArgs(BaseModel):

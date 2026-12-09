@@ -97,13 +97,14 @@ def test_create_never_replaces_an_existing_file(store) -> None:
     assert status == STATUS_ALREADY_EXISTS
 
 
+def _raw(store: Store, arguments: dict) -> str:
+    return execute_tool(
+        store, TOOL_CREATE_DOCUMENT, arguments, policy=PolicyState()
+    ).text
+
+
 def test_bad_block_leaves_no_file(store) -> None:
-    status, _ = _run(
-        store,
-        TOOL_CREATE_DOCUMENT,
-        {"path": DOC, "blocks": [{"type": "heading"}]},
-    )
-    assert status == STATUS_INVALID
+    assert "Tool error" in _raw(store, {"path": DOC, "blocks": [{"type": "heading"}]})
     assert not _host(store, DOC).exists()
 
 
@@ -317,3 +318,44 @@ def test_window_shows_a_file_card_and_opens_it(make_window, monkeypatch) -> None
     assert "2 block" in card.detail_label.text()
     card.open_button.click()
     assert opened == [host]
+
+
+MODEL_BLOCKS = [
+    {"type": "heading", "value": "Quarterly report", "level": 1},
+    {"type": "paragraph", "content": "All numbers are in thousands."},
+    {"type": "bullets", "value": "first\nsecond"},
+    {"type": "numbered", "body": ["one", 2, {"text": "three"}]},
+    {"type": "table", "value": {"rows": [["Name", 1], [{"text": "Bolt"}, 2.5]]}},
+]
+
+
+def test_value_content_body_become_the_right_field(store) -> None:
+    status, _ = _run(store, TOOL_CREATE_DOCUMENT, {"path": DOC, "blocks": MODEL_BLOCKS})
+    assert status == STATUS_OK
+    _, payload = _run(store, TOOL_READ_DOCUMENT, {"path": DOC, "limit": 50})
+    texts = [block.get("text") for block in payload["blocks"]]
+    assert texts[:2] == ["Quarterly report", "All numbers are in thousands."]
+    table = next(b for b in payload["blocks"] if b["type"] == "table")
+    assert table["rows"] == [["Name", "1"], ["Bolt", "2.5"]]
+    assert {"first", "second", "one", "2", "three"} <= set(texts)
+
+
+def test_a_block_without_its_field_names_the_expected_shape(store) -> None:
+    text = _raw(store, {"path": DOC, "blocks": [{"type": "heading"}]})
+    assert '"text"' in text and "heading" in text
+
+
+def test_unknown_block_keys_are_named(store) -> None:
+    blocks = [{"type": "paragraph", "text": "x", "style": "big"}]
+    assert "style" in _raw(store, {"path": DOC, "blocks": blocks})
+
+
+def test_edit_document_blocks_accept_value_too(store) -> None:
+    _make_doc(store)
+    ops = [{"op": "append", "block": {"type": "heading", "value": "Appendix"}}]
+    status, _ = _run(
+        store, TOOL_EDIT_DOCUMENT, {"path": DOC, "ops": ops}, _granted(DOC)
+    )
+    assert status == STATUS_OK
+    _, payload = _run(store, TOOL_READ_DOCUMENT, {"path": DOC, "limit": 50})
+    assert payload["blocks"][-1]["text"] == "Appendix"
