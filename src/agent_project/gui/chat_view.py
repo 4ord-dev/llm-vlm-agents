@@ -31,6 +31,7 @@ from agent_project.consts import (
     GUI_COPY_ACTION,
     GUI_DEBUG_SURPLUS_PX,
     GUI_FOLLOW_SLACK_PX,
+    GUI_PRINT_EXPIRED,
     GUI_SHELL_RELAYOUT_MS,
     GUI_WRAP_TOKEN_CHARS,
 )
@@ -38,10 +39,13 @@ from agent_project.gui.activity import ActivityPanel
 from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.citations import CitationBar
 from agent_project.gui.error_bubble import ErrorBubble
+from agent_project.gui.file_card import FileCard
 from agent_project.gui.legacy_widget import LegacyWidgetCard
 from agent_project.gui.motion import message_appear
+from agent_project.gui.print_card import PrintCard
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.widget_view import WidgetCard
+from agent_project.printing.spool import PrintJob, print_spool
 
 _LOG = logging.getLogger(__name__)
 _ZERO_WIDTH_SPACE = "\u200b"
@@ -177,6 +181,7 @@ def _break_word(word: str) -> str:
 
 class ChatTranscript(QScrollArea):
     citation_opened = Signal(str)
+    file_open_requested = Signal(str)
     retry_requested = Signal()
     settings_requested = Signal()
     widget_fix_requested = Signal(str)
@@ -358,14 +363,14 @@ class ChatTranscript(QScrollArea):
                 if goal:
                     attached = turn.get("attachments") or []
                     self.add_user(goal, _replay_attachments(attached))
+                for item in turn.get("interactive") or []:
+                    self._replay_widget(item)
                 if answer:
                     self.add_agent(
                         answer,
                         _string_list(turn.get("cited")),
                         _string_list(turn.get("image_fields")),
                     )
-                for item in turn.get("interactive") or []:
-                    self._replay_widget(item)
             return
         for message in messages:
             role = str(message.get("role") or "")
@@ -379,6 +384,18 @@ class ChatTranscript(QScrollArea):
 
     def _replay_widget(self, item: object) -> None:
         if not isinstance(item, dict):
+            return
+        if item.get("kind") == "file":
+            card = FileCard(
+                str(item.get("path") or ""),
+                str(item.get("file_kind") or ""),
+                str(item.get("detail") or ""),
+            )
+            card.open_requested.connect(self.file_open_requested)
+            self.add_card(card)
+            return
+        if item.get("kind") == "print":
+            self.add_card(_replay_print(item))
             return
         title = str(item.get("title") or "Widget")
         spec = item.get("spec")
@@ -422,6 +439,28 @@ class ChatTranscript(QScrollArea):
             self.empty_changed.emit(False)
         if self._follow:
             QTimer.singleShot(0, self, self._scroll_to_end)
+
+
+def _replay_print(item: dict) -> PrintCard:
+    """A past print, read-only. Allow and Cancel stay disconnected."""
+    print_id = str(item.get("print_id") or "")
+    found = print_spool().get(print_id)
+    job = PrintJob(
+        print_id=print_id,
+        title=str(item.get("title") or ""),
+        pdf_path=found.pdf_path if found is not None else Path(),
+        preview_path=found.preview_path if found is not None else None,
+        pages=int(item.get("pages") or 0),
+        paper=str(item.get("paper") or ""),
+        printer=str(item.get("printer") or ""),
+        printer_name=str(item.get("printer_name") or ""),
+        copies=int(item.get("copies") or 1),
+        result=str(item.get("result") or ""),
+        job_id=str(item.get("job_id") or ""),
+    )
+    card = PrintCard(job, [])
+    card.expire(str(item.get("status") or "") or GUI_PRINT_EXPIRED)
+    return card
 
 
 def _string_list(raw: object) -> list[str]:

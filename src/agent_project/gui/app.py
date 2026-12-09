@@ -189,6 +189,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     """Glass chat window. One process, one workspace at a time."""
 
     _answer = Signal(object)
+    _cancelled = Signal(object)
     _error = Signal(object)
     _step = Signal(int, float)
     _action = Signal(list, int, float)
@@ -228,12 +229,15 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._action.connect(self._show_action)
         self._tool.connect(self._show_tool)
         self._answer.connect(self._show_answer)
+        self._cancelled.connect(self._show_cancelled)
         self._error.connect(self._show_error)
         self._confirm_request.connect(self._show_confirm)
         self._widget.connect(self._show_widget)
         self._legacy.connect(self._show_legacy)
         self._turn_widgets: list[dict] = []
+        self._turn_saved = False
         self._print_cards: dict[str, PrintCard] = {}
+        self._print_records: dict[str, dict] = {}
         use_catalog(self._chat.scope.mcp_catalog())
         self._voice = VoiceControl(self)
         apply_window_flags(self)
@@ -314,6 +318,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._ports_panel.message.connect(self._toast.show_message)
         self._bluetooth_panel.message.connect(self._toast.show_message)
         self._log.citation_opened.connect(self._open_citation)
+        self._log.file_open_requested.connect(self._open_written_file)
         self._log.tooltip_for = self._citation_tooltip
         self._log.retry_requested.connect(self._retry)
         self._log.settings_requested.connect(self._open_settings)
@@ -615,6 +620,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def _start_run(self) -> None:
         self._turn_widgets = []
+        self._turn_saved = False
+        self._print_records = {}
         self._activity = self._log.add_activity()
         self._run_started = time.monotonic()
         self._run_step = 0
@@ -720,6 +727,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         card = self._print_cards.get(str(call.get("print_id")))
         if card is not None:
             card.show_result(reply)
+            self._sync_print_record(card)
 
     def _show_file_card(self, observation: str) -> None:
         """A card for a document, spreadsheet or PDF the agent just wrote."""
@@ -732,8 +740,12 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         kind, path = reply.get("file_kind"), reply.get("path")
         if not isinstance(kind, str) or not isinstance(path, str):
             return
-        card = FileCard(path, kind, str(reply.get("message", "")))
+        detail = str(reply.get("message", ""))
+        card = FileCard(path, kind, detail)
         card.open_requested.connect(self._open_written_file)
+        self._turn_widgets.append(
+            {"kind": "file", "path": path, "file_kind": kind, "detail": detail}
+        )
         self._log.add_card(card)
 
     def _open_written_file(self, virtual: str) -> None:
@@ -755,6 +767,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         """Stop Allow on cards nobody is waiting on. A result stays as it is."""
         for card in self._print_cards.values():
             card.expire(GUI_PRINT_EXPIRED)
+            self._sync_print_record(card)
 
     def _show_answer(self, result: AgentResult) -> None:
         self._finish_run(result.steps)
@@ -767,26 +780,48 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
                 result.cost_usd,
             )
         )
+        self._save_turn(
+            result.answer, list(result.cited_paths), list(result.image_fields)
+        )
+        self._log.add_agent(result.answer, result.cited_paths, result.image_fields)
+        self._voice.speak_answer(result.answer)
+        self._reload_chats()
+
+    def _show_cancelled(self, result: AgentResult) -> None:
+        """A stopped run still keeps the cards it already showed."""
+        self._finish_run(result.steps)
+        self._save_turn(
+            result.answer, list(result.cited_paths), list(result.image_fields)
+        )
+        self._show_answer(result)
+
+    def _show_error(self, error: Exception) -> None:
+        self._finish_run(self._run_step)
+        self._save_turn("", [], [])
+        self._error_bubble = self._log.add_error(str(error), is_settings_problem(error))
+
+    def _save_turn(
+        self, answer: str, cited: list[str], image_fields: list[str]
+    ) -> None:
+        """Store this run once. A later end of the same run does not write again."""
+        if self._turn_saved:
+            return
+        self._turn_saved = True
+        for card in self._print_cards.values():
+            self._sync_print_record(card)
         turns = list(self._chat.session.get("turns") or [])
         turns.append(
             {
                 "goal": self._active_goal,
-                "answer": result.answer,
-                "cited": list(result.cited_paths),
-                "image_fields": list(result.image_fields),
+                "answer": answer,
+                "cited": cited,
+                "image_fields": image_fields,
                 "attachments": self._active_attachments,
                 "interactive": list(self._turn_widgets),
             }
         )
         self._chat.session["turns"] = turns
         self._chat.save()
-        self._log.add_agent(result.answer, result.cited_paths, result.image_fields)
-        self._voice.speak_answer(result.answer)
-        self._reload_chats()
-
-    def _show_error(self, error: Exception) -> None:
-        self._finish_run(self._run_step)
-        self._error_bubble = self._log.add_error(str(error), is_settings_problem(error))
 
     # ---- citations, widgets, confirm --------------------------------------
 
@@ -830,16 +865,50 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             return
         card = PrintCard(job, list_printers())
         card.decided.connect(self._chat.answer_confirm)
+        card.decided.connect(lambda _yes, card=card: self._sync_print_record(card))
         card.job_cancel_finished.connect(
             lambda text, card=card: self._remember_print_cancel(card, text)
         )
+        self._track_print(card)
         self._print_cards[job.print_id] = card
         self._log.add_card(card)
         if self._chat.settings.print_permission == PRINT_LEVEL_ALLOW:
             card.start_countdown(ALLOW_COUNTDOWN_S)
 
+    def _track_print(self, card: PrintCard) -> None:
+        job = card.job
+        record = {
+            "kind": "print",
+            "print_id": job.print_id,
+            "title": job.title,
+            "pages": job.pages,
+            "paper": job.paper,
+            "printer": job.printer,
+            "printer_name": job.printer_name,
+            "copies": job.copies,
+            "job_id": job.job_id,
+            "result": job.result,
+            "status": card.status.text(),
+        }
+        self._turn_widgets.append(record)
+        self._print_records[job.print_id] = record
+
+    def _sync_print_record(self, card: PrintCard) -> None:
+        record = self._print_records.get(card.job.print_id)
+        if record is None:
+            return
+        job = card.job
+        record["paper"] = job.paper
+        record["printer"] = job.printer
+        record["printer_name"] = job.printer_name
+        record["copies"] = job.copies
+        record["job_id"] = job.job_id
+        record["result"] = job.result
+        record["status"] = card.status.text()
+
     def _remember_print_cancel(self, card: PrintCard, text: str) -> None:
         """One note for the next model turn. A failed cancel says nothing."""
+        self._sync_print_record(card)
         if not text.startswith("Cancelled job"):
             return
         name = card.job.printer_name or card.job.printer
@@ -1180,7 +1249,7 @@ class _GuiListener(ChatListener):
         self._window._answer.emit(result)
 
     def on_cancelled(self, result: AgentResult) -> None:
-        self._window._answer.emit(result)
+        self._window._cancelled.emit(result)
 
     def on_error(self, error: Exception) -> None:
         self._window._error.emit(error)
