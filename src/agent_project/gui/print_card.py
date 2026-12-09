@@ -93,7 +93,9 @@ class PrintCard(QFrame):
         self.printer_box = QComboBox()
         for printer in printers:
             self.printer_box.addItem(printer.display_name, printer.name)
-        self.printer_box.setCurrentIndex(max(self.printer_box.findData(job.printer), 0))
+        if self.printer_box.findData(job.printer) < 0:
+            self.printer_box.addItem(job.printer_name or job.printer, job.printer)
+        self.printer_box.setCurrentIndex(self.printer_box.findData(job.printer))
         form.addRow(GUI_PRINT_PRINTER, self.printer_box)
         self.copies_box = QSpinBox()
         self.copies_box.setRange(COPIES_MIN, COPIES_MAX)
@@ -156,16 +158,23 @@ class PrintCard(QFrame):
 
     def _lock(self) -> None:
         self._timer.stop()
-        for widget in (
-            self.printer_box,
-            self.copies_box,
-            self.paper_box,
-            self.cancel_button,
-            self.allow_button,
-        ):
-            widget.setEnabled(False)
-        self.cancel_button.hide()
-        self.allow_button.hide()
+        for widget in (self.printer_box, self.copies_box, self.paper_box):
+            self._read_only(widget)
+        for button in (self.cancel_button, self.allow_button):
+            button.setEnabled(False)
+            button.hide()
+
+    @staticmethod
+    def _read_only(widget: QWidget) -> None:
+        """Keep the chosen value readable: a disabled box paints almost empty."""
+        widget.setProperty("locked", True)
+        widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        if isinstance(widget, QSpinBox):
+            widget.setReadOnly(True)
+            widget.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
 
     def _show_status(self, text: str) -> None:
         self.status.setText(text)

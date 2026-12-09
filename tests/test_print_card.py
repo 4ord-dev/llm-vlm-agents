@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
 
@@ -234,3 +235,29 @@ def test_the_decision_buttons_disappear_after_every_decision(qapp, tmp_path) -> 
         assert not card.cancel_button.isVisible()
     assert not waiting.allow_button.isHidden()
     assert not waiting.cancel_button.isHidden()
+
+
+def test_a_decided_card_still_shows_its_printer_and_ignores_clicks(
+    qapp, tmp_path
+) -> None:
+    card = PrintCard(_job(tmp_path), _PRINTERS)
+    card.printer_box.setCurrentIndex(1)
+    shown = card.printer_box.currentText()
+    card.allow()
+    assert card.printer_box.currentText() == shown
+    for box in (card.printer_box, card.paper_box, card.copies_box):
+        assert box.isEnabled()
+        assert box.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        assert box.property("locked") is True
+    QTest.mouseClick(card.printer_box, Qt.MouseButton.LeftButton)
+    assert card.printer_box.currentText() == shown
+
+
+def test_a_restored_card_without_printers_shows_the_printer_name(
+    qapp, tmp_path
+) -> None:
+    job = _job(tmp_path)
+    job.printer_name = "RICOH Aficio MP 161"
+    card = PrintCard(job, [])
+    assert card.printer_box.currentText() == "RICOH Aficio MP 161"
+    assert card.printer_box.currentData() == job.printer

@@ -434,6 +434,11 @@ QComboBox {{
     border: 1px solid {c["glass_stroke"]};
     border-radius: {r.control}px;
 }}
+QComboBox[locked="true"], QSpinBox[locked="true"] {{
+    color: {c["text_primary"]};
+    background: transparent;
+}}
+QComboBox[locked="true"]::drop-down {{ width: 0; }}
 QComboBox QAbstractItemView {{
     background: {c["menu_fill"]};
     border: 1px solid {c["glass_stroke"]};
