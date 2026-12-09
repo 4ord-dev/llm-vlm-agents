@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRect
 from PySide6.QtGui import QImage
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from agent_project.consts import GUI_SHELL_RELAYOUT_MS
 from agent_project.gui import backdrop
 from agent_project.gui.theme import TOKENS
 
@@ -34,6 +36,7 @@ def _ready(make_window):
     _settle()
     bar = window._log.verticalScrollBar()
     bar.setValue(bar.maximum() // 2)
+    QTest.qWait(GUI_SHELL_RELAYOUT_MS * 3)
     _settle()
     return window
 
