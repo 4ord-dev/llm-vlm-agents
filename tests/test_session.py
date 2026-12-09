@@ -442,3 +442,29 @@ def test_save_session_writes_json(tmp_path: Path) -> None:
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["messages"][0]["role"] == "user"
     assert payload["turns"] == []
+
+
+def test_unwrap_goal_round_trips_the_wrapped_goal(tmp_path: Path) -> None:
+    from agent_project.agent import _goal_text, unwrap_goal
+    from agent_project.mounts import Mount, Store
+
+    store = Store([Mount("/data", tmp_path)])
+    for goal in ("test", "line one\nline two"):
+        wrapped = _goal_text(goal, store, [], True)
+        assert unwrap_goal(wrapped) == goal
+    with_files = _goal_text("test", store, ["/data/a.txt"], True)
+    assert unwrap_goal(with_files) == "test"
+    assert unwrap_goal("plain words") == "plain words"
+
+
+def test_a_chat_with_messages_and_no_turns_is_listed_by_the_user_text(
+    tmp_path: Path,
+) -> None:
+    from agent_project.agent import _goal_text
+    from agent_project.mounts import Mount, Store
+
+    session = empty_session()
+    wrapped = _goal_text("test", Store([Mount("/data", tmp_path)]), [], True)
+    session["messages"] = [{"role": "user", "content": wrapped}]
+    save_chat(session, tmp_path)
+    assert [item["title"] for item in list_chats(tmp_path)] == ["test"]

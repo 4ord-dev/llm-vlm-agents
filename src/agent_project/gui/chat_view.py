@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from agent_project.agent import unwrap_goal
 from agent_project.consts import (
     DEBUG_LAYOUT_ENV,
     GUI_BUBBLE_MAX_WIDTH,
@@ -378,7 +379,7 @@ class ChatTranscript(QScrollArea):
             if not body:
                 continue
             if role == "user":
-                self.add_user(body)
+                self.add_user(unwrap_goal(body).strip())
             elif role == "assistant":
                 self.add_agent(body)
 

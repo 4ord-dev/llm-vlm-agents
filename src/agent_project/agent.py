@@ -16,6 +16,7 @@ from agent_project.consts import (
     DEFAULT_MOUNT_VIRTUAL,
     DENIED_BY_OWNER,
     FINISH_LENGTH,
+    GOAL_PREFIX,
     INVALID_REPEAT_LIMIT,
     MAX_ATTACHED_IMAGES,
     MAX_MODEL_STEPS,
@@ -23,6 +24,7 @@ from agent_project.consts import (
     MAX_RUN_COST_USD,
     MAX_RUN_SECONDS,
     MAX_RUN_TOKENS,
+    MOUNTS_PREFIX,
     NO_TOOLS_MESSAGE,
     NO_VISION_NOTICE,
     NO_VISION_TOOL_MESSAGE,
@@ -267,11 +269,17 @@ def _attach_images(store: Store, virtual_paths: list[str]) -> list[dict[str, Any
     return parts
 
 
+def unwrap_goal(text: str) -> str:
+    """The owner's words from a wrapped goal. Other text comes back unchanged."""
+    if not text.startswith(GOAL_PREFIX) or MOUNTS_PREFIX not in text:
+        return text
+    return text[len(GOAL_PREFIX) : text.index(MOUNTS_PREFIX)]
+
+
 def _goal_text(goal: str, store: Store, attached: list[str], vision: bool) -> str:
     mounts = ", ".join(store.virtual_roots) or DEFAULT_MOUNT_VIRTUAL
     lines = [
-        f"Goal: {goal}",
-        f"Mounted stores: {mounts}",
+        f"{GOAL_PREFIX}{goal}{MOUNTS_PREFIX}{mounts}",
         "Cite virtual paths in the final answer.",
     ]
     if not attached:

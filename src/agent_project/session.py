@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from agent_project.agent import unwrap_goal
 from agent_project.consts import (
     DRAFT_ATTACHMENTS_KEY,
     DRAFT_TEXT_KEY,
@@ -69,17 +70,45 @@ def draft_is_empty(draft: dict[str, Any]) -> bool:
     return not draft[DRAFT_TEXT_KEY].strip() and not draft[DRAFT_ATTACHMENTS_KEY]
 
 
-def title_from_turns(turns: list[Any]) -> str:
+def _short_title(goal: str) -> str:
+    if len(goal) > SESSION_TITLE_MAX_CHARS:
+        return goal[: SESSION_TITLE_MAX_CHARS - 1] + "…"
+    return goal
+
+
+def _listed_title(loaded: dict[str, Any], turns: list[Any]) -> str:
+    """An owner-chosen title stays; otherwise it follows the chat content."""
+    if loaded.get("title_locked") and loaded.get("title"):
+        return str(loaded["title"])
+    return title_from_turns(turns, list(loaded.get("messages") or []))
+
+
+def _first_user_goal(messages: list[Any]) -> str:
+    for message in messages:
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        if isinstance(content, list):
+            content = "\n".join(
+                str(part.get("text") or "")
+                for part in content
+                if isinstance(part, dict) and part.get("type") == "text"
+            )
+        if isinstance(content, str) and content.strip():
+            return unwrap_goal(content).strip().replace("\n", " ")
+    return ""
+
+
+def title_from_turns(turns: list[Any], messages: list[Any] | None = None) -> str:
+    """Title from the first turn, else from the first stored user message."""
     for item in turns:
         if not isinstance(item, dict):
             continue
         goal = str(item.get("goal") or "").strip().replace("\n", " ")
-        if not goal:
-            continue
-        if len(goal) > SESSION_TITLE_MAX_CHARS:
-            return goal[: SESSION_TITLE_MAX_CHARS - 1] + "…"
-        return goal
-    return NEW_CHAT_TITLE
+        if goal:
+            return _short_title(goal)
+    goal = _first_user_goal(messages or [])
+    return _short_title(goal) if goal else NEW_CHAT_TITLE
 
 
 def strip_message(message: dict[str, Any]) -> dict[str, Any]:
@@ -161,7 +190,7 @@ def save_chat(session: dict[str, Any], root: Path | None = None) -> Path:
     locked = bool(session.get("title_locked"))
     title = _clean_title(str(session.get("title") or ""))
     if not locked or not title:
-        title = title_from_turns(turns)
+        title = title_from_turns(turns, list(session.get("messages") or []))
         locked = False
     target = folder / f"{session_id}.json"
     existing = _read_payload(target) if target.is_file() else {}
@@ -222,7 +251,7 @@ def list_chats(root: Path | None = None) -> list[dict[str, str]]:
         chats.append(
             {
                 "id": session_id,
-                "title": str(loaded.get("title") or title_from_turns(turns)),
+                "title": _listed_title(loaded, turns),
                 "prompted_at": prompted_at,
             }
         )

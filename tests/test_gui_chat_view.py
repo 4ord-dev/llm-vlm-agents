@@ -214,3 +214,19 @@ def test_replay_builds_the_same_bodies(qapp, transcript) -> None:
     )
     _settle(qapp)
     assert [body.text() for body in _bodies(transcript)] == live
+
+
+def test_replay_from_messages_shows_the_owner_text_not_the_wrapper(
+    qapp, transcript, tmp_path
+) -> None:
+    from agent_project.agent import _goal_text
+    from agent_project.mounts import Mount, Store
+
+    wrapped = _goal_text("test", Store([Mount("/data", tmp_path)]), [], True)
+    transcript.replay([], [{"role": "user", "content": wrapped}])
+    _settle(qapp)
+    texts = [label.text() for label in transcript.findChildren(QLabel)]
+    assert any(text == "test" for text in texts) or any(
+        "test" in body.toPlainText() for body in transcript.findChildren(MarkdownBody)
+    )
+    assert not any("Mounted stores" in text for text in texts)
