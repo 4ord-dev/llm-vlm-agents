@@ -590,14 +590,14 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         )
 
     def _update_safe_area(self) -> None:
-        """The top bar is the title-bar row; only the rail starts below the lights."""
+        """The top bar is the title-bar row; rail buttons start below the lights."""
         safe = safe_top_margin(self)
         if safe == self._safe_top:
             return
         self._safe_top = safe
         self._topbar.set_height(max(safe, TOKENS.layout.titlebar_min))
         self._column.relayout()
-        self._shell.set_top_inset(max(safe, TOKENS.spacing.md))
+        self._rail.set_top_clearance(safe - TOKENS.spacing.md)
 
     def _toggle_chats(self) -> None:
         current = self._rail.current_section()

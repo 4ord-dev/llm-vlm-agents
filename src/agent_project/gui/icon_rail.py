@@ -77,6 +77,7 @@ class IconRail(GlassPanel):
         self._make_shortcut(MILESTONES_SHORTCUT, self._milestones.click)
         margin = TOKENS.spacing.sm
         layout = QVBoxLayout(self)
+        self._margin = margin
         layout.setContentsMargins(margin, margin, margin, margin)
         layout.setSpacing(TOKENS.spacing.xs)
         centre = Qt.AlignmentFlag.AlignHCenter
@@ -101,6 +102,11 @@ class IconRail(GlassPanel):
             layout.addWidget(self._app_menu, 0, centre)
         self.set_mcp_running(False)
         self._sync_buttons()
+
+    def set_top_clearance(self, clearance: int) -> None:
+        """Push the buttons down so they start below the traffic lights."""
+        top = max(self._margin, clearance)
+        self.layout().setContentsMargins(self._margin, top, self._margin, self._margin)
 
     def _divider(self) -> QFrame:
         line = QFrame()

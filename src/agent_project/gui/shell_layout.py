@@ -32,7 +32,6 @@ class ShellLayout(QObject):
         self._column = column
         self._clip = QWidget(window)
         dock.setParent(self._clip)
-        self._top = TOKENS.spacing.md
         self._reveal = 1.0
         self.hold_blur: Callable[[bool], None] = lambda _held: None
 
@@ -43,11 +42,6 @@ class ShellLayout(QObject):
 
     def is_open(self) -> bool:
         return self._reveal > 0.0
-
-    def set_top_inset(self, top: int) -> None:
-        """The rail starts below the traffic lights; the panel matches it."""
-        self._top = top
-        self.relayout()
 
     def set_open(self, opened: bool) -> None:
         """Slide the panel in or out; an animation in progress is interrupted."""
@@ -98,7 +92,7 @@ class ShellLayout(QObject):
         gap = TOKENS.spacing.md
         height = self._window.height()
         rail_width = self._rail.width()
-        self._rail.setGeometry(gap, self._top, rail_width, height - self._top - gap)
+        self._rail.setGeometry(gap, gap, rail_width, height - 2 * gap)
         self._place_dock()
         self._place_column()
 
@@ -108,10 +102,10 @@ class ShellLayout(QObject):
 
     def _place_dock(self) -> None:
         gap = TOKENS.spacing.md
-        height = self._window.height() - self._top - gap
+        height = self._window.height() - 2 * gap
         full = self._dock.width()
         self._clip.setGeometry(
-            QRect(self._left(), self._top, round(full * self._reveal), height)
+            QRect(self._left(), gap, round(full * self._reveal), height)
         )
         self._dock.setGeometry(0, 0, full, height)
 

@@ -87,4 +87,25 @@ def test_topbar_is_the_titlebar_row(make_window, monkeypatch) -> None:
     bar = window._topbar
     assert bar.height() == max(52, TOKENS.layout.titlebar_min)
     assert bar.mapTo(window, bar.rect().topLeft()).y() == 0
-    assert window._rail.y() == 52
+    assert window._rail.y() == TOKENS.spacing.md
+
+
+def test_rail_and_dock_have_equal_top_and_bottom_gaps(make_window, monkeypatch) -> None:
+    from agent_project.gui import app as gui_app
+    from agent_project.gui.theme import TOKENS
+
+    safe = 52
+    monkeypatch.setattr(gui_app, "safe_top_margin", lambda _window: safe)
+    window = make_window()
+    window.show()
+    QApplication.processEvents()
+    gap = TOKENS.spacing.md
+    rail = window._rail
+    assert rail.y() == gap
+    assert window.height() - (rail.y() + rail.height()) == gap
+    clip = window._dock.parentWidget()
+    assert clip.y() == gap
+    assert window.height() - (clip.y() + clip.height()) == gap
+    new_chat = rail._new
+    top = new_chat.mapTo(window, new_chat.rect().topLeft()).y()
+    assert top >= safe
