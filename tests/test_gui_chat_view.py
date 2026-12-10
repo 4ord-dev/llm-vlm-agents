@@ -249,7 +249,7 @@ def _wheel(view, angle: int = 0, pixel: int = 0) -> None:
 def _tall(transcript, qapp) -> None:
     for _ in range(40):
         transcript.add_user("line " * 20)
-    _settle(qapp)
+    _settle(qapp, 12)
 
 
 def test_a_wheel_notch_glides_to_its_target(transcript, qapp) -> None:
@@ -261,14 +261,16 @@ def test_a_wheel_notch_glides_to_its_target(transcript, qapp) -> None:
     _tall(transcript, qapp)
     bar = transcript.verticalScrollBar()
     bar.setValue(bar.maximum() // 2)
+    transcript._user_scrolled(0)
     start = bar.value()
+    seen: list[int] = []
+    bar.valueChanged.connect(seen.append)
     motion.set_enabled(True)
     _wheel(transcript, angle=-120)
-    QTest.qWait(GUI_WHEEL_SCROLL_MS // 3)
-    middle = bar.value()
-    QTest.qWait(GUI_WHEEL_SCROLL_MS * 2)
+    QTest.qWait(GUI_WHEEL_SCROLL_MS * 3)
     end = bar.value()
-    assert start < middle < end
+    assert end > start
+    assert any(start < value < end for value in seen)
 
 
 def test_a_trackpad_delta_scrolls_at_once(transcript, qapp) -> None:

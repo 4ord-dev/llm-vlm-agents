@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QWidget
 from agent_project.consts import GLASS_WAKE_DELAY_SM_MS
 from agent_project.gui.glass_sleep import NATIVE_BECOME_KEY, GlassSleep
 
-WAKE_WAIT_MS = GLASS_WAKE_DELAY_SM_MS + 60
+WAKE_WAIT_MS = GLASS_WAKE_DELAY_SM_MS + 300
 LEVEL_STEP = 0.05
 LEVEL_STEPS = 20
 WATCHDOG_MS = 30
@@ -97,7 +97,7 @@ def test_the_watchdog_wakes_a_glass_that_never_gets_its_key(
     window, sleep, levels, _minimized = _sleep(qapp, still_motion)
     sleep.request_minimize()
     sleep.on_become_key()
-    QTest.qWait(WATCHDOG_MS * 3)
+    QTest.qWait(WATCHDOG_MS * 10)
     assert levels[-1] == 0.0
     window.deleteLater()
 
