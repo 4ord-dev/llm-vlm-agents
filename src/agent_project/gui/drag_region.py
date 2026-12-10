@@ -1,7 +1,8 @@
 """Drag the window from empty chrome, and zoom it on double-click.
 
 The title-bar strip is Qt content, so macOS never sees a mouse-down there. This
-filter turns a press on a non-interactive spot into a native window move.
+filter turns a drag that starts on a non-interactive spot into a native window
+move. The move begins on drag, not on press, so a plain click never starts one.
 """
 
 from __future__ import annotations
@@ -9,11 +10,12 @@ from __future__ import annotations
 import importlib
 import sys
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractScrollArea,
+    QApplication,
     QLineEdit,
     QTextEdit,
     QWidget,
@@ -60,6 +62,7 @@ class DragRegion(QObject):
     def __init__(self, window: QWidget) -> None:
         super().__init__(window)
         self._window = window
+        self._press_at: QPointF | None = None
 
     def watch(self, widget: QWidget) -> None:
         widget.installEventFilter(self)
@@ -77,10 +80,13 @@ class DragRegion(QObject):
         self._window.showMaximized()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
-        if event.type() not in (
-            QEvent.Type.MouseButtonPress,
-            QEvent.Type.MouseButtonDblClick,
-        ):
+        kind = event.type()
+        if kind == QEvent.Type.MouseButtonRelease:
+            self._press_at = None
+            return False
+        if kind == QEvent.Type.MouseMove:
+            return self._maybe_start_move(event)
+        if kind not in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):
             return False
         if not isinstance(event, QMouseEvent):
             return False
@@ -92,9 +98,24 @@ class DragRegion(QObject):
             return False
         if is_interactive(watched):
             return False
-        if event.type() == QEvent.Type.MouseButtonDblClick:
+        if kind == QEvent.Type.MouseButtonDblClick:
+            self._press_at = None
             self.zoom()
             return True
+        self._press_at = event.globalPosition()
+        return True
+
+    def _maybe_start_move(self, event: QEvent) -> bool:
+        """Begin the native move once the pointer drags past the drag distance."""
+        if self._press_at is None or not isinstance(event, QMouseEvent):
+            return False
+        if not event.buttons() & Qt.MouseButton.LeftButton:
+            self._press_at = None
+            return False
+        travelled = (event.globalPosition() - self._press_at).manhattanLength()
+        if travelled < QApplication.startDragDistance():
+            return False
+        self._press_at = None
         handle = self._window.windowHandle()
         if handle is None:
             return False

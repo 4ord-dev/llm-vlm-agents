@@ -15,6 +15,7 @@ def _mouse(kind: QEvent.Type, point: QPointF) -> QMouseEvent:
     return QMouseEvent(
         kind,
         point,
+        point,
         Qt.MouseButton.LeftButton,
         Qt.MouseButton.LeftButton,
         Qt.KeyboardModifier.NoModifier,
@@ -27,7 +28,7 @@ def _empty_spot(window) -> QPointF:
     return QPointF(5, bar.height() / 2)
 
 
-def test_press_on_empty_topbar_starts_system_move(make_window, monkeypatch) -> None:
+def _drag_setup(make_window, monkeypatch):
     window = make_window()
     window.show()
     QApplication.processEvents()
@@ -35,9 +36,55 @@ def test_press_on_empty_topbar_starts_system_move(make_window, monkeypatch) -> N
     monkeypatch.setattr(
         type(window.windowHandle()), "startSystemMove", lambda self: moves.append(1)
     )
+    return window, moves
+
+
+def _press_and_move(window, distance: float) -> None:
+    start = _empty_spot(window)
+    QApplication.sendEvent(window._topbar, _mouse(QEvent.Type.MouseButtonPress, start))
+    QApplication.sendEvent(
+        window._topbar,
+        _mouse(QEvent.Type.MouseMove, QPointF(start.x() + distance, start.y())),
+    )
+
+
+def test_press_alone_does_not_start_a_move(make_window, monkeypatch) -> None:
+    window, moves = _drag_setup(make_window, monkeypatch)
     event = _mouse(QEvent.Type.MouseButtonPress, _empty_spot(window))
     QApplication.sendEvent(window._topbar, event)
+    assert moves == []
+
+
+def test_drag_past_the_distance_starts_one_system_move(
+    make_window, monkeypatch
+) -> None:
+    window, moves = _drag_setup(make_window, monkeypatch)
+    far = QApplication.startDragDistance() * 3
+    _press_and_move(window, far)
+    again = _mouse(QEvent.Type.MouseMove, QPointF(_empty_spot(window).x() + far * 2, 5))
+    QApplication.sendEvent(window._topbar, again)
     assert moves == [1]
+
+
+def test_a_tiny_move_does_not_start_a_system_move(make_window, monkeypatch) -> None:
+    window, moves = _drag_setup(make_window, monkeypatch)
+    _press_and_move(window, 1)
+    assert moves == []
+
+
+def test_release_forgets_the_press(make_window, monkeypatch) -> None:
+    window, moves = _drag_setup(make_window, monkeypatch)
+    start = _empty_spot(window)
+    QApplication.sendEvent(window._topbar, _mouse(QEvent.Type.MouseButtonPress, start))
+    QApplication.sendEvent(
+        window._topbar, _mouse(QEvent.Type.MouseButtonRelease, start)
+    )
+    far = QApplication.startDragDistance() * 3
+    QApplication.sendEvent(
+        window._topbar,
+        _mouse(QEvent.Type.MouseMove, QPointF(start.x() + far, start.y())),
+    )
+    assert moves == []
 
 
 def test_press_on_model_pill_does_not_move(make_window, monkeypatch) -> None:
