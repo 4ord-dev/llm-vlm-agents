@@ -63,6 +63,45 @@ DARWIN = "Darwin"
 SKILLS_FILE = "skills.toml"
 SKILLS_FILE_WINDOWS = "skills-windows.toml"
 POWERSHELL = ["powershell", "-NoProfile", "-Command"]
+CONFIG_NAME = "companion.toml"
+HOME_PREFIX = "/home"
+PATH_MODES = ("home", "virtual", "none")
+RESERVED_MOUNTS = ("home", "device", "port", "bluetooth")
+BUILTIN_DENY = (".ssh", ".gnupg", ".aws", ".env", "Library/Keychains")
+DEFAULT_ALLOW = ("ping", "info", "list_tools", "list_paths")
+LIST_DIR_MAX = 200
+READ_FILE_MAX = 256 * 1024
+MOUNT_NAME = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+PARAM_NAME = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_TOP_KEYS = {"server", "paths", "tools", "local_tool"}
+_SERVER_KEYS = {"name", "port"}
+_PATH_KEYS = {"mode", "deny", "virtual", "mount"}
+_VIRTUAL_KEYS = {"device", "port", "bluetooth"}
+_MOUNT_KEYS = {"name", "real"}
+_TOOL_KEYS = {"allow"}
+_LOCAL_KEYS = {"description", "argv", "params"}
+CONFIG_EXAMPLE = """\
+# Example companion.toml. Unknown keys refuse to start.
+[server]                       # optional; CLI flags override
+name = "Nikita's Mac"
+port = 7788
+[paths]
+mode = "home"                  # "home" (default) | "virtual" | "none"
+deny = [".ssh", ".gnupg", ".aws", ".env", "Library/Keychains"]
+[paths.virtual]                # used only when mode = "virtual"
+device = false
+port = false
+bluetooth = false
+[[paths.mount]]                # extra mounts, mode = "virtual" only
+name = "docs"
+real = "~/Documents"
+[tools]
+allow = ["ping", "info", "list_tools", "list_paths"]
+[local_tool.say-hello]
+description = "Print a greeting."
+argv = ["echo", "hello {who}"]
+params = { who = "^[A-Za-z ]{1,30}$" }
+"""
 
 
 def default_skills_path() -> Path:
@@ -83,6 +122,248 @@ def clipboard_argv(write: bool) -> list[str]:
 
 class ProtocolError(Exception):
     """A message that must be dropped."""
+
+
+class ConfigError(Exception):
+    """companion.toml cannot be used. The message says which key or value."""
+
+
+class PathDenied(Exception):
+    """A virtual path is outside its mount, denied, or not available."""
+
+
+class ParamRejected(Exception):
+    """A local-tool argument failed its regex."""
+
+
+def _unexpected(keys: Any, allowed: set[str], where: str) -> None:
+    if not isinstance(keys, dict):
+        raise ConfigError(f"{where} must be a table.")
+    extra = set(keys) - allowed
+    if extra:
+        raise ConfigError(f"Unknown config key {sorted(extra)[0]} in {where}.")
+
+
+def load_config(text: str) -> dict[str, Any]:
+    """Parse companion.toml. Unknown keys refuse to start."""
+    try:
+        loaded = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigError(f"Could not read the config: {error}") from error
+    if not isinstance(loaded, dict):
+        raise ConfigError("The config must be a table.")
+    _unexpected(loaded, _TOP_KEYS, "the config")
+    server = loaded.get("server", {})
+    _unexpected(server, _SERVER_KEYS, "[server]")
+    paths = loaded.get("paths", {})
+    _unexpected(paths, _PATH_KEYS, "[paths]")
+    mode = str(paths.get("mode", "home"))
+    if mode not in PATH_MODES:
+        raise ConfigError(f"Unknown paths.mode {mode}.")
+    deny = paths.get("deny", [])
+    if not isinstance(deny, list) or not all(isinstance(item, str) for item in deny):
+        raise ConfigError("[paths].deny must be a list of strings.")
+    virtual = paths.get("virtual", {})
+    _unexpected(virtual, _VIRTUAL_KEYS, "[paths.virtual]")
+    providers = {name: bool(virtual.get(name, False)) for name in _VIRTUAL_KEYS}
+    mounts = []
+    raw_mounts = paths.get("mount", [])
+    if not isinstance(raw_mounts, list):
+        raise ConfigError("[[paths.mount]] must be a list of tables.")
+    for item in raw_mounts:
+        _unexpected(item, _MOUNT_KEYS, "[[paths.mount]]")
+        name = str(item.get("name", ""))
+        if name in RESERVED_MOUNTS or MOUNT_NAME.fullmatch(name) is None:
+            raise ConfigError(f"Mount name {name!r} is reserved or not allowed.")
+        real = str(item.get("real", ""))
+        if not real:
+            raise ConfigError(f"Mount {name} needs a real path.")
+        mounts.append({"name": name, "real": str(Path(real).expanduser())})
+    tools = loaded.get("tools", {})
+    _unexpected(tools, _TOOL_KEYS, "[tools]")
+    allow = tools.get("allow", list(DEFAULT_ALLOW))
+    if not isinstance(allow, list) or not all(isinstance(item, str) for item in allow):
+        raise ConfigError("[tools].allow must be a list of strings.")
+    local: dict[str, dict[str, Any]] = {}
+    raw_local = loaded.get("local_tool", {})
+    _unexpected(raw_local, set(raw_local), "[local_tool]")
+    for name, item in raw_local.items():
+        _unexpected(item, _LOCAL_KEYS, f"[local_tool.{name}]")
+        argv = item.get("argv")
+        params = item.get("params", {})
+        parts_ok = isinstance(argv, list) and all(
+            isinstance(part, str) for part in argv
+        )
+        if not parts_ok:
+            raise ConfigError(f"[local_tool.{name}].argv must be a list of strings.")
+        if not isinstance(params, dict) or not all(
+            isinstance(value, str) for value in params.values()
+        ):
+            raise ConfigError(f"[local_tool.{name}].params must be a table of regexes.")
+        local[str(name)] = {
+            "description": str(item.get("description", "")),
+            "argv": [str(part) for part in argv],
+            "params": {str(key): str(value) for key, value in params.items()},
+        }
+    port = server.get("port")
+    if port is not None and not isinstance(port, int):
+        raise ConfigError("[server].port must be an integer.")
+    return {
+        "name": server.get("name"),
+        "port": port,
+        "mode": mode,
+        "deny": tuple(dict.fromkeys([*BUILTIN_DENY, *deny])),
+        "providers": providers,
+        "mounts": mounts,
+        "allow": tuple(allow),
+        "local_tools": local,
+    }
+
+
+def tools_from_skills(skills: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Legacy skills stay callable as local tools named `skill:<name>`."""
+    return {
+        f"skill:{name}": {
+            "description": f"Skill {name}.",
+            "argv": [str(part) for part in item["argv"]],
+            "params": {},
+        }
+        for name, item in skills.items()
+    }
+
+
+def bind_argv(
+    argv: list[str], params: dict[str, str], values: dict[str, Any]
+) -> list[str]:
+    """Replace `{param}` in argv. Each value must match its regex. No shell."""
+
+    def one(part: str) -> str:
+        def replace(match: re.Match[str]) -> str:
+            name = match.group(1)
+            pattern = params.get(name)
+            value = str(values.get(name, ""))
+            if pattern is None or re.fullmatch(pattern, value) is None:
+                raise ParamRejected(name)
+            return value
+
+        return PARAM_NAME.sub(replace, part)
+
+    return [one(part) for part in argv]
+
+
+def _fold(text: str) -> str:
+    if sys.platform in {"darwin", "win32"}:
+        return text.casefold()
+    return text
+
+
+def _denied(parts: list[str], deny: tuple[str, ...]) -> bool:
+    folded = [_fold(part) for part in parts]
+    for entry in deny:
+        needle = [_fold(part) for part in entry.replace("\\", "/").split("/") if part]
+        if not needle:
+            continue
+        width = len(needle)
+        for start in range(len(folded) - width + 1):
+            if folded[start : start + width] == needle:
+                return True
+    return False
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return False
+    return True
+
+
+class PathSpace:
+    """The virtual tree the companion is willing to read."""
+
+    def __init__(self, config: dict[str, Any], home: Path | None = None) -> None:
+        self.config = config
+        self.home = (home or Path.home()).resolve()
+
+    def roots(self) -> list[tuple[str, Path | None]]:
+        """`(virtual prefix, real directory)`. A provider has no real directory."""
+        mode = self.config["mode"]
+        if mode == "none":
+            return []
+        if mode == "home":
+            return [(HOME_PREFIX, self.home)]
+        found: list[tuple[str, Path | None]] = []
+        for name, enabled in self.config["providers"].items():
+            if enabled:
+                found.append((f"/{name}", None))
+        for mount in self.config["mounts"]:
+            found.append((f"/{mount['name']}", Path(mount["real"]).resolve()))
+        return found
+
+    def list_paths(self) -> list[dict[str, str]]:
+        return [
+            {"path": prefix, "kind": "dir" if root is not None else "provider"}
+            for prefix, root in self.roots()
+        ]
+
+    def resolve(self, virtual: str) -> Path:
+        """A real path inside one mount, or PathDenied."""
+        if self.config["mode"] == "none":
+            raise PathDenied("No paths are available.")
+        parts = self._parts(virtual)
+        prefix, root = self._mount(parts)
+        if root is None:
+            raise PathDenied("That path is not a directory.")
+        self._check_deny(parts)
+        target = root.joinpath(*parts[1:])
+        real = target.resolve()
+        if not _inside(real, root):
+            raise PathDenied("That path leaves its mount.")
+        relative = real.relative_to(root)
+        self._check_deny([parts[0], *relative.parts])
+        return real
+
+    def list_dir(self, virtual: str) -> list[str]:
+        path = self.resolve(virtual)
+        if not path.is_dir():
+            raise PathDenied("That path is not a directory.")
+        names = sorted(child.name for child in path.iterdir())
+        return names[:LIST_DIR_MAX]
+
+    def read_file(self, virtual: str, offset: int = 0, limit: int | None = None) -> str:
+        path = self.resolve(virtual)
+        if not path.is_file():
+            raise PathDenied("That path is not a file.")
+        start = max(int(offset), 0)
+        cap = READ_FILE_MAX if limit is None else min(max(int(limit), 0), READ_FILE_MAX)
+        with path.open("rb") as handle:
+            handle.seek(start)
+            chunk = handle.read(cap)
+        if b"\x00" in chunk:
+            raise PathDenied("That file is not text.")
+        return chunk.decode("utf-8", errors="replace")
+
+    def _parts(self, virtual: str) -> list[str]:
+        text = virtual.replace("\\", "/")
+        if not text.startswith("/"):
+            raise PathDenied("Paths start with /.")
+        parts = [part for part in text.split("/") if part not in ("", ".")]
+        if any(part == ".." for part in parts):
+            raise PathDenied("Paths cannot contain ..")
+        if not parts:
+            raise PathDenied("Name a path.")
+        return parts
+
+    def _mount(self, parts: list[str]) -> tuple[str, Path | None]:
+        prefix = "/" + parts[0]
+        for name, root in self.roots():
+            if name == prefix:
+                return prefix, root
+        raise PathDenied("That path is not mounted.")
+
+    def _check_deny(self, parts: list[str]) -> None:
+        if _denied(parts, self.config["deny"]):
+            raise PathDenied("That path is denied.")
 
 
 def derive_key(code: str, server_nonce: str, client_nonce: str) -> bytes:
@@ -171,17 +452,22 @@ class Companion:
         ask: bool = False,
         allow_clipboard: bool = False,
         skills_path: Path | None = None,
+        config: dict[str, Any] | None = None,
     ) -> None:
         self.name = name
         self.simulate = simulate
         self.ask = ask
         self.allow_clipboard = allow_clipboard
+        self.config = config
         self.code = code or new_code()
         self.failed_attempts = 0
         self.notifications: list[tuple[str, str]] = []
         self._state = state_dir / "pairs.json"
         self._cache = NonceCache()
         self._skills = self._load_skills(skills_path)
+        self._local_tools = tools_from_skills(self._skills)
+        if config is not None:
+            self._local_tools.update(config["local_tools"])
         self._pairs = self._load_pairs()
 
     # ---- state ------------------------------------------------------------
@@ -212,6 +498,8 @@ class Companion:
         }
 
     def capabilities(self) -> list[str]:
+        if self.config is not None:
+            return list(self.config["allow"])
         caps = list(BASE_CAPS)
         if self.allow_clipboard:
             caps += CLIPBOARD_CAPS
@@ -454,9 +742,30 @@ async def advertise(companion: Companion, port: int, address: str):
     return zeroconf
 
 
+def _config_for(args: argparse.Namespace) -> dict[str, Any] | None:
+    """The config file, or None when the companion is started the old way."""
+    chosen = args.config
+    if not chosen:
+        candidate = Path(args.state_dir).expanduser() / CONFIG_NAME
+        chosen = str(candidate) if candidate.is_file() else ""
+    if not chosen:
+        return None
+    path = Path(chosen).expanduser()
+    if not path.is_file():
+        raise ConfigError(f"No config file at {path}.")
+    return load_config(path.read_text(encoding="utf-8"))
+
+
 async def run(args: argparse.Namespace) -> None:
     from websockets.asyncio.server import serve
 
+    config = _config_for(args)
+    default_name = f"{platform.node()} companion"
+    named = config is not None and config["name"] and args.name == default_name
+    if named:
+        args.name = str(config["name"])
+    if args.port is None:
+        args.port = int(config["port"]) if config and config["port"] else DEFAULT_PORT
     companion = Companion(
         args.name,
         Path(args.state_dir).expanduser(),
@@ -465,6 +774,7 @@ async def run(args: argparse.Namespace) -> None:
         ask=args.ask,
         allow_clipboard=args.allow_clipboard,
         skills_path=Path(args.skills) if args.skills else default_skills_path(),
+        config=config,
     )
     async with serve(
         companion.handle, args.host, args.port, max_size=MAX_FRAME
@@ -493,7 +803,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Agentic companion")
     parser.add_argument("--name", default=f"{platform.node()} companion")
     parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--simulate", action="store_true", help="demo mode: SIM badge")
     parser.add_argument(
         "--ask", action="store_true", help="ask here before each command"
@@ -508,6 +818,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--state-dir", default="~/.agentic-companion")
     parser.add_argument("--code", default=None, help="fixed pairing code (testing)")
     parser.add_argument("--no-advertise", action="store_true")
+    parser.add_argument(
+        "--config", default=None, help="companion.toml (default: state dir)"
+    )
+    parser.add_argument(
+        "--print-config-example",
+        action="store_true",
+        help="write a commented companion.toml to stdout",
+    )
     args = parser.parse_args(argv)
     if not NAME_PATTERN.fullmatch(args.name):
         parser.error("--name: letters, digits, spaces, . _ ' - only (max 60)")
@@ -516,6 +834,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 if __name__ == "__main__":
     try:
-        asyncio.run(run(parse_args()))
+        parsed = parse_args()
+        if parsed.print_config_example:
+            sys.stdout.write(CONFIG_EXAMPLE)
+            sys.exit(0)
+        asyncio.run(run(parsed))
     except KeyboardInterrupt:
         sys.exit(0)
+    except ConfigError as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)

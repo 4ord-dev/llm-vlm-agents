@@ -297,6 +297,101 @@ def test_advertise_ip_option_is_parsed() -> None:
     assert companion_module.parse_args([]).skills is None
 
 
+def _space(mode: str, home: Path, **extra: object) -> object:
+    text = ['[paths]', f'mode = "{mode}"']
+    if extra.get("mount"):
+        name, real = extra["mount"]
+        text += ["[[paths.mount]]", f'name = "{name}"', f'real = "{real}"']
+    config = companion_module.load_config("\n".join(text) + "\n")
+    return companion_module.PathSpace(config, home=home)
+
+
+def test_home_mode_maps_a_virtual_path(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "x").write_text("hi", encoding="utf-8")
+    space = _space("home", home)
+    assert space.resolve("/home/x") == (home / "x").resolve()
+    assert space.read_file("/home/x") == "hi"
+
+
+def test_dotdot_and_a_symlink_cannot_leave_the_mount(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    outside = tmp_path / "secret.txt"
+    outside.write_text("no", encoding="utf-8")
+    (home / "link").symlink_to(outside)
+    space = _space("home", home)
+    with pytest.raises(companion_module.PathDenied):
+        space.resolve("/home/../secret.txt")
+    with pytest.raises(companion_module.PathDenied):
+        space.resolve("/home/link")
+
+
+def test_the_deny_list_blocks_a_matching_component(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    (home / ".ssh").mkdir(parents=True)
+    (home / ".ssh" / "id").write_text("key", encoding="utf-8")
+    space = _space("home", home)
+    with pytest.raises(companion_module.PathDenied):
+        space.resolve("/home/.ssh/id")
+
+
+def test_mode_none_has_no_paths(tmp_path: Path) -> None:
+    space = _space("none", tmp_path)
+    assert space.list_paths() == []
+    with pytest.raises(companion_module.PathDenied):
+        space.resolve("/home/x")
+
+
+def test_a_reserved_mount_name_is_refused() -> None:
+    text = (
+        '[paths]\nmode = "virtual"\n[[paths.mount]]\nname = "device"\nreal = "/tmp"\n'
+    )
+    with pytest.raises(companion_module.ConfigError, match="device"):
+        companion_module.load_config(text)
+
+
+def test_an_unknown_config_key_is_refused() -> None:
+    with pytest.raises(companion_module.ConfigError, match="nope"):
+        companion_module.load_config("[nope]\nvalue = 1\n")
+
+
+def test_a_local_tool_param_must_match_its_regex() -> None:
+    argv = ["echo", "hello {who}"]
+    params = {"who": "^[A-Za-z ]{1,30}$"}
+    with pytest.raises(companion_module.ParamRejected):
+        companion_module.bind_argv(argv, params, {"who": "x; rm"})
+    assert companion_module.bind_argv(argv, params, {"who": "Ada"}) == [
+        "echo",
+        "hello Ada",
+    ]
+
+
+def test_listing_and_reading_stop_at_the_limits(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    for index in range(companion_module.LIST_DIR_MAX + 1):
+        (home / f"f{index}").write_text("x", encoding="utf-8")
+    space = _space("home", home)
+    assert len(space.list_dir("/home")) == companion_module.LIST_DIR_MAX
+    blob = b"a" * (companion_module.READ_FILE_MAX + 8)
+    (home / "big").write_bytes(blob)
+    got = space.read_file("/home/big")
+    assert len(got.encode("utf-8")) == companion_module.READ_FILE_MAX
+    (home / "bin").write_bytes(b"a\x00b")
+    with pytest.raises(companion_module.PathDenied):
+        space.read_file("/home/bin")
+
+
+def test_print_config_example_is_valid_and_commented() -> None:
+    example = companion_module.CONFIG_EXAMPLE
+    assert "say-hello" in example
+    loaded = companion_module.load_config(example)
+    assert loaded["mode"] == "home"
+    assert loaded["allow"] == companion_module.DEFAULT_ALLOW
+
+
 def test_probe_reads_the_hello_of_a_companion_at_an_address(tmp_path: Path) -> None:
     companion = _companion(tmp_path)
 
