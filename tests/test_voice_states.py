@@ -258,7 +258,7 @@ def test_whisper_streams_blocks_from_an_input_stream(monkeypatch) -> None:
     fake_sd = types.SimpleNamespace(InputStream=FakeStream)
 
     class FakeModel:
-        def __init__(self, name) -> None:
+        def __init__(self, name, **_kwargs) -> None:
             loads.append(name)
 
     fake_whisper = types.SimpleNamespace(WhisperModel=FakeModel)
