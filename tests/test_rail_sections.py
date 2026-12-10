@@ -11,13 +11,14 @@ from agent_project.consts import (
     SECTION_BLUETOOTH,
     SECTION_CHATS,
     SECTION_DEVICES,
+    SECTION_MENU,
     SECTION_NONE,
     SECTION_PORTS,
 )
 from agent_project.gui.rail_sections import LockedSection
 from agent_project.settings_store import load_ui
 
-ALL = [SECTION_CHATS, SECTION_DEVICES, SECTION_PORTS, SECTION_BLUETOOTH]
+ALL = [SECTION_CHATS, SECTION_DEVICES, SECTION_PORTS, SECTION_BLUETOOTH, SECTION_MENU]
 
 
 def test_every_section_has_button_shortcut_and_accessible_name(make_window) -> None:
@@ -98,3 +99,27 @@ def test_unknown_section_is_ignored(make_window) -> None:
     window = make_window()
     window._rail.select_section("nope")
     assert window._rail.current_section() == SECTION_CHATS
+
+
+def test_the_insights_button_follows_the_workspace_button(make_window) -> None:
+    window = make_window()
+    window.show()
+    rail = window._rail
+    layout = rail.layout()
+    widgets = [layout.itemAt(i).widget() for i in range(layout.count())]
+    names = [w.accessibleName() if w is not None else "" for w in widgets]
+    assert names.index("Insights") == names.index("Workspaces") + 1
+    button = rail.section_button(SECTION_MENU)
+    assert button.accessibleName() == "Insights"
+    button.click()
+    assert rail.current_section() == SECTION_MENU
+    assert window._dock.page(SECTION_MENU) is window._menu_panel
+    assert window._dock._stack.currentWidget() is window._menu_panel
+
+
+def test_the_usage_row_emits_usage_requested(make_window) -> None:
+    window = make_window()
+    seen: list[bool] = []
+    window._menu_panel.usage_requested.connect(lambda: seen.append(True))
+    window._menu_panel.usage_row.click()
+    assert seen == [True]

@@ -91,6 +91,10 @@ _SHAPES: dict[str, tuple[str, str]] = {
         '<rect x="7" y="7" width="10" height="10" rx="3"/>'
         '<path d="M9 7l.7-4h4.6l.7 4M9 17l.7 4h4.6l.7-4"/>',
     ),
+    "usage": (
+        _STROKE,
+        '<path d="M4 4v16h16"/><path d="M8.5 16v-4M12.5 16V8M16.5 16v-6"/>',
+    ),
     "milestones": (_STROKE, '<path d="M5 21V4M5 4h12l-2.5 4L17 12H5"/>'),
 }
 # (dx, dy) in the 24-unit box that moves the ink centroid to the centre.
@@ -101,6 +105,7 @@ _OFFSETS: dict[str, tuple[float, float]] = {
     "ports": (-0.06, 1.25),
     "bluetooth": (-0.46, 0.0),
     "milestones": (2.23, 2.59),
+    "usage": (1.68, -2.7),
     "lock": (0.0, -1.01),
     "headphones": (0.0, -0.77),
     "phone": (0.0, -0.3),

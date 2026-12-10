@@ -133,6 +133,7 @@ from agent_project.gui.glass import GlassController
 from agent_project.gui.glass import reduce_motion as system_reduce_motion
 from agent_project.gui.glass_sleep import install_glass_sleep
 from agent_project.gui.icon_rail import IconRail
+from agent_project.gui.menu_panel import MenuPanel
 from agent_project.gui.motion import (
     install_press_pulse,
     set_reduce_motion,
@@ -304,11 +305,13 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._bluetooth_panel = BluetoothPanel(
             bluetooth_service, is_simulated, set_simulated
         )
+        self._menu_panel = MenuPanel()
         sections = build_sections(
             self._chat_list,
             self._devices_panel,
             self._ports_panel,
             self._bluetooth_panel,
+            self._menu_panel,
         )
         self._dock = SideDock(sections)
         self._rail = IconRail(workspace_menu, app_menu, sections)

@@ -15,6 +15,7 @@ from agent_project.consts import (
     GUI_RAIL_SETTINGS_TIP,
     GUI_RAIL_WORKSPACE_TIP,
     SECTION_CHATS,
+    SECTION_MENU,
     SECTION_NONE,
 )
 from agent_project.gui.animated_button import AnimatedButton
@@ -80,10 +81,15 @@ class IconRail(GlassPanel):
         layout.setSpacing(TOKENS.spacing.xs)
         centre = Qt.AlignmentFlag.AlignHCenter
         layout.addWidget(self._new, 0, centre)
+        by_id = {section.id: section for section in self._sections}
         for section in self._sections:
+            if section.id == SECTION_MENU:
+                continue
             self._add_section(section, layout)
             if section.id == SECTION_CHATS:
                 layout.addWidget(self._workspaces, 0, centre)
+                if SECTION_MENU in by_id:
+                    self._add_section(by_id[SECTION_MENU], layout)
                 layout.addWidget(self._divider(), 0, centre)
         layout.addStretch(1)
         layout.addWidget(self._dot, 0, centre)

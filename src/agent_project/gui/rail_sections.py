@@ -14,11 +14,13 @@ from agent_project.consts import (
     GUI_RAIL_BLUETOOTH_TIP,
     GUI_RAIL_CHATS_TIP,
     GUI_RAIL_DEVICES_TIP,
+    GUI_RAIL_MENU_SECTION_TIP,
     GUI_RAIL_PORTS_TIP,
     GUI_SECTION_EMPTY,
     SECTION_BLUETOOTH,
     SECTION_CHATS,
     SECTION_DEVICES,
+    SECTION_MENU,
     SECTION_PORTS,
 )
 from agent_project.gui.theme import TOKENS
@@ -78,6 +80,7 @@ def build_sections(
     devices_panel: QWidget | None = None,
     ports_panel: QWidget | None = None,
     bluetooth_panel: QWidget | None = None,
+    menu_panel: QWidget | None = None,
 ) -> list[RailSection]:
     """The default sections, in rail order. Chats is always on."""
     return [
@@ -116,5 +119,14 @@ def build_sections(
             "Ctrl+Alt+4",
             lambda: bluetooth_panel or EmptySection(GUI_RAIL_BLUETOOTH_TIP),
             lambda settings: settings.feature_bluetooth,
+        ),
+        RailSection(
+            SECTION_MENU,
+            "usage",
+            GUI_RAIL_MENU_SECTION_TIP,
+            4,
+            "Ctrl+Alt+5",
+            lambda: menu_panel or EmptySection(GUI_RAIL_MENU_SECTION_TIP),
+            lambda _settings: True,
         ),
     ]

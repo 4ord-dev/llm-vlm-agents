@@ -534,6 +534,15 @@ QListWidget::item {{
     border-radius: {r.control - 2}px;
     margin: 1px {s.xs}px;
 }}
+QPushButton#menu-row {{
+    text-align: left;
+    padding: {s.sm}px {s.md - 2}px;
+    border: none;
+    border-radius: {r.control - 2}px;
+    background: transparent;
+}}
+QPushButton#menu-row:hover {{ background: {c["glass_fill"]}; }}
+QPushButton#menu-row:checked {{ background: {c["glass_fill_strong"]}; }}
 QListWidget::item:selected {{ background: {c["glass_fill_strong"]}; }}
 QListWidget::item:hover:!selected {{ background: {c["glass_fill"]}; }}
 QScrollBar:vertical {{ background: transparent; width: {s.sm + 2}px; margin: 0; }}
