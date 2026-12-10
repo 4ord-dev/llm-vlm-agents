@@ -9,6 +9,7 @@ from typing import Any
 from agent_project.devices import protocol
 from agent_project.devices.backends.base import BackendError
 from agent_project.devices.constants import (
+    ACCEPTED_VERSIONS,
     MANUAL_KEY_PREFIX,
     MAX_FRAME_BYTES,
     MSG_COMMAND,
@@ -114,7 +115,11 @@ class LanBackend:
             )
         )
         hello = await self._receive(socket)
+        version = str(hello.get("version", ""))
         if hello.get("type") != MSG_HELLO or not isinstance(hello.get("nonce"), str):
+            await socket.close()
+            raise BackendError(BAD_REPLY)
+        if version not in ACCEPTED_VERSIONS:
             await socket.close()
             raise BackendError(BAD_REPLY)
         return socket, client_nonce, hello

@@ -23,6 +23,7 @@ import argparse
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import platform
@@ -37,7 +38,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-VERSION = "1"
+VERSION = "2"
 SERVICE_TYPE = "_agentic._tcp.local."
 DEFAULT_PORT = 7788
 CODE_DIGITS = 6
@@ -73,6 +74,28 @@ LIST_DIR_MAX = 200
 READ_FILE_MAX = 256 * 1024
 MOUNT_NAME = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 PARAM_NAME = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+PROVIDER_CACHE_S = 5.0
+PROVIDER_CHILDREN = {
+    "device": ("info",),
+    "port": ("usb", "volumes"),
+    "bluetooth": ("paired",),
+}
+TOOL_CLASS = {
+    "ping": "read",
+    "info": "read",
+    "list_tools": "read",
+    "list_paths": "read",
+    "list_dir": "read",
+    "read_file": "read",
+    "list_skills": "read",
+    "notify": "notify",
+    "show_text": "notify",
+    "clipboard_get": "act",
+    "clipboard_set": "act",
+    "run_skill": "act",
+    "call_tool": "act",
+}
+DENIED = {"type": "error", "code": "denied", "reason": "That request was denied."}
 _TOP_KEYS = {"server", "paths", "tools", "local_tool"}
 _SERVER_KEYS = {"name", "port"}
 _PATH_KEYS = {"mode", "deny", "virtual", "mount"}
@@ -366,6 +389,113 @@ class PathSpace:
             raise PathDenied("That path is denied.")
 
 
+def peer_allowed(host: str) -> bool:
+    """True for private, link-local and loopback addresses only."""
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return bool(ip.is_private or ip.is_link_local or ip.is_loopback)
+
+
+def run_capture(argv: list[str]) -> tuple[bool, str]:
+    """Run one command without a shell. Missing programs come back as not found."""
+    try:
+        done = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=SKILL_TIMEOUT_S,
+            check=False,
+        )
+    except FileNotFoundError:
+        return False, ""
+    except (OSError, subprocess.SubprocessError):
+        return False, ""
+    return True, done.stdout
+
+
+def _walk_names(node: Any, names: list[str]) -> None:
+    if isinstance(node, dict):
+        for key in ("_name", "FriendlyName", "Name", "mountpoint"):
+            value = node.get(key)
+            if isinstance(value, str) and value:
+                names.append(value)
+        for value in node.values():
+            _walk_names(value, names)
+        return
+    if isinstance(node, list):
+        for item in node:
+            _walk_names(item, names)
+
+
+def parse_names(raw: str) -> list[str]:
+    """Names from JSON, `lsusb`, `df` or `bluetoothctl` text."""
+    stripped = raw.strip()
+    if not stripped:
+        return []
+    if stripped.startswith("{") or stripped.startswith("["):
+        try:
+            names: list[str] = []
+            _walk_names(json.loads(stripped), names)
+            return names
+        except ValueError:
+            return []
+    found = []
+    for line in stripped.splitlines():
+        if "ID " in line:
+            found.append(line.split("ID ", 1)[1].strip())
+        elif line.startswith("Device "):
+            found.append(line.split(" ", 2)[-1].strip())
+        elif line and not line.lower().startswith("filesystem"):
+            found.append(line.split()[-1])
+    return found
+
+
+def device_info_text() -> str:
+    """Hostname, OS, architecture and uptime. No filesystem paths."""
+    uptime = ""
+    try:
+        first = Path("/proc/uptime").read_text(encoding="utf-8").split()[0]
+        uptime = str(int(float(first)))
+    except (OSError, ValueError):
+        uptime = ""
+    return json.dumps(
+        {
+            "hostname": platform.node(),
+            "os": platform.system(),
+            "arch": platform.machine(),
+            "uptime": uptime,
+        }
+    )
+
+
+def provider_argv(system: str, child: str) -> list[str]:
+    """The read-only command for one provider entry on this OS."""
+    if system == DARWIN:
+        commands = {
+            "usb": ["system_profiler", "SPUSBDataType", "-json"],
+            "volumes": ["df"],
+            "paired": ["system_profiler", "SPBluetoothDataType", "-json"],
+        }
+    elif system == WINDOWS:
+        commands = {
+            "usb": [
+                *POWERSHELL,
+                "Get-PnpDevice -PresentOnly -Class USB | ConvertTo-Json",
+            ],
+            "volumes": [*POWERSHELL, "Get-Volume | ConvertTo-Json"],
+            "paired": [*POWERSHELL, "Get-PnpDevice -Class Bluetooth | ConvertTo-Json"],
+        }
+    else:
+        commands = {
+            "usb": ["lsusb"],
+            "volumes": ["lsblk", "-J"],
+            "paired": ["bluetoothctl", "devices"],
+        }
+    return commands[child]
+
+
 def derive_key(code: str, server_nonce: str, client_nonce: str) -> bytes:
     salt = bytes.fromhex(server_nonce) + bytes.fromhex(client_nonce)
     prk = hmac.new(salt, code.encode("utf-8"), hashlib.sha256).digest()
@@ -453,12 +583,14 @@ class Companion:
         allow_clipboard: bool = False,
         skills_path: Path | None = None,
         config: dict[str, Any] | None = None,
+        home: Path | None = None,
     ) -> None:
         self.name = name
         self.simulate = simulate
         self.ask = ask
         self.allow_clipboard = allow_clipboard
         self.config = config
+        self._home = home
         self.code = code or new_code()
         self.failed_attempts = 0
         self.notifications: list[tuple[str, str]] = []
@@ -468,6 +600,7 @@ class Companion:
         self._local_tools = tools_from_skills(self._skills)
         if config is not None:
             self._local_tools.update(config["local_tools"])
+        self._provider_cache: dict[str, tuple[float, str]] = {}
         self._pairs = self._load_pairs()
 
     # ---- state ------------------------------------------------------------
@@ -511,6 +644,11 @@ class Companion:
 
     async def handle(self, socket_) -> None:
         """One websocket connection: hello, then pair or commands."""
+        remote = getattr(socket_, "remote_address", None)
+        host = remote[0] if isinstance(remote, tuple) and remote else ""
+        if host and not peer_allowed(str(host)):
+            await socket_.close()
+            return
         try:
             first = json.loads(await socket_.recv())
         except (ValueError, OSError):
@@ -596,15 +734,21 @@ class Companion:
         command = body.get("command")
         args = body.get("args") if isinstance(body.get("args"), dict) else {}
         reply: dict[str, Any] = {"re": message["id"]}
-        if command not in self.capabilities() and command not in ("ping", "info"):
-            reply.update(ok=False, error=f"{command} is not available here.")
-        elif self.ask and not await self._approved(str(command), args):
+        if command not in self.capabilities():
+            return {
+                "type": "error",
+                "code": "denied",
+                "reason": f"{command} is not available here.",
+            }
+        if self.ask and not await self._approved(str(command), args):
             reply.update(ok=False, error="The person at this device said no.")
-        else:
-            try:
-                reply.update(ok=True, **await self._run(str(command), args))
-            except (OSError, ValueError, subprocess.SubprocessError) as error:
-                reply.update(ok=False, error=str(error))
+            return make_message(key, "result", reply)
+        try:
+            reply.update(ok=True, **await self._run(str(command), args))
+        except (PathDenied, ParamRejected):
+            return dict(DENIED)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            reply.update(ok=False, error=str(error))
         return make_message(key, "result", reply)
 
     async def _approved(self, command: str, args: dict[str, Any]) -> bool:
@@ -619,13 +763,27 @@ class Companion:
         if command == "ping":
             return {"pong": True}
         if command == "info":
+            mode = self.config["mode"] if self.config is not None else "home"
             return {
                 "name": self.name,
                 "version": VERSION,
                 "platform": platform.system(),
+                "os": platform.system(),
+                "path_mode": mode,
                 "caps": self.capabilities(),
                 "text": f"{self.name} is ready.",
             }
+        if command == "list_tools":
+            return self._list_tools()
+        if command == "list_paths":
+            space = self._space()
+            return {"mode": space.config["mode"], "paths": space.list_paths()}
+        if command == "list_dir":
+            return self._list_dir(str(args.get("path", "")))
+        if command == "read_file":
+            return self._read_file(args)
+        if command in ("call_tool", "run_skill"):
+            return await self._call_tool(command, args)
         if command == "notify":
             title = str(args.get("title", self.name))[:TITLE_MAX]
             await asyncio.to_thread(self.notify, title, text)
@@ -640,10 +798,112 @@ class Companion:
             return {"delivered": True}
         if command == "list_skills":
             return {"skills": sorted(self._skills)}
+        raise ValueError(f"{command} is not available here.")
+
+    def _space(self) -> PathSpace:
+        config = self.config
+        if config is None:
+            config = load_config('[paths]\nmode = "home"\n')
+        return PathSpace(config, home=self._home)
+
+    def _list_tools(self) -> dict[str, Any]:
+        allowed = set(self.capabilities())
+        tools = [
+            {"name": name, "class": TOOL_CLASS.get(name, "act")}
+            for name in self.capabilities()
+        ]
+        show_local = "call_tool" in allowed or "run_skill" in allowed
+        local = []
+        if show_local:
+            local = [
+                {
+                    "name": name,
+                    "description": item["description"],
+                    "params": item["params"],
+                }
+                for name, item in sorted(self._local_tools.items())
+            ]
+        return {"tools": tools, "local_tools": local}
+
+    def _provider(self, path: str) -> tuple[str, str] | None:
+        parts = [part for part in path.split("/") if part]
+        if len(parts) == 1 and parts[0] in PROVIDER_CHILDREN:
+            return parts[0], ""
+        if len(parts) == 2 and parts[1] in PROVIDER_CHILDREN.get(parts[0], ()):
+            return parts[0], parts[1]
+        return None
+
+    def _list_dir(self, path: str) -> dict[str, Any]:
+        space = self._space()
+        if space.config["mode"] == "none":
+            raise PathDenied("No paths are available.")
+        found = self._provider(path)
+        if found is not None and self._provider_enabled(found[0]):
+            if found[1]:
+                raise PathDenied("That path is not a directory.")
+            return {"entries": list(PROVIDER_CHILDREN[found[0]]), "note": ""}
+        return {"entries": space.list_dir(path), "note": ""}
+
+    def _read_file(self, args: dict[str, Any]) -> dict[str, Any]:
+        space = self._space()
+        if space.config["mode"] == "none":
+            raise PathDenied("No paths are available.")
+        path = str(args.get("path", ""))
+        found = self._provider(path)
+        if found is not None and found[1] and self._provider_enabled(found[0]):
+            return {"text": self._provider_text(found[0], found[1]), "note": ""}
+        offset = args.get("offset", 0)
+        limit = args.get("limit")
+        cap = None if limit is None else int(limit)
+        text = space.read_file(path, int(offset or 0), cap)
+        return {"text": text, "note": ""}
+
+    def _provider_enabled(self, name: str) -> bool:
+        space = self._space()
+        if space.config["mode"] != "virtual":
+            return False
+        return bool(space.config["providers"].get(name))
+
+    def _provider_text(self, name: str, child: str) -> str:
+        if child == "info":
+            return device_info_text()
+        now = time.monotonic()
+        key = f"{name}/{child}"
+        cached = self._provider_cache.get(key)
+        if cached is not None and now - cached[0] < PROVIDER_CACHE_S:
+            return cached[1]
+        found, raw = run_capture(provider_argv(platform.system(), child))
+        if not found:
+            text = json.dumps({"entries": [], "note": f"{child} is not available."})
+        else:
+            text = json.dumps({"entries": parse_names(raw), "note": ""})
+        self._provider_cache[key] = (now, text)
+        return text
+
+    async def _call_tool(self, command: str, args: dict[str, Any]) -> dict[str, Any]:
         name = str(args.get("name", ""))
-        if name not in self._skills:
-            raise ValueError(f"No skill named {name}.")
-        return await asyncio.to_thread(self._run_skill, name)
+        values = args.get("args") if isinstance(args.get("args"), dict) else {}
+        if command == "run_skill":
+            if name not in self._skills:
+                raise ValueError(f"No skill named {name}.")
+            name = f"skill:{name}"
+        tool = self._local_tools.get(name)
+        if tool is None:
+            raise PathDenied("That tool is not available.")
+        argv = bind_argv(tool["argv"], tool["params"], values)
+        return await asyncio.to_thread(self._run_argv, argv)
+
+    def _run_argv(self, argv: list[str]) -> dict[str, Any]:
+        done = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=SKILL_TIMEOUT_S,
+            shell=False,
+            check=False,
+        )
+        output = (done.stdout + done.stderr)[:OUTPUT_MAX]
+        return {"exit": done.returncode, "output": output}
 
     def notify(self, title: str, text: str) -> None:
         self.notifications.append((title, text))
@@ -687,21 +947,6 @@ class Companion:
             raise ValueError("The clipboard is disabled on this companion.")
         argv = clipboard_argv(write=True)
         subprocess.run(argv, input=text, text=True, timeout=SKILL_TIMEOUT_S, check=True)
-
-    def _run_skill(self, name: str) -> dict[str, Any]:
-        argv = [str(part) for part in self._skills[name]["argv"]]
-        done = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=SKILL_TIMEOUT_S,
-            shell=False,
-            check=False,
-        )
-        return {
-            "exit": done.returncode,
-            "output": (done.stdout + done.stderr)[:OUTPUT_MAX],
-        }
 
 
 def _is_hex(value: Any) -> bool:

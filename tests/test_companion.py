@@ -298,7 +298,7 @@ def test_advertise_ip_option_is_parsed() -> None:
 
 
 def _space(mode: str, home: Path, **extra: object) -> object:
-    text = ['[paths]', f'mode = "{mode}"']
+    text = ["[paths]", f'mode = "{mode}"']
     if extra.get("mount"):
         name, real = extra["mount"]
         text += ["[[paths.mount]]", f'name = "{name}"', f'real = "{real}"']
@@ -403,3 +403,137 @@ def test_probe_reads_the_hello_of_a_companion_at_an_address(tmp_path: Path) -> N
     assert found.address == f"127.0.0.1:{port}"
     assert found.simulated is True
     assert "notify" in found.capabilities
+
+
+def _with_config(tmp_path: Path, body: str, **options):
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    return companion_module.Companion(
+        "Test phone-sim",
+        tmp_path / "state",
+        code=CODE,
+        simulate=True,
+        config=companion_module.load_config(body),
+        home=home,
+        **options,
+    ), home
+
+
+def test_commands_follow_the_allow_list_and_hello_caps_match(tmp_path: Path) -> None:
+    allow = ["ping", "info", "list_tools", "list_paths", "list_dir", "read_file"]
+    body = (
+        '[paths]\nmode = "home"\n[tools]\nallow = ['
+        + ", ".join(f'"{name}"' for name in allow)
+        + "]\n"
+    )
+    companion, home = _with_config(tmp_path, body)
+    (home / "note.txt").write_text("hello", encoding="utf-8")
+
+    async def scenario(port: int):
+        backend, device = LanBackend(), _device(port)
+        found = await backend.probe(device.address, DESK)
+        key = await backend.pair(device, CODE, DESK)
+        socket, _cn, _sn = await _handshake(port)
+        denied = protocol.make_message(
+            key, "command", {"command": "notify", "args": {"text": "no"}}
+        )
+        await socket.send(json.dumps(denied))
+        refused = json.loads(await socket.recv())
+        await socket.close()
+        listed = await backend.request(device, key, DESK, "list_dir", {"path": "/home"})
+        read = await backend.request(
+            device, key, DESK, "read_file", {"path": "/home/note.txt"}
+        )
+        info = await backend.request(device, key, DESK, "info", {})
+        return found, refused, listed, read, info
+
+    found, refused, listed, read, info = _serve(companion, scenario)
+    assert list(found.capabilities) == allow
+    assert refused["code"] == "denied"
+    assert "note.txt" in listed["entries"]
+    assert read["text"] == "hello"
+    assert info["path_mode"] == "home" and info["version"] == "2"
+    assert str(Path.home()) not in json.dumps(info)
+
+
+def test_providers_are_parsed_from_canned_output(tmp_path: Path, monkeypatch) -> None:
+    body = """
+[paths]
+mode = "virtual"
+[paths.virtual]
+device = true
+port = true
+bluetooth = true
+[tools]
+allow = ["list_dir", "read_file", "ping"]
+"""
+    canned = {
+        "usb": '{"SPUSBDataType": [{"_name": "USB Receiver"}]}',
+        "volumes": (
+            "Filesystem 1K-blocks Used Available Capacity Mounted on\n"
+            "/dev/disk1 1 1 1 1% /Users\n"
+        ),
+        "paired": "Device AA:BB Keyboard\n",
+    }
+
+    def fake(argv: list[str]) -> tuple[bool, str]:
+        joined = " ".join(argv)
+        if "USB" in joined or "lsusb" in joined:
+            return True, canned["usb"]
+        if argv[:1] == ["df"] or "lsblk" in joined or "Volume" in joined:
+            return True, canned["volumes"]
+        return True, canned["paired"]
+
+    monkeypatch.setattr(companion_module, "run_capture", fake)
+    companion, _home = _with_config(tmp_path, body)
+
+    async def scenario(port: int):
+        backend, device = LanBackend(), _device(port)
+        key = await backend.pair(device, CODE, DESK)
+        usb = await backend.request(
+            device, key, DESK, "read_file", {"path": "/port/usb"}
+        )
+        volumes = await backend.request(
+            device, key, DESK, "read_file", {"path": "/port/volumes"}
+        )
+        paired = await backend.request(
+            device, key, DESK, "read_file", {"path": "/bluetooth/paired"}
+        )
+        info = await backend.request(
+            device, key, DESK, "read_file", {"path": "/device/info"}
+        )
+        children = await backend.request(
+            device, key, DESK, "list_dir", {"path": "/port"}
+        )
+        return usb, volumes, paired, info, children
+
+    usb, volumes, paired, info, children = _serve(companion, scenario)
+    assert "USB Receiver" in usb["text"]
+    assert "/Users" in volumes["text"]
+    assert "Keyboard" in paired["text"]
+    assert "hostname" in info["text"] and str(Path.home()) not in info["text"]
+    assert children["entries"] == ["usb", "volumes"]
+
+    monkeypatch.setattr(companion_module, "run_capture", lambda _argv: (False, ""))
+    companion._provider_cache.clear()
+    missing = companion._read_file({"path": "/port/usb"})
+    assert "not available" in missing["text"]
+
+
+def test_a_public_peer_is_closed(tmp_path: Path) -> None:
+    companion = _companion(tmp_path)
+
+    class Socket:
+        remote_address = ("8.8.8.8", 9)
+
+        def __init__(self) -> None:
+            self.closed = False
+
+        async def close(self) -> None:
+            self.closed = True
+
+    socket = Socket()
+    asyncio.run(companion.handle(socket))
+    assert socket.closed
+    assert companion_module.peer_allowed("192.168.1.9")
+    assert companion_module.peer_allowed("127.0.0.1")

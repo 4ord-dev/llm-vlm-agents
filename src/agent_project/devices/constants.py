@@ -2,6 +2,7 @@
 
 SERVICE_TYPE = "_agentic._tcp.local."
 PROTOCOL_VERSION = 1
+ACCEPTED_VERSIONS = ("1", "2")
 HKDF_INFO = b"agentic-pair-v1"
 KEY_BYTES = 32
 NONCE_BYTES = 16
