@@ -165,6 +165,7 @@ class Tokens:
     glass_stroke_soft: Rgba = (255, 255, 255, 26)
     chrome_fill: Rgba = (14, 17, 24, 178)
     glass_tint: Rgba = (235, 242, 255, 28)
+    glass_sleep_base: Rgba = (53, 54, 57, 255)
     chrome_stroke: Rgba = (255, 255, 255, 60)
     text_primary: Rgba = (244, 247, 251, 255)
     text_secondary: Rgba = (154, 163, 178, 255)

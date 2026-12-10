@@ -23,6 +23,7 @@ from agent_project.consts import (
     GUI_NATIVE_SAMPLE_SPAN_MS,
     GUI_NO_ANIM_NONE_ENV,
     GUI_NO_BACKDROP_ENV,
+    GUI_NO_GLASS_SLEEP_ENV,
     GUI_NO_MAKE_KEY_ENV,
     GUI_NO_PREWARM_ENV,
     GUI_NO_RESTORE_HOOKS_ENV,
@@ -93,6 +94,10 @@ def no_veil() -> bool:
 
 def no_reveal() -> bool:
     return switched_off(GUI_NO_REVEAL_ENV)
+
+
+def no_glass_sleep() -> bool:
+    return switched_off(GUI_NO_GLASS_SLEEP_ENV)
 
 
 def no_restore_hooks() -> bool:

@@ -131,12 +131,13 @@ from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.file_card import FileCard
 from agent_project.gui.glass import GlassController
 from agent_project.gui.glass import reduce_motion as system_reduce_motion
+from agent_project.gui.glass_sleep import install_glass_sleep
 from agent_project.gui.icon_rail import IconRail
 from agent_project.gui.motion import (
     install_press_pulse,
     set_reduce_motion,
 )
-from agent_project.gui.panels import paint_backdrop, paint_glass_base
+from agent_project.gui.panels import paint_backdrop, paint_glass_base, paint_sleep_base
 from agent_project.gui.popups import GlassMenu, install_tooltips
 from agent_project.gui.ports_panel import PortsPanel
 from agent_project.gui.print_card import PrintCard
@@ -224,6 +225,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._last_section = SECTION_CHATS
         self._handles_connected = False
         self._shown_once = False
+        self._sleep_level = 0.0
+        self._sleep = None
         self._painted_since_show = False
         self._reveal = FirstFrameReveal(self, key_of=lambda: self._glass.is_key(self))
         self._safe_top: int | None = None
@@ -485,10 +488,22 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
                     lambda vis: paint_debug.log(f"QWindow visibilityChanged {vis}")
                 )
             paint_debug.install_native_ledger(self)
-        if not self._glass.activate(self, TOKENS.radii.window):
-            return
-        paint_debug.log("glass: activate done")
-        self._glass.set_alpha(self, native_alpha(self._chat.settings.glass_intensity))
+        if self._glass.activate(self, TOKENS.radii.window):
+            paint_debug.log("glass: activate done")
+            self._glass.set_alpha(
+                self, native_alpha(self._chat.settings.glass_intensity)
+            )
+        if self._sleep is None:
+            self._sleep = install_glass_sleep(
+                self,
+                self._glass,
+                lambda: native_alpha(self._chat.settings.glass_intensity),
+            )
+
+    def set_sleep_level(self, level: float) -> None:
+        """How asleep the glass is (0 awake, 1 asleep); repaints the grey base."""
+        self._sleep_level = level
+        self.update()
 
     def _assume_painted(self) -> None:
         """Blur may start even when no paint event arrived after a show."""
@@ -526,6 +541,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._reveal.on_painted()
         if self._glass.window_active and not self._solid_look:
             paint_glass_base(self)
+            paint_sleep_base(self, self._sleep_level)
             return
         paint_backdrop(self, self._solid)
 

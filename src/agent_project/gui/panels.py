@@ -26,6 +26,17 @@ def paint_backdrop(widget: QWidget, solid: bool) -> None:
     painter.end()
 
 
+def paint_sleep_base(widget: QWidget, level: float) -> None:
+    """The neutral grey the glass sleeps over: opaque at level 1, nothing at 0."""
+    if level <= 0.0:
+        return
+    painter = QPainter(widget)
+    base = qt_color(TOKENS.glass_sleep_base)
+    base.setAlphaF(min(level, 1.0))
+    painter.fillRect(widget.rect(), base)
+    painter.end()
+
+
 def paint_glass_base(widget: QWidget) -> None:
     """A faint dark veil over native glass, so a re-shown window never flashes black.
 
