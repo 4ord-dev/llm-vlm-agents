@@ -157,6 +157,7 @@ from agent_project.gui.toast import Toast
 from agent_project.gui.topbar import TopBar
 from agent_project.gui.transcript_fade import TranscriptFade
 from agent_project.gui.ui_persistence import UiPersistence
+from agent_project.gui.usage_page import UsagePage
 from agent_project.gui.voice_control import VoiceControl
 from agent_project.gui.widget_view import WidgetCard
 from agent_project.gui.window_chrome import apply_window_flags, safe_top_margin
@@ -186,6 +187,7 @@ from agent_project.settings import (
     validate_settings,
 )
 from agent_project.status_line import format_run_stats, format_status
+from agent_project.usage_log import current_workspace
 from agent_project.widget_check import widget_request
 from agent_project.workspace import load_workspace, window_title
 
@@ -225,6 +227,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._error_bubble: ErrorBubble | None = None
         self._narrow = False
         self._last_section = SECTION_CHATS
+        self._usage_shown = False
+        self._chat_empty = True
         self._handles_connected = False
         self._shown_once = False
         self._sleep = None
@@ -270,6 +274,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._show_section(self._rail.current_section())
         self._voice.speak_action.toggled.connect(lambda _on: self._save_ui())
         self._rail.section_changed.connect(lambda _id: self._save_ui())
+        self._usage.period_changed.connect(lambda _period: self._save_ui())
 
     @property
     def actions_by_id(self) -> dict[str, Any]:
@@ -330,8 +335,14 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._stack = QStackedLayout(self._body)
         self._stack.addWidget(self._empty)
         self._stack.addWidget(self._log)
+        self._usage = UsagePage(current_workspace)
+        self._stack.addWidget(self._usage)
+        self._menu_panel.usage_requested.connect(self._show_usage)
         self._log.empty_changed.connect(self._show_empty)
         self._lay_out()
+        self._column.insets_changed.connect(
+            lambda top, _bottom: self._usage.set_top_inset(top)
+        )
         self._drag = DragRegion(self)
         for widget in (self, self._topbar, self._rail, self._empty):
             self._drag.watch(widget)
@@ -576,13 +587,33 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def _show_section(self, section_id: str) -> None:
         """Open a section's page, or slide the whole side panel away."""
+        if section_id == SECTION_CHATS:
+            self._leave_usage()
         if section_id:
             self._last_section = section_id
             self._dock.show_section(section_id, self._chat.settings)
         self._shell.set_open(bool(section_id))
 
     def _show_empty(self, empty: bool) -> None:
+        self._chat_empty = empty
+        if self._usage_shown:
+            return
         self._stack.setCurrentWidget(self._empty if empty else self._log)
+
+    def _show_usage(self) -> None:
+        """Put the Usage page where the chat is; the composer steps aside."""
+        self._usage.reload()
+        self._usage_shown = True
+        self._stack.setCurrentWidget(self._usage)
+        self._composer.hide()
+
+    def _leave_usage(self) -> None:
+        """Bring the chat (or its empty state) and the composer back."""
+        if not self._usage_shown:
+            return
+        self._usage_shown = False
+        self._composer.show()
+        self._show_empty(self._chat_empty)
 
     def _suggest(self, text: str) -> None:
         self._prompt.setText(text)
@@ -1138,6 +1169,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     def _new_chat(self) -> None:
         if self._chat.busy:
             return
+        self._leave_usage()
         self._save_chat_with_draft()
         self._chat.reset_chat()
         self._log.clear_messages()
@@ -1150,6 +1182,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         loaded = load_chat(session_id, self._chat.scope.chats_root())
         if loaded is None:
             return
+        self._leave_usage()
         self._save_chat_with_draft()
         self._chat.open_chat(loaded)
         self._log.replay(

@@ -17,6 +17,7 @@ UI_RAIL_SECTION = "rail_section"
 UI_SPEAK = "speak"
 UI_WORKSPACE = "workspace_file"
 UI_DESK_MCP = "desk_mcp"
+UI_USAGE_PERIOD = "usage_period"
 
 
 class UiPersistence:
@@ -33,6 +34,7 @@ class UiPersistence:
             UI_SPEAK: self._voice.speak_action.isChecked(),
             UI_WORKSPACE: str(self._workspace_file) if self._workspace_file else "",
             UI_DESK_MCP: desk_service().running(),
+            UI_USAGE_PERIOD: self._usage.period(),
         }
 
     def _save_ui(self) -> None:
@@ -48,6 +50,9 @@ class UiPersistence:
             self._rail.select_section(section)
         elif ui.get(UI_CHATS_VISIBLE) is False:
             self._rail.select_section(SECTION_NONE)
+        period = ui.get(UI_USAGE_PERIOD)
+        if isinstance(period, str):
+            self._usage.set_period(period)
         if ui.get(UI_SPEAK) is True:
             self._voice.speak_action.setChecked(True)
         workspace = ui.get(UI_WORKSPACE)
