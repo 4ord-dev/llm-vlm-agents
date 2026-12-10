@@ -4,6 +4,8 @@ Everything here is off by default and degrades to a clear `VoiceUnavailable`.
 No audio is written to disk.
 """
 
+import logging
+import os
 import re
 import shutil
 import subprocess
@@ -23,8 +25,15 @@ from agent_project.consts import (
     VOICE_SPEECH_RMS,
     VOICE_STT_MISSING,
     VOICE_TTS_MISSING,
+    VOICE_WHISPER_COMPUTE,
+    VOICE_WHISPER_DEVICE,
+    VOICE_WHISPER_DEVICE_ENV,
     VOICE_WHISPER_MODEL,
+    VOICE_WHISPER_MPS_COMPUTE,
+    VOICE_WHISPER_MPS_DEVICE,
 )
+
+logger = logging.getLogger(__name__)
 
 _MARKDOWN = re.compile(r"[*_`#>|]+")
 _CITATION = re.compile(r"\[[A-Za-z0-9_.-]+\.md\]")
@@ -192,7 +201,24 @@ class WhisperListener:
         """Load the model once (safe to call from several threads)."""
         with self._lock:
             if self._model is None:
-                self._model = self._model_class(VOICE_WHISPER_MODEL)
+                self._model = self._load_model()
+
+    def _load_model(self) -> Any:
+        """cpu/int8 by default. AGENTIC_WHISPER_DEVICE=mps tries float16, then cpu."""
+        if os.environ.get(VOICE_WHISPER_DEVICE_ENV) == VOICE_WHISPER_MPS_DEVICE:
+            try:
+                return self._model_class(
+                    VOICE_WHISPER_MODEL,
+                    device=VOICE_WHISPER_MPS_DEVICE,
+                    compute_type=VOICE_WHISPER_MPS_COMPUTE,
+                )
+            except Exception:
+                logger.warning("whisper mps failed; using cpu int8")
+        return self._model_class(
+            VOICE_WHISPER_MODEL,
+            device=VOICE_WHISPER_DEVICE,
+            compute_type=VOICE_WHISPER_COMPUTE,
+        )
 
     def record(
         self, on_level: Callable[[float], None], should_stop: Callable[[], bool]

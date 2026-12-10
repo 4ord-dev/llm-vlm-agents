@@ -76,6 +76,54 @@ def test_no_engine_gives_a_clear_error(monkeypatch) -> None:
         speaker.speak("hello")
 
 
+def test_whisper_loads_cpu_int8_and_mps_falls_back(monkeypatch, caplog) -> None:
+    import logging
+    import sys
+    from types import ModuleType
+
+    from agent_project.consts import (
+        VOICE_WHISPER_COMPUTE,
+        VOICE_WHISPER_DEVICE,
+        VOICE_WHISPER_DEVICE_ENV,
+        VOICE_WHISPER_MODEL,
+        VOICE_WHISPER_MPS_COMPUTE,
+        VOICE_WHISPER_MPS_DEVICE,
+    )
+
+    calls: list[dict] = []
+
+    class FakeModel:
+        def __init__(self, name: str, **kwargs) -> None:
+            calls.append({"name": name, **kwargs})
+            if kwargs.get("device") == VOICE_WHISPER_MPS_DEVICE:
+                raise RuntimeError("no mps")
+
+    faster = ModuleType("faster_whisper")
+    faster.WhisperModel = FakeModel
+    monkeypatch.setitem(sys.modules, "faster_whisper", faster)
+    monkeypatch.setitem(sys.modules, "sounddevice", ModuleType("sounddevice"))
+    monkeypatch.delenv(VOICE_WHISPER_DEVICE_ENV, raising=False)
+
+    voice.WhisperListener().warm()
+    assert calls == [
+        {
+            "name": VOICE_WHISPER_MODEL,
+            "device": VOICE_WHISPER_DEVICE,
+            "compute_type": VOICE_WHISPER_COMPUTE,
+        }
+    ]
+
+    calls.clear()
+    monkeypatch.setenv(VOICE_WHISPER_DEVICE_ENV, VOICE_WHISPER_MPS_DEVICE)
+    with caplog.at_level(logging.WARNING):
+        voice.WhisperListener().warm()
+    assert calls[0]["device"] == VOICE_WHISPER_MPS_DEVICE
+    assert calls[0]["compute_type"] == VOICE_WHISPER_MPS_COMPUTE
+    assert calls[1]["device"] == VOICE_WHISPER_DEVICE
+    assert calls[1]["compute_type"] == VOICE_WHISPER_COMPUTE
+    assert sum("mps failed" in record.message for record in caplog.records) == 1
+
+
 def test_listener_without_the_extra_is_unavailable(monkeypatch) -> None:
     import sys
 
