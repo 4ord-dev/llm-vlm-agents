@@ -297,10 +297,10 @@ def test_advertise_ip_option_is_parsed() -> None:
     assert companion_module.parse_args([]).skills is None
 
 
-def _space(mode: str, home: Path, **extra: object) -> object:
-    text = ["[paths]", f'mode = "{mode}"']
-    if extra.get("mount"):
-        name, real = extra["mount"]
+def _space(home: Path, *, virtual: bool = False, mount: tuple[str, str] | None = None):
+    text = ["[paths]", f"virtual = {str(virtual).lower()}"]
+    if mount is not None:
+        name, real = mount
         text += ["[[paths.mount]]", f'name = "{name}"', f'real = "{real}"']
     config = companion_module.load_config("\n".join(text) + "\n")
     return companion_module.PathSpace(config, home=home)
@@ -310,7 +310,8 @@ def test_home_mode_maps_a_virtual_path(tmp_path: Path) -> None:
     home = tmp_path / "home"
     home.mkdir()
     (home / "x").write_text("hi", encoding="utf-8")
-    space = _space("home", home)
+    space = _space(home)
+    assert space.list_paths() == [{"path": "/home", "kind": "dir", "read_only": False}]
     assert space.resolve("/home/x") == (home / "x").resolve()
     assert space.read_file("/home/x") == "hi"
 
@@ -321,7 +322,7 @@ def test_dotdot_and_a_symlink_cannot_leave_the_mount(tmp_path: Path) -> None:
     outside = tmp_path / "secret.txt"
     outside.write_text("no", encoding="utf-8")
     (home / "link").symlink_to(outside)
-    space = _space("home", home)
+    space = _space(home)
     with pytest.raises(companion_module.PathDenied):
         space.resolve("/home/../secret.txt")
     with pytest.raises(companion_module.PathDenied):
@@ -332,24 +333,49 @@ def test_the_deny_list_blocks_a_matching_component(tmp_path: Path) -> None:
     home = tmp_path / "home"
     (home / ".ssh").mkdir(parents=True)
     (home / ".ssh" / "id").write_text("key", encoding="utf-8")
-    space = _space("home", home)
+    space = _space(home)
     with pytest.raises(companion_module.PathDenied):
         space.resolve("/home/.ssh/id")
 
 
-def test_mode_none_has_no_paths(tmp_path: Path) -> None:
-    space = _space("none", tmp_path)
+def test_virtual_without_mounts_hides_every_path(tmp_path: Path) -> None:
+    space = _space(tmp_path, virtual=True)
     assert space.list_paths() == []
+    assert companion_module.path_mode_of(space.config) == "none"
     with pytest.raises(companion_module.PathDenied):
         space.resolve("/home/x")
 
 
-def test_a_reserved_mount_name_is_refused() -> None:
-    text = (
-        '[paths]\nmode = "virtual"\n[[paths.mount]]\nname = "device"\nreal = "/tmp"\n'
+def test_virtual_mode_keeps_only_declared_mounts(tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    space = _space(tmp_path, virtual=True, mount=("docs", str(docs)))
+    assert space.list_paths() == [{"path": "/docs", "kind": "dir", "read_only": False}]
+    assert companion_module.path_mode_of(space.config) == "virtual"
+    with pytest.raises(companion_module.PathDenied):
+        space.resolve("/home")
+
+
+def test_reserved_mount_names_and_old_keys_are_refused(tmp_path: Path) -> None:
+    for name in ("home", "device", "port", "bluetooth"):
+        text = (
+            "[paths]\nvirtual = true\n[[paths.mount]]\n"
+            f'name = "{name}"\nreal = "{tmp_path}"\n'
+        )
+        with pytest.raises(companion_module.ConfigError, match="reserved"):
+            companion_module.load_config(text)
+    with pytest.raises(companion_module.ConfigError, match="virtual = true"):
+        companion_module.load_config(
+            "[paths]\nvirtual = false\n[[paths.mount]]\n"
+            f'name = "docs"\nreal = "{tmp_path}"\n'
+        )
+    with pytest.raises(companion_module.ConfigError, match="were removed"):
+        companion_module.load_config('[paths]\nmode = "home"\n')
+    loaded = companion_module.load_config(
+        "[paths]\nvirtual = true\n[[paths.mount]]\n"
+        f'name = "docs"\nreal = "{tmp_path}"\nread_only = true\n'
     )
-    with pytest.raises(companion_module.ConfigError, match="device"):
-        companion_module.load_config(text)
+    assert loaded["mounts"][0]["read_only"] is True
 
 
 def test_an_unknown_config_key_is_refused() -> None:
@@ -373,7 +399,7 @@ def test_listing_and_reading_stop_at_the_limits(tmp_path: Path) -> None:
     home.mkdir()
     for index in range(companion_module.LIST_DIR_MAX + 1):
         (home / f"f{index}").write_text("x", encoding="utf-8")
-    space = _space("home", home)
+    space = _space(home)
     assert len(space.list_dir("/home")) == companion_module.LIST_DIR_MAX
     blob = b"a" * (companion_module.READ_FILE_MAX + 8)
     (home / "big").write_bytes(blob)
@@ -386,10 +412,10 @@ def test_listing_and_reading_stop_at_the_limits(tmp_path: Path) -> None:
 
 def test_print_config_example_is_valid_and_commented() -> None:
     example = companion_module.CONFIG_EXAMPLE
-    assert "say-hello" in example
+    assert "virtual = false" in example
     loaded = companion_module.load_config(example)
-    assert loaded["mode"] == "home"
-    assert loaded["allow"] == companion_module.DEFAULT_ALLOW
+    assert loaded["virtual"] is False
+    assert "list_dir" in loaded["allow"]
 
 
 def test_probe_reads_the_hello_of_a_companion_at_an_address(tmp_path: Path) -> None:
@@ -422,7 +448,7 @@ def _with_config(tmp_path: Path, body: str, **options):
 def test_commands_follow_the_allow_list_and_hello_caps_match(tmp_path: Path) -> None:
     allow = ["ping", "info", "list_tools", "list_paths", "list_dir", "read_file"]
     body = (
-        '[paths]\nmode = "home"\n[tools]\nallow = ['
+        "[paths]\nvirtual = false\n[tools]\nallow = ["
         + ", ".join(f'"{name}"' for name in allow)
         + "]\n"
     )
@@ -456,68 +482,37 @@ def test_commands_follow_the_allow_list_and_hello_caps_match(tmp_path: Path) -> 
     assert str(Path.home()) not in json.dumps(info)
 
 
-def test_providers_are_parsed_from_canned_output(tmp_path: Path, monkeypatch) -> None:
+def test_an_empty_virtual_tree_denies_paths_and_keeps_tools(tmp_path: Path) -> None:
     body = """
 [paths]
-mode = "virtual"
-[paths.virtual]
-device = true
-port = true
-bluetooth = true
+virtual = true
 [tools]
-allow = ["list_dir", "read_file", "ping"]
+allow = ["ping", "list_tools", "list_paths", "list_dir"]
 """
-    canned = {
-        "usb": '{"SPUSBDataType": [{"_name": "USB Receiver"}]}',
-        "volumes": (
-            "Filesystem 1K-blocks Used Available Capacity Mounted on\n"
-            "/dev/disk1 1 1 1 1% /Users\n"
-        ),
-        "paired": "Device AA:BB Keyboard\n",
-    }
-
-    def fake(argv: list[str]) -> tuple[bool, str]:
-        joined = " ".join(argv)
-        if "USB" in joined or "lsusb" in joined:
-            return True, canned["usb"]
-        if argv[:1] == ["df"] or "lsblk" in joined or "Volume" in joined:
-            return True, canned["volumes"]
-        return True, canned["paired"]
-
-    monkeypatch.setattr(companion_module, "run_capture", fake)
     companion, _home = _with_config(tmp_path, body)
+    source = (ROOT / "companion" / "agentic_companion.py").read_text(encoding="utf-8")
+    assert "PROVIDER_CHILDREN" not in source
+    assert "system_profiler" not in source
 
     async def scenario(port: int):
         backend, device = LanBackend(), _device(port)
         key = await backend.pair(device, CODE, DESK)
-        usb = await backend.request(
-            device, key, DESK, "read_file", {"path": "/port/usb"}
+        listed = await backend.request(device, key, DESK, "list_paths", {})
+        tools = await backend.request(device, key, DESK, "list_tools", {})
+        socket, _cn, _sn = await _handshake(port)
+        message = protocol.make_message(
+            key, "command", {"command": "list_dir", "args": {"path": "/home"}}
         )
-        volumes = await backend.request(
-            device, key, DESK, "read_file", {"path": "/port/volumes"}
-        )
-        paired = await backend.request(
-            device, key, DESK, "read_file", {"path": "/bluetooth/paired"}
-        )
-        info = await backend.request(
-            device, key, DESK, "read_file", {"path": "/device/info"}
-        )
-        children = await backend.request(
-            device, key, DESK, "list_dir", {"path": "/port"}
-        )
-        return usb, volumes, paired, info, children
+        await socket.send(json.dumps(message))
+        refused = json.loads(await socket.recv())
+        await socket.close()
+        return listed, tools, refused
 
-    usb, volumes, paired, info, children = _serve(companion, scenario)
-    assert "USB Receiver" in usb["text"]
-    assert "/Users" in volumes["text"]
-    assert "Keyboard" in paired["text"]
-    assert "hostname" in info["text"] and str(Path.home()) not in info["text"]
-    assert children["entries"] == ["usb", "volumes"]
-
-    monkeypatch.setattr(companion_module, "run_capture", lambda _argv: (False, ""))
-    companion._provider_cache.clear()
-    missing = companion._read_file({"path": "/port/usb"})
-    assert "not available" in missing["text"]
+    listed, tools, refused = _serve(companion, scenario)
+    assert listed == {"mode": "none", "paths": []}
+    assert any(item["name"] == "list_tools" for item in tools["tools"])
+    assert refused["code"] == "denied"
+    assert refused["reason"] == "No paths are available."
 
 
 def test_a_public_peer_is_closed(tmp_path: Path) -> None:

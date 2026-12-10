@@ -75,7 +75,6 @@ PENDING_CODE_S = 300
 INSTALLED_SCRIPT = "agentic_companion.py"
 LOG_NAME = "companion.log"
 HOME_PREFIX = "/home"
-PATH_MODES = ("home", "virtual", "none")
 RESERVED_MOUNTS = ("home", "device", "port", "bluetooth")
 BUILTIN_DENY = (".ssh", ".gnupg", ".aws", ".env", "Library/Keychains")
 DEFAULT_ALLOW = ("ping", "info", "list_tools", "list_paths")
@@ -83,12 +82,10 @@ LIST_DIR_MAX = 200
 READ_FILE_MAX = 256 * 1024
 MOUNT_NAME = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 PARAM_NAME = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
-PROVIDER_CACHE_S = 5.0
-PROVIDER_CHILDREN = {
-    "device": ("info",),
-    "port": ("usb", "volumes"),
-    "bluetooth": ("paired",),
-}
+REMOVED_PATHS = (
+    "paths.mode and [paths.virtual] were removed; "
+    "use [paths] virtual = true and [[paths.mount]]."
+)
 TOOL_CLASS = {
     "ping": "read",
     "info": "read",
@@ -104,35 +101,28 @@ TOOL_CLASS = {
     "run_skill": "act",
     "call_tool": "act",
 }
-DENIED = {"type": "error", "code": "denied", "reason": "That request was denied."}
 _TOP_KEYS = {"server", "paths", "tools", "local_tool"}
 _SERVER_KEYS = {"name", "port"}
-_PATH_KEYS = {"mode", "deny", "virtual", "mount"}
-_VIRTUAL_KEYS = {"device", "port", "bluetooth"}
-_MOUNT_KEYS = {"name", "real"}
+_PATH_KEYS = {"virtual", "deny", "mount"}
+_MOUNT_KEYS = {"name", "real", "read_only"}
 _TOOL_KEYS = {"allow"}
 _LOCAL_KEYS = {"description", "argv", "params"}
 CONFIG_EXAMPLE = """\
 # Example companion.toml. Unknown keys refuse to start.
-[server]                       # optional; CLI flags override
-name = "Nikita's Mac"
+[server]
+name = "Nikita's PC"
 port = 7788
 [paths]
-mode = "home"                  # "home" (default) | "virtual" | "none"
+virtual = false
+# false: one path /home = your home folder. true: only [[paths.mount]]
 deny = [".ssh", ".gnupg", ".aws", ".env", "Library/Keychains"]
-[paths.virtual]                # used only when mode = "virtual"
-device = false
-port = false
-bluetooth = false
-[[paths.mount]]                # extra mounts, mode = "virtual" only
-name = "docs"
-real = "~/Documents"
+# [[paths.mount]] only with virtual = true
+# name cannot be home, device, port or bluetooth
+# name = "test"
+# real = "~/agentic-test"
+# read_only = true         # optional
 [tools]
-allow = ["ping", "info", "list_tools", "list_paths"]
-[local_tool.say-hello]
-description = "Print a greeting."
-argv = ["echo", "hello {who}"]
-params = { who = "^[A-Za-z ]{1,30}$" }
+allow = ["ping", "info", "list_tools", "list_paths", "list_dir", "read_file"]
 """
 
 
@@ -188,29 +178,44 @@ def load_config(text: str) -> dict[str, Any]:
     server = loaded.get("server", {})
     _unexpected(server, _SERVER_KEYS, "[server]")
     paths = loaded.get("paths", {})
+    if "mode" in paths or isinstance(paths.get("virtual"), dict):
+        raise ConfigError(REMOVED_PATHS)
     _unexpected(paths, _PATH_KEYS, "[paths]")
-    mode = str(paths.get("mode", "home"))
-    if mode not in PATH_MODES:
-        raise ConfigError(f"Unknown paths.mode {mode}.")
+    virtual = paths.get("virtual", False)
+    if not isinstance(virtual, bool):
+        raise ConfigError("[paths].virtual must be true or false.")
     deny = paths.get("deny", [])
     if not isinstance(deny, list) or not all(isinstance(item, str) for item in deny):
         raise ConfigError("[paths].deny must be a list of strings.")
-    virtual = paths.get("virtual", {})
-    _unexpected(virtual, _VIRTUAL_KEYS, "[paths.virtual]")
-    providers = {name: bool(virtual.get(name, False)) for name in _VIRTUAL_KEYS}
     mounts = []
     raw_mounts = paths.get("mount", [])
     if not isinstance(raw_mounts, list):
         raise ConfigError("[[paths.mount]] must be a list of tables.")
+    if raw_mounts and not virtual:
+        raise ConfigError("Mounts need [paths] virtual = true.")
     for item in raw_mounts:
         _unexpected(item, _MOUNT_KEYS, "[[paths.mount]]")
         name = str(item.get("name", ""))
+        if name == "home":
+            raise ConfigError(
+                "Mount name 'home' is reserved; "
+                "/home exists only when virtual paths are off."
+            )
         if name in RESERVED_MOUNTS or MOUNT_NAME.fullmatch(name) is None:
             raise ConfigError(f"Mount name {name!r} is reserved or not allowed.")
         real = str(item.get("real", ""))
         if not real:
             raise ConfigError(f"Mount {name} needs a real path.")
-        mounts.append({"name": name, "real": str(Path(real).expanduser())})
+        read_only = item.get("read_only", False)
+        if not isinstance(read_only, bool):
+            raise ConfigError(f"Mount {name} read_only must be true or false.")
+        mounts.append(
+            {
+                "name": name,
+                "real": str(Path(real).expanduser()),
+                "read_only": read_only,
+            }
+        )
     tools = loaded.get("tools", {})
     _unexpected(tools, _TOOL_KEYS, "[tools]")
     allow = tools.get("allow", list(DEFAULT_ALLOW))
@@ -243,13 +248,21 @@ def load_config(text: str) -> dict[str, Any]:
     return {
         "name": server.get("name"),
         "port": port,
-        "mode": mode,
+        "virtual": virtual,
         "deny": tuple(dict.fromkeys([*BUILTIN_DENY, *deny])),
-        "providers": providers,
         "mounts": mounts,
         "allow": tuple(allow),
         "local_tools": local,
     }
+
+
+def path_mode_of(config: dict[str, Any]) -> str:
+    """`home` by default, `virtual` with mounts, `none` when virtual and empty."""
+    if not config.get("virtual"):
+        return "home"
+    if config.get("mounts"):
+        return "virtual"
+    return "none"
 
 
 def tools_from_skills(skills: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -317,35 +330,31 @@ class PathSpace:
         self.config = config
         self.home = (home or Path.home()).resolve()
 
-    def roots(self) -> list[tuple[str, Path | None]]:
-        """`(virtual prefix, real directory)`. A provider has no real directory."""
-        mode = self.config["mode"]
-        if mode == "none":
-            return []
-        if mode == "home":
-            return [(HOME_PREFIX, self.home)]
-        found: list[tuple[str, Path | None]] = []
-        for name, enabled in self.config["providers"].items():
-            if enabled:
-                found.append((f"/{name}", None))
-        for mount in self.config["mounts"]:
-            found.append((f"/{mount['name']}", Path(mount["real"]).resolve()))
-        return found
-
-    def list_paths(self) -> list[dict[str, str]]:
+    def roots(self) -> list[tuple[str, Path, bool]]:
+        """`(virtual prefix, real directory, read_only)`."""
+        if not self.config.get("virtual"):
+            return [(HOME_PREFIX, self.home, False)]
         return [
-            {"path": prefix, "kind": "dir" if root is not None else "provider"}
-            for prefix, root in self.roots()
+            (
+                f"/{mount['name']}",
+                Path(mount["real"]).resolve(),
+                bool(mount["read_only"]),
+            )
+            for mount in self.config["mounts"]
+        ]
+
+    def list_paths(self) -> list[dict[str, Any]]:
+        return [
+            {"path": prefix, "kind": "dir", "read_only": read_only}
+            for prefix, _root, read_only in self.roots()
         ]
 
     def resolve(self, virtual: str) -> Path:
         """A real path inside one mount, or PathDenied."""
-        if self.config["mode"] == "none":
+        if path_mode_of(self.config) == "none":
             raise PathDenied("No paths are available.")
         parts = self._parts(virtual)
-        prefix, root = self._mount(parts)
-        if root is None:
-            raise PathDenied("That path is not a directory.")
+        _prefix, root, _read_only = self._mount(parts)
         self._check_deny(parts)
         target = root.joinpath(*parts[1:])
         real = target.resolve()
@@ -386,11 +395,11 @@ class PathSpace:
             raise PathDenied("Name a path.")
         return parts
 
-    def _mount(self, parts: list[str]) -> tuple[str, Path | None]:
+    def _mount(self, parts: list[str]) -> tuple[str, Path, bool]:
         prefix = "/" + parts[0]
-        for name, root in self.roots():
+        for name, root, read_only in self.roots():
             if name == prefix:
-                return prefix, root
+                return prefix, root, read_only
         raise PathDenied("That path is not mounted.")
 
     def _check_deny(self, parts: list[str]) -> None:
@@ -405,104 +414,6 @@ def peer_allowed(host: str) -> bool:
     except ValueError:
         return False
     return bool(ip.is_private or ip.is_link_local or ip.is_loopback)
-
-
-def run_capture(argv: list[str]) -> tuple[bool, str]:
-    """Run one command without a shell. Missing programs come back as not found."""
-    try:
-        done = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=SKILL_TIMEOUT_S,
-            check=False,
-        )
-    except FileNotFoundError:
-        return False, ""
-    except (OSError, subprocess.SubprocessError):
-        return False, ""
-    return True, done.stdout
-
-
-def _walk_names(node: Any, names: list[str]) -> None:
-    if isinstance(node, dict):
-        for key in ("_name", "FriendlyName", "Name", "mountpoint"):
-            value = node.get(key)
-            if isinstance(value, str) and value:
-                names.append(value)
-        for value in node.values():
-            _walk_names(value, names)
-        return
-    if isinstance(node, list):
-        for item in node:
-            _walk_names(item, names)
-
-
-def parse_names(raw: str) -> list[str]:
-    """Names from JSON, `lsusb`, `df` or `bluetoothctl` text."""
-    stripped = raw.strip()
-    if not stripped:
-        return []
-    if stripped.startswith("{") or stripped.startswith("["):
-        try:
-            names: list[str] = []
-            _walk_names(json.loads(stripped), names)
-            return names
-        except ValueError:
-            return []
-    found = []
-    for line in stripped.splitlines():
-        if "ID " in line:
-            found.append(line.split("ID ", 1)[1].strip())
-        elif line.startswith("Device "):
-            found.append(line.split(" ", 2)[-1].strip())
-        elif line and not line.lower().startswith("filesystem"):
-            found.append(line.split()[-1])
-    return found
-
-
-def device_info_text() -> str:
-    """Hostname, OS, architecture and uptime. No filesystem paths."""
-    uptime = ""
-    try:
-        first = Path("/proc/uptime").read_text(encoding="utf-8").split()[0]
-        uptime = str(int(float(first)))
-    except (OSError, ValueError):
-        uptime = ""
-    return json.dumps(
-        {
-            "hostname": platform.node(),
-            "os": platform.system(),
-            "arch": platform.machine(),
-            "uptime": uptime,
-        }
-    )
-
-
-def provider_argv(system: str, child: str) -> list[str]:
-    """The read-only command for one provider entry on this OS."""
-    if system == DARWIN:
-        commands = {
-            "usb": ["system_profiler", "SPUSBDataType", "-json"],
-            "volumes": ["df"],
-            "paired": ["system_profiler", "SPBluetoothDataType", "-json"],
-        }
-    elif system == WINDOWS:
-        commands = {
-            "usb": [
-                *POWERSHELL,
-                "Get-PnpDevice -PresentOnly -Class USB | ConvertTo-Json",
-            ],
-            "volumes": [*POWERSHELL, "Get-Volume | ConvertTo-Json"],
-            "paired": [*POWERSHELL, "Get-PnpDevice -Class Bluetooth | ConvertTo-Json"],
-        }
-    else:
-        commands = {
-            "usb": ["lsusb"],
-            "volumes": ["lsblk", "-J"],
-            "paired": ["bluetoothctl", "devices"],
-        }
-    return commands[child]
 
 
 def derive_key(code: str, server_nonce: str, client_nonce: str) -> bytes:
@@ -612,7 +523,6 @@ class Companion:
         self._local_tools = tools_from_skills(self._skills)
         if config is not None:
             self._local_tools.update(config["local_tools"])
-        self._provider_cache: dict[str, tuple[float, str]] = {}
         self._pairs = self._load_pairs()
 
     # ---- state ------------------------------------------------------------
@@ -761,8 +671,8 @@ class Companion:
             return make_message(key, "result", reply)
         try:
             reply.update(ok=True, **await self._run(str(command), args))
-        except (PathDenied, ParamRejected):
-            return dict(DENIED)
+        except (PathDenied, ParamRejected) as error:
+            return {"type": "error", "code": "denied", "reason": str(error)}
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             reply.update(ok=False, error=str(error))
         return make_message(key, "result", reply)
@@ -779,7 +689,7 @@ class Companion:
         if command == "ping":
             return {"pong": True}
         if command == "info":
-            mode = self.config["mode"] if self.config is not None else "home"
+            mode = path_mode_of(self.config) if self.config is not None else "home"
             return {
                 "name": self.name,
                 "version": VERSION,
@@ -793,7 +703,7 @@ class Companion:
             return self._list_tools()
         if command == "list_paths":
             space = self._space()
-            return {"mode": space.config["mode"], "paths": space.list_paths()}
+            return {"mode": path_mode_of(space.config), "paths": space.list_paths()}
         if command == "list_dir":
             return self._list_dir(str(args.get("path", "")))
         if command == "read_file":
@@ -819,7 +729,7 @@ class Companion:
     def _space(self) -> PathSpace:
         config = self.config
         if config is None:
-            config = load_config('[paths]\nmode = "home"\n')
+            config = load_config("[paths]\nvirtual = false\n")
         return PathSpace(config, home=self._home)
 
     def _list_tools(self) -> dict[str, Any]:
@@ -841,60 +751,18 @@ class Companion:
             ]
         return {"tools": tools, "local_tools": local}
 
-    def _provider(self, path: str) -> tuple[str, str] | None:
-        parts = [part for part in path.split("/") if part]
-        if len(parts) == 1 and parts[0] in PROVIDER_CHILDREN:
-            return parts[0], ""
-        if len(parts) == 2 and parts[1] in PROVIDER_CHILDREN.get(parts[0], ()):
-            return parts[0], parts[1]
-        return None
-
     def _list_dir(self, path: str) -> dict[str, Any]:
         space = self._space()
-        if space.config["mode"] == "none":
-            raise PathDenied("No paths are available.")
-        found = self._provider(path)
-        if found is not None and self._provider_enabled(found[0]):
-            if found[1]:
-                raise PathDenied("That path is not a directory.")
-            return {"entries": list(PROVIDER_CHILDREN[found[0]]), "note": ""}
         return {"entries": space.list_dir(path), "note": ""}
 
     def _read_file(self, args: dict[str, Any]) -> dict[str, Any]:
         space = self._space()
-        if space.config["mode"] == "none":
-            raise PathDenied("No paths are available.")
         path = str(args.get("path", ""))
-        found = self._provider(path)
-        if found is not None and found[1] and self._provider_enabled(found[0]):
-            return {"text": self._provider_text(found[0], found[1]), "note": ""}
         offset = args.get("offset", 0)
         limit = args.get("limit")
         cap = None if limit is None else int(limit)
         text = space.read_file(path, int(offset or 0), cap)
         return {"text": text, "note": ""}
-
-    def _provider_enabled(self, name: str) -> bool:
-        space = self._space()
-        if space.config["mode"] != "virtual":
-            return False
-        return bool(space.config["providers"].get(name))
-
-    def _provider_text(self, name: str, child: str) -> str:
-        if child == "info":
-            return device_info_text()
-        now = time.monotonic()
-        key = f"{name}/{child}"
-        cached = self._provider_cache.get(key)
-        if cached is not None and now - cached[0] < PROVIDER_CACHE_S:
-            return cached[1]
-        found, raw = run_capture(provider_argv(platform.system(), child))
-        if not found:
-            text = json.dumps({"entries": [], "note": f"{child} is not available."})
-        else:
-            text = json.dumps({"entries": parse_names(raw), "note": ""})
-        self._provider_cache[key] = (now, text)
-        return text
 
     async def _call_tool(self, command: str, args: dict[str, Any]) -> dict[str, Any]:
         name = str(args.get("name", ""))
