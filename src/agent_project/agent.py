@@ -11,6 +11,7 @@ from agent_project.attachments import is_image_path, is_video_path
 from agent_project.bluetooth.constants import BT_TOOL_ACTIONS
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
+    ATTACH_ONLY_HINT,
     CALL_FAILED_TWICE,
     CORPUS_VIRTUAL_ROOT,
     DEFAULT_MOUNT_VIRTUAL,
@@ -284,6 +285,8 @@ def _goal_text(goal: str, store: Store, attached: list[str], vision: bool) -> st
     ]
     if not attached:
         return "\n".join(lines)
+    if not goal.strip():
+        lines.append(ATTACH_ONLY_HINT)
     lines.append("The owner attached these files (already copied into the store):")
     for virtual in attached:
         lines.append(_attachment_line(virtual, vision))

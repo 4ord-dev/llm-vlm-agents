@@ -37,7 +37,6 @@ from agent_project.consts import (
     CHAT_TITLE_CHARS,
     DAYS_PER_WEEK,
     ERROR_SETTINGS_HINT,
-    GUI_LOOK_AT_ATTACHED,
     HOURS_PER_DAY,
     MAX_INTERACTIVE_PER_TURN,
     MINUTES_PER_HOUR,
@@ -1074,8 +1073,6 @@ class DeskApp(App[None]):
         pending = list(self._pending_images)
         if self._chat.busy or (not text and not pending):
             return
-        if not text:
-            text = GUI_LOOK_AT_ATTACHED
         self._begin_run(text, self._images_for_goal(text))
 
     def _toggle_speak(self) -> None:
@@ -1136,10 +1133,12 @@ class DeskApp(App[None]):
     def action_retry(self) -> None:
         if not self._failed or self._chat.busy or self._last_goal is None:
             return
+        goal, images = self._last_goal
+        if not goal and not images:
+            return
         if self._turn is not None and self._turns:
             self._turns.pop().remove()
             self._turn = None
-        goal, images = self._last_goal
         self._begin_run(goal, images)
 
     def action_quit(self) -> None:

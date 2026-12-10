@@ -10,7 +10,11 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QWheelEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QScrollBar, QWidget  # noqa: E402
 
-from agent_project.gui.chat_view import ChatTranscript, MarkdownBody  # noqa: E402
+from agent_project.gui.chat_view import (  # noqa: E402
+    ChatBubble,
+    ChatTranscript,
+    MarkdownBody,
+)
 
 _TOLERANCE_PX = 2
 _LONG = "A long line of words that wraps around the bubble. " * 8
@@ -214,6 +218,20 @@ def test_replay_builds_the_same_bodies(qapp, transcript) -> None:
     )
     _settle(qapp)
     assert [body.text() for body in _bodies(transcript)] == live
+
+
+def test_replaying_files_only_skips_the_empty_bubble(qapp, transcript) -> None:
+    transcript.replay(
+        [{"goal": "", "answer": "ok", "attachments": ["/data/a.mp4"]}],
+        [],
+    )
+    _settle(qapp)
+    outgoing = [
+        bubble
+        for bubble in transcript.findChildren(ChatBubble)
+        if bubble.objectName() == "bubble-out"
+    ]
+    assert outgoing == []
 
 
 def test_replay_from_messages_shows_the_owner_text_not_the_wrapper(

@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from agent_project.agent import unwrap_goal
 from agent_project.consts import (
+    ATTACHMENTS_CHAT_TITLE,
     DRAFT_ATTACHMENTS_KEY,
     DRAFT_TEXT_KEY,
     NEW_CHAT_TITLE,
@@ -87,6 +88,13 @@ def _listed_title(loaded: dict[str, Any], turns: list[Any]) -> str:
     return derived
 
 
+def _has_user_message(messages: list[Any] | None) -> bool:
+    return any(
+        isinstance(message, dict) and message.get("role") == "user"
+        for message in messages or []
+    )
+
+
 def _first_user_goal(messages: list[Any]) -> str:
     for message in messages:
         if not isinstance(message, dict) or message.get("role") != "user":
@@ -113,10 +121,16 @@ def title_from_turns(
         goal = str(item.get("goal") or "").strip().replace("\n", " ")
         if goal:
             return _short_title(goal)
+        if item.get("attachments"):
+            return ATTACHMENTS_CHAT_TITLE
     goal = _first_user_goal(messages or []) or unwrap_goal(hint).strip().replace(
         "\n", " "
     )
-    return _short_title(goal) if goal else NEW_CHAT_TITLE
+    if goal:
+        return _short_title(goal)
+    if _has_user_message(messages):
+        return ATTACHMENTS_CHAT_TITLE
+    return NEW_CHAT_TITLE
 
 
 def strip_message(message: dict[str, Any]) -> dict[str, Any]:

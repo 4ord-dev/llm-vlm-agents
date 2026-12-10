@@ -326,6 +326,8 @@ class ChatTranscript(QScrollArea):
             strip.set_items(attachments)
             strip.opened.connect(self.citation_opened)
             self._add_block(strip, outgoing=True)
+        if not text.strip():
+            return
         bubble = ChatBubble(GUI_CHAT_YOU_TITLE, text, outgoing=True)
         self._add_row(bubble, outgoing=True)
 
@@ -397,8 +399,8 @@ class ChatTranscript(QScrollArea):
             for turn in turns:
                 goal = str(turn.get("goal") or "").strip()
                 answer = str(turn.get("answer") or "").strip()
-                if goal:
-                    attached = turn.get("attachments") or []
+                attached = turn.get("attachments") or []
+                if goal or attached:
                     self.add_user(goal, _replay_attachments(attached))
                 for item in turn.get("interactive") or []:
                     self._replay_widget(item)
@@ -415,7 +417,9 @@ class ChatTranscript(QScrollArea):
             if not body:
                 continue
             if role == "user":
-                self.add_user(unwrap_goal(body).strip())
+                words = unwrap_goal(body).strip()
+                if words:
+                    self.add_user(words)
             elif role == "assistant":
                 self.add_agent(body)
 

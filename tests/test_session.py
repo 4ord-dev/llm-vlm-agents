@@ -106,6 +106,9 @@ def test_run_turn_snapshot_roundtrip() -> None:
 def test_title_from_turns_uses_first_goal() -> None:
     assert title_from_turns([]) == "New chat"
     assert title_from_turns([{"goal": "Hello there"}]) == "Hello there"
+    assert title_from_turns([{"goal": "", "attachments": ["/data/a.mp4"]}]) == (
+        "Attachments"
+    )
 
 
 def test_save_list_and_load_chats(tmp_path: Path) -> None:

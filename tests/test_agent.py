@@ -291,6 +291,18 @@ def test_a_video_is_named_for_frames_and_only_images_are_attached(
     assert NO_VISION_TOOL_MESSAGE in blind["content"]
 
 
+def test_an_attachment_only_goal_is_an_instruction_not_the_owners_words(
+    store,
+) -> None:
+    from agent_project.agent import _goal_text, unwrap_goal
+    from agent_project.consts import ATTACH_ONLY_HINT
+
+    text = _goal_text("", store, ["/data/clip.mp4"], True)
+    assert ATTACH_ONLY_HINT in text
+    assert "Look at the attached files." not in text
+    assert unwrap_goal(text) == ""
+
+
 def test_import_keeps_the_original_suffix(tmp_path, monkeypatch) -> None:
     from agent_project.attachments import import_host_file
     from agent_project.consts import AGENTIC_HOME_ENV

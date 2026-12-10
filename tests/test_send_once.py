@@ -119,6 +119,20 @@ def test_enter_then_the_send_button_does_not_send_twice(window, runs) -> None:
     assert len(runs) == 1
 
 
+def test_an_attachment_only_send_has_no_user_bubble(window) -> None:
+    from agent_project.consts import ATTACH_ONLY_HINT
+
+    window._chat._client = MockClient([{"text": "seen"}])
+    window._pending = ["/data/clip.mp4"]
+    window._send()
+    _wait_for(lambda: not window._chat.busy)
+    assert _bubbles(window, "bubble-out") == []
+    body = _user_messages(window)[0]["content"]
+    text = body[0]["text"] if isinstance(body, list) else body
+    assert ATTACH_ONLY_HINT in text
+    assert "Look at the attached files." not in text
+
+
 def test_the_button_alone_sends_once(window, runs) -> None:
     window._chat._client = MockClient([{"text": "answer"}])
     window._prompt.setText("test")

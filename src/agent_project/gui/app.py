@@ -78,7 +78,6 @@ from agent_project.consts import (
     GUI_EXPORT_USAGE_DONE,
     GUI_EXPORT_USAGE_TITLE,
     GUI_INTERNAL_ERROR,
-    GUI_LOOK_AT_ATTACHED,
     GUI_MCP_START,
     GUI_MCP_STOP,
     GUI_MENU_APP,
@@ -713,8 +712,6 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._toast.show_message(GUI_BUSY_HINT)
         if self._chat.busy or (not typed and not pending):
             return
-        if not typed:
-            typed = GUI_LOOK_AT_ATTACHED
         attached = list(pending)
         for token in typed.split():
             if not token.startswith("/"):
@@ -738,7 +735,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._start_run()
 
     def _retry(self) -> None:
-        if self._chat.busy or not self._active_goal:
+        if self._chat.busy or not (self._active_goal or self._active_attachments):
             return
         if self._error_bubble is not None:
             self._error_bubble.deleteLater()
