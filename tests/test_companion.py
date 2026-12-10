@@ -433,7 +433,7 @@ def test_probe_reads_the_hello_of_a_companion_at_an_address(tmp_path: Path) -> N
 
 def _with_config(tmp_path: Path, body: str, **options):
     home = tmp_path / "home"
-    home.mkdir(exist_ok=True)
+    home.mkdir(parents=True, exist_ok=True)
     return companion_module.Companion(
         "Test phone-sim",
         tmp_path / "state",
@@ -513,6 +513,85 @@ allow = ["ping", "list_tools", "list_paths", "list_dir"]
     assert any(item["name"] == "list_tools" for item in tools["tools"])
     assert refused["code"] == "denied"
     assert refused["reason"] == "No paths are available."
+
+
+def test_file_commands_write_move_and_delete(tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    body = (
+        "[paths]\nvirtual = true\n"
+        '[[paths.mount]]\nname = "docs"\n'
+        f'real = "{docs}"\n'
+        '[[paths.mount]]\nname = "locked"\n'
+        f'real = "{locked}"\nread_only = true\n'
+        "[tools]\nallow = ["
+        '"write_file", "mkdir", "move", "delete", "read_file" ]\n'
+    )
+    home_body = (
+        "[paths]\nvirtual = false\n[tools]\nallow = ["
+        '"write_file", "mkdir", "move", "delete" ]\n'
+    )
+    companion, home = _with_config(tmp_path, home_body)
+    assert companion._write_file({"path": "/home/a.txt", "text": "hi"})["bytes"] == 2
+    with pytest.raises(companion_module.PathDenied, match="File exists"):
+        companion._write_file({"path": "/home/a.txt", "text": "no"})
+    companion._write_file({"path": "/home/a.txt", "text": "ok", "overwrite": True})
+    assert (home / "a.txt").read_text(encoding="utf-8") == "ok"
+    companion._mkdir("/home/box")
+    (home / "box" / "keep").write_text("x", encoding="utf-8")
+    with pytest.raises(companion_module.PathDenied, match="not empty"):
+        companion._delete("/home/box")
+    (home / "box" / "keep").unlink()
+    companion._delete("/home/box")
+    with pytest.raises(companion_module.PathDenied, match="mount root"):
+        companion._delete("/home")
+    companion._write_file({"path": "/home/b.txt", "text": "b"})
+    companion._move("/home/b.txt", "/home/c.txt")
+    with pytest.raises(companion_module.PathDenied, match="already exists"):
+        companion._move("/home/a.txt", "/home/c.txt")
+    huge = "x" * (companion_module.WRITE_FILE_MAX + 1)
+    with pytest.raises(companion_module.PathDenied, match="Too large"):
+        companion._write_file({"path": "/home/big.txt", "text": huge})
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (home / "link").symlink_to(outside)
+    with pytest.raises(companion_module.PathDenied):
+        companion._write_file({"path": "/home/link/new.txt", "text": "no"})
+    with pytest.raises(companion_module.PathDenied):
+        companion._write_file({"path": "/home/../outside/x.txt", "text": "no"})
+    (home / ".ssh").mkdir()
+    with pytest.raises(companion_module.PathDenied, match="denied"):
+        companion._write_file({"path": "/home/.ssh/id", "text": "no"})
+
+    mounted, _home = _with_config(tmp_path / "other", body)
+    mounted._write_file({"path": "/docs/a.txt", "text": "doc"})
+    assert (docs / "a.txt").read_text(encoding="utf-8") == "doc"
+    with pytest.raises(companion_module.PathDenied, match="read-only"):
+        mounted._write_file({"path": "/locked/a.txt", "text": "no"})
+    with pytest.raises(companion_module.PathDenied, match="mount root"):
+        mounted._delete("/docs")
+
+
+def test_a_write_command_not_in_the_allow_list_is_denied(tmp_path: Path) -> None:
+    companion, _home = _with_config(tmp_path, "[paths]\nvirtual = false\n")
+
+    async def scenario(port: int):
+        backend, device = LanBackend(), _device(port)
+        key = await backend.pair(device, CODE, DESK)
+        socket, _cn, _sn = await _handshake(port)
+        message = protocol.make_message(
+            key, "command", {"command": "write_file", "args": {"path": "/home/a"}}
+        )
+        await socket.send(json.dumps(message))
+        refused = json.loads(await socket.recv())
+        await socket.close()
+        return refused
+
+    refused = _serve(companion, scenario)
+    assert refused["code"] == "denied"
+    assert "not available" in refused["reason"]
 
 
 def test_a_public_peer_is_closed(tmp_path: Path) -> None:

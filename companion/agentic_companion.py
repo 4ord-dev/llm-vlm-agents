@@ -80,6 +80,7 @@ BUILTIN_DENY = (".ssh", ".gnupg", ".aws", ".env", "Library/Keychains")
 DEFAULT_ALLOW = ("ping", "info", "list_tools", "list_paths")
 LIST_DIR_MAX = 200
 READ_FILE_MAX = 256 * 1024
+WRITE_FILE_MAX = 32 * 1024
 MOUNT_NAME = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 PARAM_NAME = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 REMOVED_PATHS = (
@@ -93,6 +94,10 @@ TOOL_CLASS = {
     "list_paths": "read",
     "list_dir": "read",
     "read_file": "read",
+    "write_file": "act",
+    "mkdir": "act",
+    "move": "act",
+    "delete": "act",
     "list_skills": "read",
     "notify": "notify",
     "show_text": "notify",
@@ -383,6 +388,39 @@ class PathSpace:
         if b"\x00" in chunk:
             raise PathDenied("That file is not text.")
         return chunk.decode("utf-8", errors="replace")
+
+    def resolve_new(self, virtual: str) -> Path:
+        """A path whose parent exists inside the mount. The last name may be new."""
+        if path_mode_of(self.config) == "none":
+            raise PathDenied("No paths are available.")
+        parts = self._parts(virtual)
+        _prefix, root, _read_only = self._mount(parts)
+        self._check_deny(parts)
+        if len(parts) == 1:
+            return root
+        parent = root.joinpath(*parts[1:-1])
+        if not parent.exists():
+            raise PathDenied("The parent folder does not exist.")
+        real_parent = parent.resolve()
+        if not _inside(real_parent, root):
+            raise PathDenied("That path leaves its mount.")
+        self._check_deny([parts[0], *real_parent.relative_to(root).parts, parts[-1]])
+        target = real_parent / parts[-1]
+        if target.exists() or target.is_symlink():
+            real = target.resolve()
+            if not _inside(real, root):
+                raise PathDenied("That path leaves its mount.")
+            return real
+        return target
+
+    def require_writable(self, virtual: str) -> None:
+        parts = self._parts(virtual)
+        _prefix, _root, read_only = self._mount(parts)
+        if read_only:
+            raise PathDenied("That path is read-only.")
+
+    def is_root(self, virtual: str) -> bool:
+        return len(self._parts(virtual)) == 1
 
     def _parts(self, virtual: str) -> list[str]:
         text = virtual.replace("\\", "/")
@@ -708,6 +746,17 @@ class Companion:
             return self._list_dir(str(args.get("path", "")))
         if command == "read_file":
             return self._read_file(args)
+        if command == "write_file":
+            return self._write_file(args)
+        if command == "mkdir":
+            self._mkdir(str(args.get("path", "")))
+            return {"created": True}
+        if command == "move":
+            self._move(str(args.get("path", "")), str(args.get("to", "")))
+            return {"moved": True}
+        if command == "delete":
+            self._delete(str(args.get("path", "")))
+            return {"deleted": True}
         if command in ("call_tool", "run_skill"):
             return await self._call_tool(command, args)
         if command == "notify":
@@ -763,6 +812,57 @@ class Companion:
         cap = None if limit is None else int(limit)
         text = space.read_file(path, int(offset or 0), cap)
         return {"text": text, "note": ""}
+
+    def _write_file(self, args: dict[str, Any]) -> dict[str, Any]:
+        space = self._space()
+        path = str(args.get("path", ""))
+        space.require_writable(path)
+        data = str(args.get("text", "")).encode("utf-8")
+        if len(data) > WRITE_FILE_MAX:
+            raise PathDenied("Too large.")
+        target = space.resolve_new(path)
+        if target.is_dir():
+            raise PathDenied("That path is a folder.")
+        overwrite = args.get("overwrite") is True
+        if target.exists() and not overwrite:
+            raise PathDenied("File exists.")
+        temporary = target.with_name(target.name + ".tmp")
+        temporary.write_bytes(data)
+        os.replace(temporary, target)
+        return {"path": path, "bytes": len(data)}
+
+    def _mkdir(self, path: str) -> None:
+        space = self._space()
+        space.require_writable(path)
+        target = space.resolve_new(path)
+        if target.exists():
+            raise PathDenied("That path already exists.")
+        if not target.parent.is_dir():
+            raise PathDenied("The parent folder does not exist.")
+        target.mkdir()
+
+    def _move(self, path: str, destination: str) -> None:
+        space = self._space()
+        space.require_writable(path)
+        space.require_writable(destination)
+        source = space.resolve(path)
+        target = space.resolve_new(destination)
+        if target.exists():
+            raise PathDenied("The destination already exists.")
+        source.rename(target)
+
+    def _delete(self, path: str) -> None:
+        space = self._space()
+        space.require_writable(path)
+        if space.is_root(path):
+            raise PathDenied("A mount root cannot be deleted.")
+        target = space.resolve(path)
+        if target.is_dir():
+            if any(target.iterdir()):
+                raise PathDenied("The folder is not empty.")
+            target.rmdir()
+            return
+        target.unlink()
 
     async def _call_tool(self, command: str, args: dict[str, Any]) -> dict[str, Any]:
         name = str(args.get("name", ""))
