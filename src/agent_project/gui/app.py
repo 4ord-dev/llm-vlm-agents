@@ -223,6 +223,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._narrow = False
         self._last_section = SECTION_CHATS
         self._handles_connected = False
+        self._shown_once = False
         self._painted_since_show = False
         self._reveal = FirstFrameReveal(self, key_of=lambda: self._glass.is_key(self))
         self._safe_top: int | None = None
@@ -461,10 +462,12 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         paint_debug.log("showEvent")
         paint_debug.log_native(self)
         paint_debug.log_native_timeline(self)
-        self._painted_since_show = False
-        QTimer.singleShot(GUI_PAINT_FALLBACK_MS, self, self._assume_painted)
         self._glass.make_key(self)
-        self._reveal.on_show()
+        if not self._shown_once:
+            self._shown_once = True
+            self._painted_since_show = False
+            QTimer.singleShot(GUI_PAINT_FALLBACK_MS, self, self._assume_painted)
+            self._reveal.on_show()
         self._update_safe_area()
         handle = self.windowHandle()
         if handle is not None and not self._handles_connected:
@@ -511,7 +514,6 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             return
         if was_minimised and not self.isMinimized():
             self._glass.make_key(self)
-            self._reveal.on_restore()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         if paint_debug.enabled():

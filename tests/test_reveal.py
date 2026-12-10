@@ -234,23 +234,6 @@ def test_the_reveal_gives_up_waiting_for_the_key_after_the_timeout(
     widget.close()
 
 
-def test_a_restore_hides_the_window_again_until_it_is_key(qapp, still_motion) -> None:
-    widget = QWidget()
-    widget.show()
-    key = {"on": True}
-    reveal = _armed(widget, lambda: key["on"])
-    reveal.on_show()
-    reveal.on_painted()
-    _wait(lambda: widget.windowOpacity() == 1.0)
-    key["on"] = False
-    reveal.on_restore()
-    assert widget.windowOpacity() == 0.0
-    key["on"] = True
-    _wait(lambda: widget.windowOpacity() == 1.0)
-    assert widget.windowOpacity() == 1.0
-    widget.close()
-
-
 def _restore_event():
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QWindowStateChangeEvent
@@ -262,7 +245,6 @@ def _hook_calls(make_window, monkeypatch) -> list[str]:
     window = make_window()
     calls: list[str] = []
     monkeypatch.setattr(window._glass, "make_key", lambda _w: calls.append("key"))
-    monkeypatch.setattr(window._reveal, "on_restore", lambda: calls.append("restore"))
     window.changeEvent(_restore_event())
     return calls
 
@@ -271,7 +253,7 @@ def test_a_restore_runs_the_hooks(make_window, monkeypatch) -> None:
     from agent_project.consts import GUI_NO_RESTORE_HOOKS_ENV
 
     monkeypatch.delenv(GUI_NO_RESTORE_HOOKS_ENV, raising=False)
-    assert _hook_calls(make_window, monkeypatch) == ["key", "restore"]
+    assert _hook_calls(make_window, monkeypatch) == ["key"]
 
 
 def test_the_bisect_switch_skips_the_restore_hooks(make_window, monkeypatch) -> None:
@@ -279,3 +261,22 @@ def test_the_bisect_switch_skips_the_restore_hooks(make_window, monkeypatch) -> 
 
     monkeypatch.setenv(GUI_NO_RESTORE_HOOKS_ENV, "1")
     assert _hook_calls(make_window, monkeypatch) == []
+
+
+def test_a_second_show_does_not_touch_the_window_opacity(
+    make_window, monkeypatch
+) -> None:
+    window = make_window()
+    window.show()
+    opacities: list[float] = []
+    original = window.setWindowOpacity
+    monkeypatch.setattr(
+        window, "setWindowOpacity", lambda v: (opacities.append(v), original(v))
+    )
+    window._reveal._armed = True
+    window._painted_since_show = True
+    window.hide()
+    window.show()
+    assert opacities == []
+    assert window._painted_since_show
+    assert window.windowOpacity() == 1.0

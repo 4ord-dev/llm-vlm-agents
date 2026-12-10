@@ -17,7 +17,6 @@ from agent_project.consts import (
     GUI_REVEAL_FADE_MS,
     GUI_REVEAL_FRAMES,
     GUI_REVEAL_KEY_TIMEOUT_MS,
-    GUI_REVEAL_RESTORE_FADE_MS,
     GUI_REVEAL_TIMEOUT_MS,
 )
 from agent_project.gui import paint_debug
@@ -40,7 +39,6 @@ class FirstFrameReveal(QObject):
         self._window = window
         self._key_of = key_of or (lambda: True)
         self._waiting_since = 0.0
-        self._fade_ms = GUI_REVEAL_FADE_MS
         self._armed = (
             QGuiApplication.platformName() == NATIVE_GLASS_PLATFORM
             if armed is None
@@ -51,23 +49,13 @@ class FirstFrameReveal(QObject):
 
     def on_show(self) -> None:
         """Hide the pixels (opacity 0) until the first paint has happened."""
-        self._begin(GUI_REVEAL_FADE_MS)
-
-    def on_restore(self) -> None:
-        """Back from the Dock: the content is still there, so wait only for the key."""
-        if self._begin(GUI_REVEAL_RESTORE_FADE_MS):
-            self.on_painted()
-
-    def _begin(self, fade_ms: int) -> bool:
         if not self._armed or self._waiting:
-            return False
-        self._fade_ms = fade_ms
+            return
         self._waiting_since = time.monotonic()
         self._waiting = True
         self._frames = 0
         self._set_opacity(0.0)
         QTimer.singleShot(GUI_REVEAL_TIMEOUT_MS, self, self._give_up)
-        return True
 
     def _set_opacity(self, value: float) -> None:
         paint_debug.log(f"reveal: setWindowOpacity({value:.2f})", caller=True)
@@ -108,6 +96,6 @@ class FirstFrameReveal(QObject):
             0.0,
             1.0,
             self._set_opacity,
-            self._fade_ms,
+            GUI_REVEAL_FADE_MS,
             key="reveal",
         )
