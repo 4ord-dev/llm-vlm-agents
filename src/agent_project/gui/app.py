@@ -797,9 +797,9 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             return
         open_actions.open_host(target.host)
 
-    def _finish_run(self, steps: int) -> None:
+    def _finish_run(self, steps: int, answered: bool = False) -> None:
         if self._activity is not None:
-            self._activity.finish(steps, self._elapsed())
+            self._activity.finish(steps, self._elapsed(), answered)
             self._activity = None
         self._set_busy(False)
         self._expire_open_print_cards()
@@ -833,7 +833,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def _show_answer(self, result: AgentResult) -> None:
         self._cosmetic_failed = False
-        self._finish_run(result.steps)
+        self._finish_run(result.steps, answered=bool(result.answer.strip()))
         self._cosmetic(
             self._log.add_agent,
             result.answer,
@@ -861,7 +861,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def _show_cancelled(self, result: AgentResult) -> None:
         """A stopped run still keeps the cards it already showed."""
-        self._finish_run(result.steps)
+        self._finish_run(result.steps, answered=bool(result.answer.strip()))
         self._save_turn(
             result.answer, list(result.cited_paths), list(result.image_fields)
         )

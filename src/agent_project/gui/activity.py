@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QLabel, QToolButton, QVBoxLayout
 
 from agent_project.consts import (
+    GUI_ANSWER_ROW,
     GUI_COLLAPSED_ARROW,
     GUI_PILL_ARROW,
     GUI_STEPS_ACTIVE_TITLE,
@@ -104,7 +105,13 @@ class ActivityPanel(QFrame):
         self._rows.append((name, label))
         self._body_layout.addWidget(label)
 
-    def finish(self, steps: int, elapsed_s: float) -> None:
+    def finish(self, steps: int, elapsed_s: float, answered: bool = False) -> None:
+        """End the run; the model call that wrote the answer gets its own row."""
+        if answered:
+            label = QLabel(f"{_DONE} {GUI_ANSWER_ROW} · {STATUS_OK}")
+            label.setObjectName("activity-row")
+            self._rows.append((GUI_ANSWER_ROW, label))
+            self._body_layout.addWidget(label)
         self._finished = True
         self._step = steps
         self._elapsed_s = elapsed_s

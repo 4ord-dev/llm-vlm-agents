@@ -337,3 +337,40 @@ def test_a_new_chat_after_a_finished_one_keeps_both_entries(qapp, make_window) -
     _wait_for(qapp, lambda: not window._chat.busy and len(_titles(window)) == 2)
     assert sorted(_titles(window)) == ["hello", "second"]
     assert len(window._chat_list.chat_ids()) == 2
+
+
+ANSWER_STEPS = 5
+
+
+def _four_step_panel(qapp):
+    panel = gui_app.ActivityPanel()
+    for index in range(ANSWER_STEPS - 1):
+        panel.add_calls(["read_file"])
+        panel.finish_call("read_file", {"path": f"/data/{index}.md"}, '{"status":"ok"}')
+    return panel
+
+
+def test_the_answer_is_counted_as_a_step_row(qapp) -> None:
+    panel = _four_step_panel(qapp)
+    panel.finish(ANSWER_STEPS, 3.0, answered=True)
+    rows = panel.row_texts()
+    assert len(rows) == ANSWER_STEPS
+    assert rows[-1].startswith("✓ answer")
+    assert f"{ANSWER_STEPS} steps" in panel._header.text()
+    panel.deleteLater()
+
+
+def test_a_run_without_an_answer_adds_no_row(qapp) -> None:
+    panel = _four_step_panel(qapp)
+    panel.finish(ANSWER_STEPS, 3.0)
+    assert len(panel.row_texts()) == ANSWER_STEPS - 1
+    panel.deleteLater()
+
+
+def test_an_error_run_adds_no_answer_row(qapp, make_window) -> None:
+    window = make_window([])
+    window._prompt.setText("hi")
+    window._send()
+    _wait_for(qapp, lambda: bool(window.findChildren(ErrorBubble)))
+    panel = window._log.findChildren(gui_app.ActivityPanel)[0]
+    assert not [row for row in panel.row_texts() if "answer" in row]
