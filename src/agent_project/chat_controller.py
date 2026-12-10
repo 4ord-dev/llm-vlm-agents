@@ -45,6 +45,7 @@ from agent_project.session import (
 )
 from agent_project.settings import AppSettings, client_from_settings, endpoint_of
 from agent_project.settings_store import save_settings
+from agent_project.usage_log import set_workspace
 
 
 def _single_action(setting: str, has_images: bool) -> bool:
@@ -144,6 +145,7 @@ class ChatController:
         self._client = client
         self._settings = settings
         self._scope = scope
+        self._publish_workspace()
         self._store = self._build_store()
         self._busy = False
         self.save_notice = ""
@@ -213,8 +215,14 @@ class ChatController:
         """The shared spool and the owner's printing setting."""
         return PrintContext(print_spool(), self._settings.print_permission)
 
+    def _publish_workspace(self) -> None:
+        """Tell the usage log which workspace the next model call belongs to."""
+        directory = self._scope.workspace_dir
+        set_workspace("" if directory is None else str(directory.resolve()))
+
     def set_scope(self, scope: RuntimeScope) -> None:
         self._scope = scope
+        self._publish_workspace()
         self._trace_override = None
         self._store = self._build_store()
         self._client = None
