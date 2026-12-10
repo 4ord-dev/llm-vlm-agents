@@ -1,5 +1,5 @@
 {
-  "model": "NextBit / google/gemma-4-26b-a4b-it",
+  "model": "Darkbloom / google/gemma-4-26b-a4b-it",
   "questions": 13,
   "retrieval_hits": 8,
   "answerable": 9,
@@ -10,7 +10,7 @@
   "second_search_ok": 3,
   "second_search_runs": 3,
   "rules_second_search_ok": false,
-  "prompt_tokens": 45320,
-  "completion_tokens": 4637,
-  "cost_usd": 0.00380018286
+  "prompt_tokens": 46115,
+  "completion_tokens": 4366,
+  "cost_usd": 0.0044042817
 }
