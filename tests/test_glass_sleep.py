@@ -14,8 +14,9 @@ LEVEL_STEPS = 20
 WATCHDOG_MS = 30
 
 
-def _sleep(qapp, still_motion, stage_manager: bool = True):
+def _sleep(qapp, still_motion, stage_manager: bool = True, state=None):
     window = QWidget()
+    state = state if state is not None else {"key": True, "occluded": False}
     levels: list[float] = []
     minimized: list[int] = []
     sleep = GlassSleep(
@@ -23,6 +24,8 @@ def _sleep(qapp, still_motion, stage_manager: bool = True):
         set_level=levels.append,
         miniaturize=lambda: minimized.append(len(levels)),
         stage_manager=lambda: stage_manager,
+        is_key=lambda: state["key"],
+        is_occluded=lambda: state["occluded"],
     )
     return window, sleep, levels, minimized
 
@@ -146,7 +149,7 @@ def test_a_sleeping_glass_wakes_on_any_key_even_without_the_flag(
     window.deleteLater()
 
 
-def test_it_listens_for_the_two_notifications(qapp, still_motion) -> None:
+def test_it_listens_for_the_four_notifications(qapp, still_motion) -> None:
     class Center:
         def __init__(self) -> None:
             self.names: list[str] = []
@@ -163,6 +166,8 @@ def test_it_listens_for_the_two_notifications(qapp, still_motion) -> None:
     assert set(center.names) == {
         "NSWindowDidDeminiaturizeNotification",
         NATIVE_BECOME_KEY,
+        "NSWindowDidResignKeyNotification",
+        "NSWindowDidChangeOcclusionStateNotification",
     }
     window.deleteLater()
 
@@ -194,5 +199,57 @@ def test_deminiaturize_cancels_a_pending_stage_manager_wait(qapp, still_motion) 
     sleep.on_become_key()
     assert levels[-1] == 1.0
     sleep.on_deminiaturize()
+    assert levels[-1] == 0.0
+    window.deleteLater()
+
+
+def _parked_state() -> dict[str, bool]:
+    return {"key": False, "occluded": True}
+
+
+def test_parking_greys_the_window_without_minimising_and_wakes_after_550(
+    qapp, still_motion
+) -> None:
+    window, sleep, levels, minimized = _sleep(qapp, still_motion, state=_parked_state())
+    sleep.on_resign_key()
+    assert levels[-1] == 1.0
+    assert minimized == []
+    sleep.on_become_key()
+    QTest.qWait(GLASS_WAKE_DELAY_SM_MS // 2)
+    assert levels[-1] == 1.0
+    QTest.qWait(WAKE_WAIT_MS)
+    assert levels[-1] == 0.0
+    assert levels.count(0.0) == 1
+    window.deleteLater()
+
+
+def test_resigning_key_without_stage_manager_changes_nothing(
+    qapp, still_motion
+) -> None:
+    window, sleep, levels, _minimized = _sleep(
+        qapp, still_motion, stage_manager=False, state=_parked_state()
+    )
+    sleep.on_resign_key()
+    assert levels == []
+    window.deleteLater()
+
+
+def test_resigning_key_while_still_visible_changes_nothing(qapp, still_motion) -> None:
+    state = {"key": False, "occluded": False}
+    window, sleep, levels, _minimized = _sleep(qapp, still_motion, state=state)
+    sleep.on_resign_key()
+    sleep.on_occlusion_changed()
+    assert levels == []
+    window.deleteLater()
+
+
+def test_occlusion_turning_visible_wakes_a_parked_window(qapp, still_motion) -> None:
+    state = _parked_state()
+    window, sleep, levels, _minimized = _sleep(qapp, still_motion, state=state)
+    sleep.on_occlusion_changed()
+    assert levels[-1] == 1.0
+    state["occluded"] = False
+    sleep.on_occlusion_changed()
+    QTest.qWait(WAKE_WAIT_MS)
     assert levels[-1] == 0.0
     window.deleteLater()

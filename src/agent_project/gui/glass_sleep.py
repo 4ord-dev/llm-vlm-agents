@@ -23,11 +23,14 @@ from agent_project.consts import (
     GLASS_WAKE_MS,
     NATIVE_DID_DEMINIATURIZE,
     NS_WINDOW_MINIATURIZE_BUTTON,
+    NS_WINDOW_OCCLUSION_VISIBLE,
 )
 from agent_project.gui import paint_debug
 from agent_project.gui.motion import animate
 
 NATIVE_BECOME_KEY = "NSWindowDidBecomeKeyNotification"
+NATIVE_RESIGN_KEY = "NSWindowDidResignKeyNotification"
+NATIVE_OCCLUSION = "NSWindowDidChangeOcclusionStateNotification"
 SLEEP_KEY = "glass-sleep"
 MINIMIZE_SHORTCUT = "Ctrl+M"
 STAGE_MANAGER_DOMAIN = "com.apple.WindowManager"
@@ -44,12 +47,17 @@ class GlassSleep(QObject):
         set_level: Callable[[float], None],
         miniaturize: Callable[[], None],
         stage_manager: Callable[[], bool],
+        is_key: Callable[[], bool] = lambda: True,
+        is_occluded: Callable[[], bool] = lambda: False,
     ) -> None:
         super().__init__(window)
         self._window = window
         self._set_level = set_level
         self._miniaturize = miniaturize
         self._stage_manager = stage_manager
+        self._is_key = is_key
+        self._is_occluded = is_occluded
+        self._parked_by_sm = False
         self._level = 0.0
         self._minimized_by_us = False
         self._wake_pending = False
@@ -75,16 +83,39 @@ class GlassSleep(QObject):
             return
         self._minimized_by_us = True
         paint_debug.log("glass: sleep start")
+        self._fade_to_grey(self._slept)
+
+    def _fade_to_grey(self, on_done: Callable[[], None] | None) -> None:
         animate(
             self,
             self._level,
             1.0,
             self._apply,
             GLASS_SLEEP_MS,
-            on_done=self._slept,
+            on_done=on_done,
             key=SLEEP_KEY,
             easing=QEasingCurve.Type.InOutSine,
         )
+
+    def on_resign_key(self) -> None:
+        """Stage Manager parks a window without minimising it: grey it ourselves."""
+        self._check_parked()
+
+    def on_occlusion_changed(self) -> None:
+        """Parked windows turn occluded; coming back turns them visible again."""
+        if self._parked_by_sm and not self._is_occluded():
+            self._schedule_wake(GLASS_WAKE_DELAY_SM_MS, "occlusion")
+            return
+        self._check_parked()
+
+    def _check_parked(self) -> None:
+        if self._minimized_by_us or self._parked_by_sm or self._level > 0.0:
+            return
+        if self._is_key() or not self._is_occluded() or not self._stage_manager():
+            return
+        self._parked_by_sm = True
+        paint_debug.log("glass: parked by Stage Manager, sleep start")
+        self._fade_to_grey(None)
 
     def _slept(self) -> None:
         paint_debug.log("glass: sleep done")
@@ -97,6 +128,9 @@ class GlassSleep(QObject):
 
     def on_become_key(self) -> None:
         """Key can arrive before deminiaturize, so Stage Manager decides the wait."""
+        if self._parked_by_sm:
+            self._schedule_wake(GLASS_WAKE_DELAY_SM_MS, "becomeKey")
+            return
         if self._minimized_by_us:
             delay = GLASS_WAKE_DELAY_SM_MS if self._stage_manager() else 0
             self._schedule_wake(delay, "becomeKey")
@@ -123,6 +157,7 @@ class GlassSleep(QObject):
         self._wake_timer.stop()
         self._wake_pending = False
         self._minimized_by_us = False
+        self._parked_by_sm = False
         if self._level <= 0.0:
             return
         paint_debug.log("glass: wake start")
@@ -142,11 +177,20 @@ class GlassSleep(QObject):
         self._waking = False
         paint_debug.log("glass: wake done")
 
+    def _on_native(self, name: str, native) -> None:
+        paint_debug.log(f"glass: native {name} {_occlusion_note(native)}")
+        if name == "resignKey":
+            self.on_resign_key()
+            return
+        self.on_occlusion_changed()
+
     def observe(self, center, native) -> list[object]:
         """Listen for the notifications that wake the glass."""
         handlers = {
             NATIVE_DID_DEMINIATURIZE: lambda _n: self.on_deminiaturize(),
             NATIVE_BECOME_KEY: lambda _n: self.on_become_key(),
+            NATIVE_RESIGN_KEY: lambda _n: self._on_native("resignKey", native),
+            NATIVE_OCCLUSION: lambda _n: self._on_native("occlusion", native),
         }
         return [
             center.addObserverForName_object_queue_usingBlock_(
@@ -154,6 +198,13 @@ class GlassSleep(QObject):
             )
             for name, handler in handlers.items()
         ]
+
+
+def _occlusion_note(native) -> str:
+    try:
+        return f"occlusion={native.occlusionState()} mini={native.isMiniaturized()}"
+    except Exception:  # noqa: BLE001 - the note is only for the debug ledger
+        return "occlusion=?"
 
 
 def stage_manager_enabled(foundation) -> bool:
@@ -182,6 +233,8 @@ def install_glass_sleep(window, glass):
         set_level=window.set_sleep_level,
         miniaturize=lambda: native.miniaturize_(None),
         stage_manager=lambda: stage_manager_enabled(foundation),
+        is_key=lambda: bool(native.isKeyWindow()),
+        is_occluded=lambda: not (native.occlusionState() & NS_WINDOW_OCCLUSION_VISIBLE),
     )
     sleep._tokens = sleep.observe(
         foundation.NSNotificationCenter.defaultCenter(), native
