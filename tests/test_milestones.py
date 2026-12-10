@@ -11,12 +11,14 @@ from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QMessageBox
 
 from agent_project.consts import (
+    LIVE_STOP_ERROR,
+    MILESTONE_LATENCY_UNKNOWN,
     MILESTONE_RESULT_KIND_LIVE,
     MILESTONE_RESULT_KIND_RAG,
     MILESTONE_RESULT_KIND_VISION,
     MILESTONE_SUITE_LIVE,
 )
-from agent_project.gui.milestones import MilestonesDialog
+from agent_project.gui.milestones import MilestonesDialog, result_cells, trace_cells
 from agent_project.gui.presenter import scale_fonts
 from agent_project.gui.suite_runner import SuiteRunner
 from agent_project.gui.theme import TOKENS, FontSizes

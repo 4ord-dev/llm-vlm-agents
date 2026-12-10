@@ -34,6 +34,7 @@ from agent_project.consts import (
     MILESTONE_DONE,
     MILESTONE_ESTIMATE_UNKNOWN,
     MILESTONE_FREE_BADGE,
+    MILESTONE_LATENCY_UNKNOWN,
     MILESTONE_LOG_MAX_LINES,
     MILESTONE_PAID_BADGE,
     MILESTONE_REPORT_FILES,
@@ -91,7 +92,7 @@ def result_cells(row: ResultRow) -> tuple[str, ...]:
         "yes" if row.passed else "no",
         str(row.tokens),
         f"${row.cost_usd:.4f}",
-        f"{row.latency_ms} ms",
+        _latency_text(row.latency_ms),
     )
 
 
@@ -102,8 +103,14 @@ def trace_cells(row: TraceRow) -> tuple[str, ...]:
         row.status,
         str(row.tokens),
         f"${row.cost_usd:.4f}",
-        f"{row.latency_ms} ms",
+        _latency_text(row.latency_ms),
     )
+
+
+def _latency_text(latency_ms: int | None) -> str:
+    if latency_ms is None:
+        return MILESTONE_LATENCY_UNKNOWN
+    return f"{latency_ms} ms"
 
 
 class MilestonesDialog(QDialog):

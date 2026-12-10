@@ -256,3 +256,101 @@ def test_showing_twice_never_prepares_the_window_again(make_window, qapp) -> Non
     window.show()
     qapp.processEvents()
     assert library.prepared == 1
+
+
+class _FakeCenter:
+    def __init__(self) -> None:
+        self.handlers: dict[str, object] = {}
+
+    def addObserverForName_object_queue_usingBlock_(  # noqa: N802 - Cocoa naming
+        self, name, source, queue, handler
+    ):
+        self.handlers[name] = handler
+        return name
+
+
+def _ledger(monkeypatch, capsys):
+    from agent_project.consts import GUI_DEBUG_PAINT_ENV
+    from agent_project.gui import paint_debug
+
+    monkeypatch.setenv(GUI_DEBUG_PAINT_ENV, "1")
+    center = _FakeCenter()
+    native = SimpleNamespace(
+        occlusionState=lambda: 8194,
+        isKeyWindow=lambda: True,
+        isMiniaturized=lambda: False,
+    )
+    sampled: list[tuple] = []
+    monkeypatch.setattr(
+        paint_debug,
+        "log_native_timeline",
+        lambda window, reason="show", span_ms=0: sampled.append((reason, span_ms)),
+    )
+    window = QWidget()
+    ledger = paint_debug.install_native_ledger(window, center=center, native=native)
+    return ledger, center, sampled, window
+
+
+def test_the_native_ledger_observes_exactly_the_named_notifications(
+    monkeypatch, capsys
+) -> None:
+    from agent_project.consts import (
+        GUI_NATIVE_RESTORE_SPAN_MS,
+        NATIVE_APP_NOTIFICATIONS,
+        NATIVE_WINDOW_NOTIFICATIONS,
+    )
+
+    ledger, center, sampled, window = _ledger(monkeypatch, capsys)
+    assert ledger is not None
+    assert set(center.handlers) == {
+        *NATIVE_WINDOW_NOTIFICATIONS,
+        *NATIVE_APP_NOTIFICATIONS,
+    }
+    capsys.readouterr()
+    for name, handler in center.handlers.items():
+        handler(None)
+        assert capsys.readouterr().err.count(name) == 1
+    handler = center.handlers["NSWindowDidDeminiaturizeNotification"]
+    handler(None)
+    assert sampled.count(("restore", GUI_NATIVE_RESTORE_SPAN_MS)) == 2
+    window.deleteLater()
+
+
+def test_the_native_ledger_is_off_without_the_switch_or_cocoa(
+    monkeypatch, qapp
+) -> None:
+    from agent_project.consts import GUI_DEBUG_PAINT_ENV
+    from agent_project.gui import paint_debug
+
+    window = QWidget()
+    monkeypatch.delenv(GUI_DEBUG_PAINT_ENV, raising=False)
+    assert paint_debug.install_native_ledger(window, center=_FakeCenter()) is None
+    monkeypatch.setenv(GUI_DEBUG_PAINT_ENV, "1")
+    assert paint_debug.install_native_ledger(window) is None
+    window.deleteLater()
+
+
+def test_a_log_line_can_name_its_caller(monkeypatch, capsys) -> None:
+    from agent_project.consts import GUI_DEBUG_PAINT_ENV
+    from agent_project.gui import paint_debug
+
+    monkeypatch.setenv(GUI_DEBUG_PAINT_ENV, "1")
+    paint_debug.log("hello", caller=True)
+    assert "<- test_glass_status.py:" in capsys.readouterr().err
+
+
+def test_the_snapshot_survives_a_view_without_a_layer(monkeypatch) -> None:
+    from agent_project.gui import paint_debug
+
+    class Bare:
+        def alphaValue(self) -> float:  # noqa: N802
+            return 1.0
+
+        def material(self) -> int:
+            return 21
+
+        def blendingMode(self) -> int:  # noqa: N802
+            return 0
+
+    text = paint_debug._describe_view(Bare())
+    assert "material=21" in text and "blending=0" in text

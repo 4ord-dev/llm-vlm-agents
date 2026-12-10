@@ -185,6 +185,9 @@ def rag_summary(
         "prompt_tokens": sum(row["prompt_tokens"] for row in flat),
         "completion_tokens": sum(row["completion_tokens"] for row in flat),
         "cost_usd": sum(row["cost_usd"] for row in flat),
+        "avg_latency_ms": (
+            sum(row["latency_ms"] for row in flat) / len(flat) if flat else None
+        ),
     }
 
 

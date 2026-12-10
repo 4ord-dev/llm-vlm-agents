@@ -329,6 +329,7 @@ class GlassController:
 
     @staticmethod
     def _keep_active(window: QWidget) -> None:
+        paint_debug.log("glass: _keep_active", caller=True)
         if QGuiApplication.platformName() != GLASS_NATIVE_PLATFORM:
             return
         try:
@@ -363,7 +364,7 @@ class GlassController:
             if appkit.NSApp.isActive() and native.isKeyWindow():
                 paint_debug.log("glass: make_key skipped, already key")
                 return
-            paint_debug.log("glass: make_key")
+            paint_debug.log("glass: make_key", caller=True)
             appkit.NSApp.activateIgnoringOtherApps_(True)
             native.makeKeyAndOrderFront_(None)
         except Exception:  # noqa: BLE001 - the window is simply shown as before
@@ -399,6 +400,8 @@ class GlassController:
             host.addSubview_positioned_relativeTo_(effect, NS_WINDOW_BELOW, content)
             native.setOpaque_(False)
             native.setBackgroundColor_(appkit.NSColor.clearColor())
+            if paint_debug.no_shadow():
+                native.setHasShadow_(False)
         except Exception:  # noqa: BLE001 - keep the painted gradient
             return False
         self._fallback_view = effect
@@ -406,7 +409,7 @@ class GlassController:
 
     def set_alpha(self, window: QWidget, alpha: float) -> bool:
         """Set alphaValue on the native glass views; False when none were reached."""
-        paint_debug.log(f"glass: set_alpha {alpha:.2f}")
+        paint_debug.log(f"glass: set_alpha {alpha:.2f}", caller=True)
         if not self.window_active or sys.platform != "darwin":
             return False
         if QGuiApplication.platformName() != GLASS_NATIVE_PLATFORM:

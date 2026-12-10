@@ -249,3 +249,33 @@ def test_a_restore_hides_the_window_again_until_it_is_key(qapp, still_motion) ->
     _wait(lambda: widget.windowOpacity() == 1.0)
     assert widget.windowOpacity() == 1.0
     widget.close()
+
+
+def _restore_event():
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QWindowStateChangeEvent
+
+    return QWindowStateChangeEvent(Qt.WindowState.WindowMinimized)
+
+
+def _hook_calls(make_window, monkeypatch) -> list[str]:
+    window = make_window()
+    calls: list[str] = []
+    monkeypatch.setattr(window._glass, "make_key", lambda _w: calls.append("key"))
+    monkeypatch.setattr(window._reveal, "on_restore", lambda: calls.append("restore"))
+    window.changeEvent(_restore_event())
+    return calls
+
+
+def test_a_restore_runs_the_hooks(make_window, monkeypatch) -> None:
+    from agent_project.consts import GUI_NO_RESTORE_HOOKS_ENV
+
+    monkeypatch.delenv(GUI_NO_RESTORE_HOOKS_ENV, raising=False)
+    assert _hook_calls(make_window, monkeypatch) == ["key", "restore"]
+
+
+def test_the_bisect_switch_skips_the_restore_hooks(make_window, monkeypatch) -> None:
+    from agent_project.consts import GUI_NO_RESTORE_HOOKS_ENV
+
+    monkeypatch.setenv(GUI_NO_RESTORE_HOOKS_ENV, "1")
+    assert _hook_calls(make_window, monkeypatch) == []

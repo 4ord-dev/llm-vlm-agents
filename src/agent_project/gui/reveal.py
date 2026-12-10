@@ -70,7 +70,7 @@ class FirstFrameReveal(QObject):
         return True
 
     def _set_opacity(self, value: float) -> None:
-        paint_debug.log(f"reveal: setWindowOpacity({value:.2f})")
+        paint_debug.log(f"reveal: setWindowOpacity({value:.2f})", caller=True)
         self._window.setWindowOpacity(value)
 
     def on_painted(self) -> None:

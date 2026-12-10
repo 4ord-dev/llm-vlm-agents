@@ -645,6 +645,28 @@ GUI_REVEAL_FRAMES = 2
 GUI_REVEAL_TIMEOUT_MS = 1500
 GUI_PAINT_FALLBACK_MS = 150
 GUI_NATIVE_SAMPLE_MS = 8
+GUI_NATIVE_RESTORE_SPAN_MS = 1000
+GUI_RESTORE_PREFIX_SPAN_MS = 1500
+GUI_NO_RESTORE_HOOKS_ENV = "AGENTIC_NO_RESTORE_HOOKS"
+GUI_NO_SHADOW_ENV = "AGENTIC_NO_SHADOW"
+NATIVE_WINDOW_NOTIFICATIONS = (
+    "NSWindowWillMiniaturizeNotification",
+    "NSWindowDidMiniaturizeNotification",
+    "NSWindowDidDeminiaturizeNotification",
+    "NSWindowDidBecomeKeyNotification",
+    "NSWindowDidResignKeyNotification",
+    "NSWindowDidBecomeMainNotification",
+    "NSWindowDidResignMainNotification",
+    "NSWindowDidChangeOcclusionStateNotification",
+    "NSWindowDidChangeBackingPropertiesNotification",
+    "NSWindowDidChangeScreenNotification",
+)
+NATIVE_APP_NOTIFICATIONS = (
+    "NSApplicationDidBecomeActiveNotification",
+    "NSApplicationDidResignActiveNotification",
+)
+NATIVE_DID_MINIATURIZE = "NSWindowDidMiniaturizeNotification"
+NATIVE_DID_DEMINIATURIZE = "NSWindowDidDeminiaturizeNotification"
 GUI_NATIVE_SAMPLE_SPAN_MS = 1500
 GUI_NO_MAKE_KEY_ENV = "AGENTIC_NO_MAKE_KEY"
 GUI_NO_ANIM_NONE_ENV = "AGENTIC_NO_ANIM_NONE"
@@ -933,6 +955,7 @@ MILESTONE_RESULT_COLUMNS = (
     "Latency",
 )
 MILESTONE_TRACE_COLUMNS = ("Event", "Tool", "Status", "Tokens", "Cost", "Latency")
+MILESTONE_LATENCY_UNKNOWN = "—"
 MILESTONE_PAID_BADGE = "paid"
 MILESTONE_FREE_BADGE = "free"
 MILESTONE_CONFIRM_PAID = (

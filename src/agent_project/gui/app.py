@@ -434,7 +434,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         app = QApplication.instance()
         qss = build_qss(TOKENS)
         if app is not None and qss != app.styleSheet():
-            paint_debug.log("app.setStyleSheet (changed)")
+            paint_debug.log("app.setStyleSheet (changed)", caller=True)
             app.setStyleSheet(qss)
         self._apply_translucency(intensity)
         self._glass.set_alpha(self, native_alpha(intensity))
@@ -475,6 +475,13 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             )
             if paint_debug.enabled():
                 handle.installEventFilter(paint_debug.ExposeLogger(self))
+                handle.windowStateChanged.connect(
+                    lambda state: paint_debug.log(f"QWindow windowStateChanged {state}")
+                )
+                handle.visibilityChanged.connect(
+                    lambda vis: paint_debug.log(f"QWindow visibilityChanged {vis}")
+                )
+            paint_debug.install_native_ledger(self)
         if not self._glass.activate(self, TOKENS.radii.window):
             return
         paint_debug.log("glass: activate done")
@@ -490,16 +497,26 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def changeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().changeEvent(event)
+        if event.type() in (QEvent.Type.ActivationChange, QEvent.Type.WindowActivate):
+            paint_debug.log(
+                f"changeEvent {event.type().name} active={self.isActiveWindow()}"
+            )
+            return
         if event.type() != QEvent.Type.WindowStateChange:
             return
         paint_debug.log(f"changeEvent WindowStateChange {self.windowState()}")
         paint_debug.log_native_timeline(self, "state change")
         was_minimised = bool(event.oldState() & Qt.WindowState.WindowMinimized)
+        if paint_debug.no_restore_hooks():
+            return
         if was_minimised and not self.isMinimized():
             self._glass.make_key(self)
             self._reveal.on_restore()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
+        if paint_debug.enabled():
+            veil = self._glass.window_active and not self._solid_look
+            paint_debug.log(f"paint: veil={veil} rect={self.width()}x{self.height()}")
         if not self._painted_since_show:
             self._painted_since_show = True
             paint_debug.log("first paint after show")

@@ -9,6 +9,7 @@ from statistics import fmean
 from typing import Any
 
 from agent_project.consts import (
+    LIVE_STOP_ERROR,
     MILESTONE_RESULT_KIND_LIVE,
     MILESTONE_RESULT_KIND_RAG,
     MILESTONE_RESULT_KIND_VISION,
@@ -25,7 +26,7 @@ class ResultRow:
     passed: bool
     tokens: int
     cost_usd: float
-    latency_ms: int
+    latency_ms: int | None
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,26 @@ class TraceRow:
     status: str
     tokens: int
     cost_usd: float
-    latency_ms: int
+    latency_ms: int | None
+
+
+def _known_latency(raw: Any) -> int | None:
+    """A missing measurement stays missing; a number is whole milliseconds."""
+    if raw is None:
+        return None
+    return round(raw)
+
+
+def _mean_latency(runs: list[Any]) -> int | None:
+    """Mean latency of the runs that finished. None when every run errored."""
+    timed = [
+        run
+        for run in runs
+        if isinstance(run, dict) and run.get("stop_reason") != LIVE_STOP_ERROR
+    ]
+    if not timed:
+        return None
+    return round(fmean(float(run.get("latency_ms") or 0) for run in timed))
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -62,7 +82,7 @@ def _vision_rows(data: dict[str, Any]) -> list[ResultRow]:
                 passed=bool(row.get("ok")),
                 tokens=round(tokens),
                 cost_usd=float(row.get("avg_cost_usd", 0.0)),
-                latency_ms=round(row.get("avg_latency_ms", 0)),
+                latency_ms=_known_latency(row.get("avg_latency_ms")),
             )
         )
     return rows
@@ -83,7 +103,7 @@ def _live_rows(data: dict[str, Any]) -> list[ResultRow]:
                 passed=good == len(runs),
                 tokens=round(fmean(run.get("total_tokens", 0) for run in runs)),
                 cost_usd=fmean(run.get("cost_usd", 0.0) for run in runs),
-                latency_ms=round(fmean(run.get("latency_ms", 0) for run in runs)),
+                latency_ms=_mean_latency(runs),
             )
         )
     return rows
@@ -103,10 +123,16 @@ def _rag_rows(data: dict[str, Any]) -> list[ResultRow]:
     second_runs = data.get("second_search_runs", 0)
     return [
         ResultRow(
-            "retrieval", f"{answerable} found", f"{hits}", hits == answerable, 0, 0.0, 0
+            "retrieval",
+            f"{answerable} found",
+            f"{hits}",
+            hits == answerable,
+            0,
+            0.0,
+            None,
         ),
         ResultRow(
-            "answers, rules", f"{questions}", f"{rules}", rules == questions, 0, 0.0, 0
+            "answers, rules", f"{questions}", f"{rules}", rules == questions, 0, 0.0, None
         ),
         ResultRow(
             "answers, model (worst run)",
@@ -115,7 +141,7 @@ def _rag_rows(data: dict[str, Any]) -> list[ResultRow]:
             worst == questions,
             tokens,
             float(data.get("cost_usd", 0.0)),
-            0,
+            _known_latency(data.get("avg_latency_ms")),
         ),
         ResultRow(
             "second search",
@@ -124,7 +150,7 @@ def _rag_rows(data: dict[str, Any]) -> list[ResultRow]:
             second_ok == second_runs,
             0,
             0.0,
-            0,
+            None,
         ),
     ]
 
@@ -167,7 +193,7 @@ def load_trace_rows(path: Path) -> list[TraceRow]:
                     usage.get("total_tokens") or payload.get("total_tokens") or 0
                 ),
                 cost_usd=float(payload.get("cost_usd") or 0.0),
-                latency_ms=int(payload.get("latency_ms") or 0),
+                latency_ms=_known_latency(payload.get("latency_ms")),
             )
         )
     return rows
