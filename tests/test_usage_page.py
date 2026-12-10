@@ -86,3 +86,15 @@ def test_missing_tokens_render_as_a_dash(page) -> None:
     page.reload()
     assert page.table.item(0, PROMPT_COLUMN).text() == USAGE_NO_VALUE
     assert page.table.item(0, TOTAL_COLUMN).text() == USAGE_NO_VALUE
+
+
+def test_the_table_follows_the_selected_window(page) -> None:
+    _write(minutes_ago=5, total=1)
+    _write(minutes_ago=60 * 24 * 3, total=2)
+    _write(minutes_ago=60 * 24 * 40, total=3)
+    page.reload()
+    assert page.table.rowCount() == 2
+    page._period.setCurrentIndex(0)
+    assert page.table.rowCount() == 1
+    page._period.setCurrentIndex(2)
+    assert page.table.rowCount() == 2

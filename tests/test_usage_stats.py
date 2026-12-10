@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -13,7 +13,13 @@ from agent_project.consts import (
     USAGE_WEEK_BUCKETS,
 )
 from agent_project.usage_log import UsageRecord
-from agent_project.usage_stats import bucket, filter_records, nice_ceiling, table_rows
+from agent_project.usage_stats import (
+    bucket,
+    filter_records,
+    in_window,
+    nice_ceiling,
+    table_rows,
+)
 
 NOW = datetime(2026, 12, 9, 15, 0, tzinfo=UTC)
 TABLE_LIMIT = 2
@@ -41,56 +47,53 @@ def _at(moment: datetime, tokens: int | None = 1, workspace: str = "") -> UsageR
     )
 
 
-def test_sunday_and_monday_fall_in_different_weeks(utc_zone) -> None:
-    records = [
-        _at(datetime(2026, 12, 6, 23, 0, tzinfo=UTC), SUNDAY_TOKENS),
-        _at(datetime(2026, 12, 7, 0, 30, tzinfo=UTC), MONDAY_TOKENS),
-        _at(datetime(2020, 1, 1, tzinfo=UTC), SUNDAY_TOKENS),
-    ]
-    buckets = bucket(records, "week", now=NOW)
-    by_label = {item.label: item for item in buckets}
-    assert len(buckets) == USAGE_WEEK_BUCKETS
-    assert by_label["Nov 30"].tokens == SUNDAY_TOKENS
-    assert by_label["Nov 30"].calls == 1
-    assert by_label["Dec 7"].tokens == MONDAY_TOKENS
+def test_bucket_counts_are_24_7_and_30(utc_zone) -> None:
+    assert len(bucket([], "day", now=NOW)) == USAGE_DAY_BUCKETS == 24
+    assert len(bucket([], "week", now=NOW)) == USAGE_WEEK_BUCKETS == 7
+    assert len(bucket([], "month", now=NOW)) == USAGE_MONTH_BUCKETS == 30
+
+
+def test_day_bars_are_clock_hours_ending_with_the_current_one(utc_zone) -> None:
+    now = datetime(2026, 12, 10, 15, 40, tzinfo=UTC)
+    inside = _at(datetime(2026, 12, 10, 14, 59, tzinfo=UTC), SUNDAY_TOKENS)
+    current = _at(datetime(2026, 12, 10, 15, 5, tzinfo=UTC), MONDAY_TOKENS)
+    too_old = _at(datetime(2026, 12, 9, 15, 10, tzinfo=UTC), MONDAY_TOKENS)
+    future = _at(datetime(2026, 12, 10, 15, 50, tzinfo=UTC), MONDAY_TOKENS)
+    buckets = bucket([inside, current, too_old, future], "day", now=now)
+    assert buckets[-1].start.hour == 15 and buckets[-1].label == "15:00"
+    assert buckets[-1].tokens == MONDAY_TOKENS
+    assert buckets[-2].label == "14:00" and buckets[-2].tokens == SUNDAY_TOKENS
+    assert buckets[0].label == "16:00"
+    assert buckets[-1].title == "15:00\u201316:00"
     assert sum(item.tokens for item in buckets) == SUNDAY_TOKENS + MONDAY_TOKENS
 
 
-def test_month_boundary_and_year_change(utc_zone) -> None:
-    now = datetime(2026, 2, 15, 12, tzinfo=UTC)
-    records = [
-        _at(datetime(2026, 1, 31, 23, 0, tzinfo=UTC), SUNDAY_TOKENS),
-        _at(datetime(2026, 2, 1, 0, 30, tzinfo=UTC), MONDAY_TOKENS),
-    ]
-    buckets = bucket(records, "month", now=now)
-    by_start = {item.start: item for item in buckets}
-    assert buckets[0].start == date(2025, 3, 1)
-    assert buckets[0].label == "Mar '25"
-    assert by_start[date(2025, 12, 1)].label == "Dec '25"
-    assert by_start[date(2026, 1, 1)].label == "Jan '26"
-    assert by_start[date(2026, 1, 1)].tokens == SUNDAY_TOKENS
-    assert by_start[date(2026, 2, 1)].label == "Feb"
-    assert by_start[date(2026, 2, 1)].tokens == MONDAY_TOKENS
+def test_a_call_24h_30m_ago_is_outside_the_day_window(utc_zone) -> None:
+    now = datetime(2026, 12, 10, 15, 40, tzinfo=UTC)
+    old = _at(now - timedelta(hours=24, minutes=30))
+    assert in_window([old], "day", now) == []
+    assert sum(item.calls for item in bucket([old], "day", now=now)) == 0
+
+
+def test_week_window_edges_use_local_dates(utc_zone) -> None:
+    now = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+    last = _at(datetime(2026, 12, 10, 1, 0, tzinfo=UTC), SUNDAY_TOKENS)
+    first = _at(datetime(2026, 12, 4, 0, 30, tzinfo=UTC), MONDAY_TOKENS)
+    before = _at(datetime(2026, 12, 3, 23, 30, tzinfo=UTC), MONDAY_TOKENS)
+    week = bucket([last, first, before], "week", now=now)
+    assert week[-1].label == "Dec 10" and week[-1].tokens == SUNDAY_TOKENS
+    assert week[0].label == "Dec 4" and week[0].tokens == MONDAY_TOKENS
+    month = bucket([last, first, before], "month", now=now)
+    assert month[-1].label == "Dec 10"
+    assert month[0].label == "Nov 11"
+    assert sum(item.tokens for item in month) == SUNDAY_TOKENS + 2 * MONDAY_TOKENS
 
 
 def test_empty_input_returns_a_full_zero_axis(utc_zone) -> None:
-    days = bucket([], "day", now=NOW)
-    assert len(days) == USAGE_DAY_BUCKETS
-    assert days[-1].label == "Wed 9"
-    assert all(item.tokens == 0 and item.calls == 0 for item in days)
-    assert len(bucket([], "week", now=NOW)) == USAGE_WEEK_BUCKETS
-    assert len(bucket([], "month", now=NOW)) == USAGE_MONTH_BUCKETS
-
-
-def test_a_day_just_outside_the_window_is_ignored(utc_zone) -> None:
-    now = datetime(2026, 12, 9, 12, tzinfo=UTC)
-    inside = _at(datetime(2026, 11, 26, 1, tzinfo=UTC), SUNDAY_TOKENS)
-    outside = _at(datetime(2026, 11, 25, 23, tzinfo=UTC), MONDAY_TOKENS)
-    buckets = bucket([inside, outside], "day", now=now)
-    assert buckets[0].start == date(2026, 11, 26)
-    assert buckets[0].label == "Thu 26"
-    assert buckets[0].tokens == SUNDAY_TOKENS
-    assert sum(item.tokens for item in buckets) == SUNDAY_TOKENS
+    for period in ("day", "week", "month"):
+        assert all(
+            item.tokens == 0 and item.calls == 0 for item in bucket([], period, now=NOW)
+        )
 
 
 def test_workspace_filter_keeps_one_path_or_all() -> None:
@@ -114,8 +117,8 @@ def test_missing_tokens_are_zero_in_buckets_and_none_in_rows(utc_zone) -> None:
         workspace="",
     )
     buckets = bucket([record], "day", now=NOW)
-    assert buckets[-1].tokens == 0
-    assert buckets[-1].calls == 1
+    assert buckets[-2].tokens == 0
+    assert buckets[-2].calls == 1
     row = table_rows([record])[0]
     assert row.when == "2026-12-09 14:03"
     assert row.prompt is None

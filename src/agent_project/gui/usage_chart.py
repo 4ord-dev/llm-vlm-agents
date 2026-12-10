@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
@@ -125,7 +127,7 @@ class UsageChart(QWidget):
 
     def _paint_labels(self, painter: QPainter, plot: QRectF) -> None:
         slot = plot.width() / max(len(self._buckets), 1)
-        step = 2 if slot < USAGE_LABEL_MIN_PX else 1
+        step = max(1, math.ceil(USAGE_LABEL_MIN_PX / slot))
         painter.setPen(qt_color(TOKENS.text_secondary))
         for index, item in enumerate(self._buckets):
             if index % step:
@@ -160,7 +162,7 @@ class UsageChart(QWidget):
         item = self._buckets[index]
         QToolTip.showText(
             event.globalPosition().toPoint(),
-            f"{item.label}: {item.tokens:,} tokens \u00b7 {item.calls} calls",
+            f"{item.title}: {item.tokens:,} tokens \u00b7 {item.calls} calls",
             self,
         )
 

@@ -38,6 +38,7 @@ from agent_project.usage_stats import (
     Row,
     bucket,
     filter_records,
+    in_window,
     table_rows,
 )
 
@@ -100,8 +101,8 @@ class UsagePage(QWidget):
             if self._scope.currentText() == USAGE_SCOPE_ALL
             else self._workspace_of()
         )
-        records = filter_records(records, workspace)
         now = datetime.now().astimezone()
+        records = in_window(filter_records(records, workspace), self.period(), now)
         self.chart.set_buckets(bucket(records, self.period(), now=now))
         self._fill(table_rows(records, USAGE_TABLE_LIMIT))
 

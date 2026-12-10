@@ -1,27 +1,23 @@
-"""Group usage records into chart buckets and table rows."""
+"""Group usage records into rolling chart windows and table rows."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import Literal
 
 from agent_project.consts import (
-    MONTH_START_DAY,
-    MONTHS_PER_YEAR,
     USAGE_AXIS_FLOOR,
     USAGE_AXIS_MANTISSAS,
     USAGE_DAY_BUCKETS,
     USAGE_MONTH_BUCKETS,
     USAGE_TABLE_LIMIT,
     USAGE_WEEK_BUCKETS,
-    YEAR_SHORT_MOD,
 )
 from agent_project.usage_log import UsageRecord, total_of
 
 Period = Literal["day", "week", "month"]
 
-_WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 _MONTHS = (
     "Jan",
     "Feb",
@@ -41,16 +37,19 @@ _COUNTS = {
     "week": USAGE_WEEK_BUCKETS,
     "month": USAGE_MONTH_BUCKETS,
 }
+_HOUR = timedelta(hours=1)
+_DAY = timedelta(days=1)
 
 
 @dataclass(frozen=True)
 class Bucket:
-    """One bar: a day, a Monday, or the first of a month."""
+    """One bar: a clock hour (Day) or a local date (Week, Month)."""
 
-    start: date
+    start: datetime
     label: str
     tokens: int
     calls: int
+    title: str
 
 
 @dataclass(frozen=True)
@@ -74,29 +73,51 @@ def filter_records(
     return [record for record in records if record.workspace == workspace]
 
 
-def bucket(
-    records: list[UsageRecord],
-    period: Period,
-    *,
-    now: datetime,
-    count: int | None = None,
-) -> list[Bucket]:
-    """The recent window, including empty bars, oldest first. `now` is the clock."""
-    today = _as_local(now).date()
-    width = _COUNTS[period] if count is None else count
-    starts = _starts(today, period, width)
-    totals = dict.fromkeys(starts, 0)
-    calls = dict.fromkeys(starts, 0)
+def window_start(period: Period, now: datetime) -> datetime:
+    """Start of the first bar: 24 hours, 7 days or 30 days ending at `now`."""
+    local = _as_local(now)
+    if period == "day":
+        hour = local.replace(minute=0, second=0, microsecond=0)
+        return hour - _HOUR * (_COUNTS[period] - 1)
+    first_day = local.date() - _DAY * (_COUNTS[period] - 1)
+    return datetime.combine(first_day, time()).astimezone()
+
+
+def in_window(
+    records: list[UsageRecord], period: Period, now: datetime
+) -> list[UsageRecord]:
+    """Records from the window start up to `now`; later or earlier ones are dropped."""
+    start = window_start(period, now)
+    end = _as_local(now)
+    kept: list[UsageRecord] = []
     for record in records:
-        start = _bucket_start(_local_date(record.ts), period)
-        if start not in totals:
+        moment = _parse(record.ts)
+        if moment is not None and start <= _as_local(moment) <= end:
+            kept.append(record)
+    return kept
+
+
+def bucket(
+    records: list[UsageRecord], period: Period, *, now: datetime
+) -> list[Bucket]:
+    """The rolling window as bars, including empty ones, oldest first."""
+    count = _COUNTS[period]
+    first = window_start(period, now)
+    end = _as_local(now)
+    totals = [0] * count
+    calls = [0] * count
+    for record in records:
+        moment = _parse(record.ts)
+        if moment is None:
             continue
-        totals[start] += total_of(record)
-        calls[start] += 1
-    labels = _labels(starts, period, today.year)
+        local = _as_local(moment)
+        index = _index_of(local, first, period)
+        if 0 <= index < count and local <= end:
+            totals[index] += total_of(record)
+            calls[index] += 1
     return [
-        Bucket(start, label, totals[start], calls[start])
-        for start, label in zip(starts, labels, strict=True)
+        _bucket(first, period, index, totals[index], calls[index])
+        for index in range(count)
     ]
 
 
@@ -121,69 +142,25 @@ def nice_ceiling(value: int) -> int:
     return base * decade
 
 
-def _starts(today: date, period: Period, count: int) -> list[date]:
+def _index_of(moment: datetime, first: datetime, period: Period) -> int:
     if period == "day":
-        first = today - timedelta(days=count - 1)
-        return [first + timedelta(days=offset) for offset in range(count)]
-    if period == "week":
-        monday = today - timedelta(days=today.weekday())
-        first = monday - timedelta(weeks=count - 1)
-        return [first + timedelta(weeks=offset) for offset in range(count)]
-    first_index = _month_index(today) - (count - 1)
-    return [_month_date(first_index + offset) for offset in range(count)]
+        return int((moment - first) // _HOUR)
+    return (moment.date() - first.date()).days
 
 
-def _month_index(day: date) -> int:
-    return day.year * MONTHS_PER_YEAR + (day.month - MONTH_START_DAY)
-
-
-def _month_date(index: int) -> date:
-    return date(
-        index // MONTHS_PER_YEAR,
-        index % MONTHS_PER_YEAR + MONTH_START_DAY,
-        MONTH_START_DAY,
+def _bucket(
+    first: datetime, period: Period, index: int, tokens: int, calls: int
+) -> Bucket:
+    if period == "day":
+        start = first + _HOUR * index
+        label = f"{start:%H}:00"
+        title = f"{label}\u2013{start + _HOUR:%H}:00"
+        return Bucket(start, label, tokens, calls, title)
+    day = first.date() + _DAY * index
+    label = f"{_MONTHS[day.month - 1]} {day.day}"
+    return Bucket(
+        datetime.combine(day, time()).astimezone(), label, tokens, calls, label
     )
-
-
-def _labels(starts: list[date], period: Period, now_year: int) -> list[str]:
-    if period == "day":
-        return [f"{_WEEKDAYS[start.weekday()]} {start.day}" for start in starts]
-    if period == "week":
-        return [
-            f"{_MONTHS[start.month - MONTH_START_DAY]} {start.day}" for start in starts
-        ]
-    labels: list[str] = []
-    previous: int | None = None
-    for start in starts:
-        labels.append(_month_label(start, now_year, previous))
-        previous = start.year
-    return labels
-
-
-def _month_label(start: date, now_year: int, previous_year: int | None) -> str:
-    name = _MONTHS[start.month - MONTH_START_DAY]
-    year_changed = previous_year is not None and start.year != previous_year
-    if year_changed or start.year != now_year:
-        short = start.year % YEAR_SHORT_MOD
-        return f"{name} '{short:02d}"
-    return name
-
-
-def _bucket_start(day: date | None, period: Period) -> date | None:
-    if day is None:
-        return None
-    if period == "day":
-        return day
-    if period == "week":
-        return day - timedelta(days=day.weekday())
-    return date(day.year, day.month, MONTH_START_DAY)
-
-
-def _local_date(ts: str) -> date | None:
-    parsed = _parse(ts)
-    if parsed is None:
-        return None
-    return _as_local(parsed).date()
 
 
 def _row(record: UsageRecord) -> Row:
@@ -219,6 +196,4 @@ def _parse(ts: str) -> datetime | None:
 
 
 def _as_local(moment: datetime) -> datetime:
-    if moment.tzinfo is None:
-        return moment
     return moment.astimezone()
