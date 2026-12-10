@@ -597,7 +597,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._safe_top = safe
         self._topbar.set_height(max(safe, TOKENS.layout.titlebar_min))
         self._column.relayout()
-        self._rail.set_top_clearance(safe - TOKENS.spacing.md)
+        self._shell.set_top_inset(max(safe, TOKENS.spacing.md))
 
     def _toggle_chats(self) -> None:
         current = self._rail.current_section()

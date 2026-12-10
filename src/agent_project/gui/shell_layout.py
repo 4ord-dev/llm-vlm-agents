@@ -32,6 +32,7 @@ class ShellLayout(QObject):
         self._column = column
         self._clip = QWidget(window)
         dock.setParent(self._clip)
+        self._rail_top = TOKENS.spacing.md
         self._reveal = 1.0
         self.hold_blur: Callable[[bool], None] = lambda _held: None
 
@@ -42,6 +43,11 @@ class ShellLayout(QObject):
 
     def is_open(self) -> bool:
         return self._reveal > 0.0
+
+    def set_top_inset(self, top: int) -> None:
+        """The toolbar rail starts below the traffic lights; the side panel does not."""
+        self._rail_top = top
+        self.relayout()
 
     def set_open(self, opened: bool) -> None:
         """Slide the panel in or out; an animation in progress is interrupted."""
@@ -92,7 +98,8 @@ class ShellLayout(QObject):
         gap = TOKENS.spacing.md
         height = self._window.height()
         rail_width = self._rail.width()
-        self._rail.setGeometry(gap, gap, rail_width, height - 2 * gap)
+        top = max(self._rail_top, gap)
+        self._rail.setGeometry(gap, top, rail_width, height - top - gap)
         self._place_dock()
         self._place_column()
 
