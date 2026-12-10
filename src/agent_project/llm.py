@@ -2,11 +2,14 @@
 
 import base64
 import json
+import logging
 import mimetypes
 import os
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -22,6 +25,7 @@ from agent_project.consts import (
     PROVIDER_LOCAL,
     PROVIDER_OPENROUTER,
 )
+from agent_project.usage_log import UsageRecord, append, current_workspace
 
 # Chat-template tokens that some providers leak instead of a parsed tool call.
 _TEMPLATE_MARKERS = ("<|channel>", "<tool_call|>", "<|tool_call>", "<end_of_turn>")
@@ -67,6 +71,41 @@ def profile_of(client: object) -> ModelProfile:
     return profile if isinstance(profile, ModelProfile) else ModelProfile()
 
 
+def _usage_mapping(usage: Any) -> dict[str, Any] | None:
+    """Token fields as a dict. None when the server sent no usage block."""
+    if usage is None:
+        return None
+    if isinstance(usage, dict):
+        return usage
+    dump = getattr(usage, "model_dump", None)
+    if callable(dump):
+        dumped = dump()
+        if isinstance(dumped, dict):
+            return dumped
+    return {
+        key: getattr(usage, key, None)
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens", "cost")
+    }
+
+
+def _usage_int(usage: dict[str, Any] | None, key: str) -> int | None:
+    if usage is None:
+        return None
+    value = usage.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _usage_cost(usage: dict[str, Any] | None) -> float | None:
+    if usage is None:
+        return None
+    value = usage.get("cost")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
 def _tool_call_dict(call: Any, index: int) -> dict[str, Any]:
     """Normalize a tool call: local servers may omit the id or send a dict."""
     arguments = call.function.arguments
@@ -93,6 +132,7 @@ class OpenAICompatClient:
         timeout: float | None = None,
         temperature: float = MODEL_TEMPERATURE,
         profile: ModelProfile | None = None,
+        usage_sink: Callable[[UsageRecord], None] | None = None,
     ) -> None:
         load_dotenv()
         self.provider = provider
@@ -112,6 +152,7 @@ class OpenAICompatClient:
                 LOCAL_MODEL_TIMEOUT_S if provider == PROVIDER_LOCAL else MODEL_TIMEOUT_S
             )
         self.model = resolved_model
+        self._usage_sink = append if usage_sink is None else usage_sink
         self.client = OpenAI(
             api_key=resolved_key,
             base_url=resolved_base,
@@ -141,6 +182,7 @@ class OpenAICompatClient:
 
         started = time.perf_counter()
         response = self._create(request)
+        self._record(response)
         usage = response.usage.model_dump() if response.usage else {}
         retried_after = None
         message = response.choices[0].message
@@ -153,6 +195,7 @@ class OpenAICompatClient:
                     "provider": {"ignore": [retried_after]},
                 }
             response = self._create(request)
+            self._record(response)
             message = response.choices[0].message
             retry_usage = response.usage.model_dump() if response.usage else {}
             for key in _SUMMED_USAGE:
@@ -171,6 +214,27 @@ class OpenAICompatClient:
             "latency_ms": round((time.perf_counter() - started) * 1000),
             "usage": usage,
         }
+
+    def _record(self, response: Any) -> None:
+        """Write one usage line for this response. A failure stays inside the call."""
+        try:
+            usage = _usage_mapping(getattr(response, "usage", None))
+            upstream = getattr(response, "provider", None)
+            self._usage_sink(
+                UsageRecord(
+                    ts=datetime.now().astimezone().isoformat(timespec="seconds"),
+                    provider=self.provider,
+                    model=getattr(response, "model", None) or self.model,
+                    prompt_tokens=_usage_int(usage, "prompt_tokens"),
+                    completion_tokens=_usage_int(usage, "completion_tokens"),
+                    total_tokens=_usage_int(usage, "total_tokens"),
+                    workspace=current_workspace(),
+                    upstream=upstream if isinstance(upstream, str) else "",
+                    cost=_usage_cost(usage),
+                )
+            )
+        except Exception:  # noqa: BLE001 - a usage failure must not break the call
+            logging.getLogger(__name__).warning("usage was not recorded", exc_info=True)
 
     def _create(self, request: dict[str, Any]) -> Any:
         """Send the request. A provider that rejects parallel_tool_calls gets none."""
