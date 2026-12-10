@@ -9,6 +9,7 @@ import openai
 
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
+    STATUS_DENIED,
     STATUS_INVALID,
     STATUS_NOT_FOUND,
     STATUS_OK,
@@ -20,12 +21,19 @@ from agent_project.devices.constants import (
     CLASS_FORGET,
     CLASS_PAIR,
     CLASS_READ,
+    CMD_LIST_DIR,
+    CMD_LIST_PATHS,
+    CMD_LIST_TOOLS,
+    CMD_READ_FILE,
     COMMAND_CLASSES,
     DEVICE_TOOL_ACTIONS,
     DEVICES_OFF_MESSAGE,
     DISCOVER_MAX_S,
     PREVIEW_CHARS,
+    TOOL_CONNECT_DEVICE,
+    TOOL_DEVICE_FILES,
     TOOL_DEVICE_INFO,
+    TOOL_DEVICE_TOOLS,
     TOOL_DISCONNECT_DEVICE,
     TOOL_DISCOVER_DEVICES,
     TOOL_FORGET_DEVICE,
@@ -36,7 +44,10 @@ from agent_project.devices.constants import (
 from agent_project.devices.gating import GatedCall, run_gated
 from agent_project.devices.models import Device
 from agent_project.devices.tool_args import (
+    ConnectDeviceArgs,
+    DeviceFilesArgs,
     DeviceInfoArgs,
+    DeviceToolsArgs,
     DisconnectDeviceArgs,
     DiscoverDevicesArgs,
     ForgetDeviceArgs,
@@ -53,6 +64,9 @@ _ARGS = {
     TOOL_PAIR_DEVICE: PairDeviceArgs,
     TOOL_DEVICE_INFO: DeviceInfoArgs,
     TOOL_SEND_TO_DEVICE: SendToDeviceArgs,
+    TOOL_CONNECT_DEVICE: ConnectDeviceArgs,
+    TOOL_DEVICE_TOOLS: DeviceToolsArgs,
+    TOOL_DEVICE_FILES: DeviceFilesArgs,
     TOOL_DISCONNECT_DEVICE: DisconnectDeviceArgs,
     TOOL_FORGET_DEVICE: ForgetDeviceArgs,
 }
@@ -67,7 +81,17 @@ _DESCRIPTIONS = {
     TOOL_DEVICE_INFO: "Ask a paired device about itself.",
     TOOL_SEND_TO_DEVICE: (
         "Send one whitelisted command to a paired device, for example notify "
-        "with title and text. Python may ask the owner first."
+        "with title and text, or call_tool for a local tool. Python may ask "
+        "the owner first."
+    ),
+    TOOL_CONNECT_DEVICE: "Connect to a paired device and refresh its tools.",
+    TOOL_DEVICE_TOOLS: (
+        "Ask a device which tools, local tools and paths it allows. Do this "
+        "before using the device."
+    ),
+    TOOL_DEVICE_FILES: (
+        "List or read one path on a paired device. The text stays in the "
+        "answer; it is not saved into the store."
     ),
     TOOL_DISCONNECT_DEVICE: "Drop the live connection; the pairing stays.",
     TOOL_FORGET_DEVICE: "Remove a device and its pairing key.",
@@ -112,14 +136,26 @@ def _preview(args: SendToDeviceArgs) -> str:
     return text[:PREVIEW_CHARS]
 
 
-def _send_arguments(args: SendToDeviceArgs) -> dict[str, str] | None:
+def _send_arguments(args: SendToDeviceArgs) -> dict[str, Any] | None:
     try:
         loaded = json.loads(args.args_json or "{}")
     except ValueError:
         return None
     if not isinstance(loaded, dict):
         return None
-    return {str(key): str(value) for key, value in loaded.items()}
+    cleaned: dict[str, Any] = {}
+    for key, value in loaded.items():
+        if isinstance(value, dict):
+            cleaned[str(key)] = {
+                str(name): item for name, item in value.items() if isinstance(item, str)
+            }
+        elif isinstance(value, str):
+            cleaned[str(key)] = value
+        elif isinstance(value, int | float | bool):
+            cleaned[str(key)] = str(value)
+        else:
+            return None
+    return cleaned
 
 
 def _run(name: str, args: Any, device: Device | None, checks: PolicyState):
@@ -143,6 +179,20 @@ def _run(name: str, args: Any, device: Device | None, checks: PolicyState):
         return observation(
             STATUS_OK, "Device info.", device=device.public(), reply=reply
         )
+    if name == TOOL_CONNECT_DEVICE:
+        connected = hub.connect(args.device_id)
+        return observation(STATUS_OK, "Connected.", device=connected.public())
+    if name == TOOL_DEVICE_TOOLS:
+        tools = hub.send(args.device_id, CMD_LIST_TOOLS, {})
+        paths = hub.send(args.device_id, CMD_LIST_PATHS, {})
+        return observation(
+            STATUS_OK,
+            "Device tools.",
+            device=device.public() if device else args.device_id,
+            reply={"tools": tools, "paths": paths},
+        )
+    if name == TOOL_DEVICE_FILES:
+        return _files(hub, args)
     if name == TOOL_SEND_TO_DEVICE:
         sent = _send_arguments(args)
         if sent is None:
@@ -154,6 +204,21 @@ def _run(name: str, args: Any, device: Device | None, checks: PolicyState):
         return observation(STATUS_OK, "Disconnected.", device=args.device_id)
     hub.forget(args.device_id)
     return observation(STATUS_OK, "Forgotten.", device=args.device_id)
+
+
+def _files(hub: Any, args: DeviceFilesArgs) -> ToolObservation:
+    """Read or list on the device. The text is the observation, never a file."""
+    if args.op == "list_dir":
+        reply = hub.send(args.device_id, CMD_LIST_DIR, {"path": args.path})
+        entries = reply.get("entries") if isinstance(reply.get("entries"), list) else []
+        text = "\n".join(str(item) for item in entries)
+    else:
+        sent: dict[str, Any] = {"path": args.path, "offset": str(args.offset)}
+        if args.limit is not None:
+            sent["limit"] = str(args.limit)
+        reply = hub.send(args.device_id, CMD_READ_FILE, sent)
+        text = str(reply.get("text", ""))
+    return observation(STATUS_OK, text, reply=reply)
 
 
 def run_device_tool(
@@ -187,6 +252,8 @@ def run_device_tool(
             lambda: _run(name, args, device, checks),
         )
     except BackendError as error:
+        if str(error) == "denied":
+            return observation(STATUS_DENIED, "denied")
         return observation(STATUS_NOT_FOUND, str(error))
 
 

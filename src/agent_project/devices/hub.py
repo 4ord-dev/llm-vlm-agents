@@ -215,8 +215,29 @@ class DeviceHub:
         self._note(f"paired {device.name}" + ("" if kept else f" ({KEY_SESSION_ONLY})"))
         return device
 
+    def connect(self, device_id: str) -> Device:
+        """Hello with the stored key, then refresh tools and the path mode."""
+        device = self.device(device_id)
+        if self._key_of(device) is None:
+            raise BackendError(NOT_PAIRED.format(name=device.name))
+        found = self._run(
+            self._backend.probe(device.address, self._desk_id), REQUEST_TIMEOUT_S
+        )
+        with self._lock:
+            device.capabilities = list(found.capabilities)
+            device.allowed_tools = list(found.capabilities)
+            device.online = True
+            device.last_seen = _now()
+            self._save()
+        info = self.send(device_id, "info", {})
+        with self._lock:
+            device.path_mode = str(info.get("path_mode", ""))
+            self._save()
+        self._note(f"connected {device.name}")
+        return device
+
     def send(
-        self, device_id: str, command: str, args: dict[str, str]
+        self, device_id: str, command: str, args: dict[str, Any]
     ) -> dict[str, Any]:
         """Run one companion command on a paired device."""
         device = self.device(device_id)

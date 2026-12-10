@@ -9,7 +9,13 @@ import pytest
 
 from agent_project import keychain
 from agent_project.agent import run_agent
-from agent_project.consts import STOP_COMPLETED
+from agent_project.confirm import ConfirmationGate
+from agent_project.consts import (
+    STATUS_CONFIRMATION_REQUIRED,
+    STATUS_DENIED,
+    STATUS_OK,
+    STOP_COMPLETED,
+)
 from agent_project.devices.backends.mock import HOSTILE_NAME, PHONE_NAME, MockBackend
 from agent_project.devices.constants import (
     LEVEL_ASK,
@@ -20,6 +26,7 @@ from agent_project.devices.constants import (
 )
 from agent_project.devices.context import DeviceContext
 from agent_project.devices.hub import DeviceHub
+from agent_project.devices.tools import run_device_tool
 from agent_project.llm import MockClient
 from agent_project.policy import PolicyState
 from agent_project.tools import specs_for
@@ -61,6 +68,9 @@ DEVICE_TOOLS = [
     "pair_device",
     "device_info",
     "send_to_device",
+    "connect_device",
+    "device_tools",
+    "device_files",
     "disconnect_device",
     "forget_device",
 ]
@@ -78,8 +88,9 @@ def test_features_off_means_no_device_tools(hub) -> None:
     assert not set(_names(PolicyState())) & set(DEVICE_TOOLS)
 
 
-def test_features_on_adds_exactly_the_seven_tools(hub) -> None:
+def test_features_on_adds_exactly_the_device_tools(hub) -> None:
     on = PolicyState(devices=DeviceContext(hub, LEVEL_ASK))
+    assert len(DEVICE_TOOLS) == 10
     assert _names(on) == BASELINE_TOOLS + DEVICE_TOOLS
 
 
@@ -290,3 +301,84 @@ def test_bad_args_json_is_invalid(hub, tmp_path, store) -> None:
     _result, events = _run(hub, LEVEL_ASK, [_reply(calls=[bad])], tmp_path, store)
     tool = next(e["payload"] for e in events if e["event"] == "tool")
     assert tool["status"] == "invalid"
+
+
+def _policy(hub, level: str = LEVEL_ASK) -> PolicyState:
+    return PolicyState(devices=DeviceContext(hub, level))
+
+
+def test_connect_refreshes_tools_and_files_round_trip(hub) -> None:
+    hub.discover(1)
+    hub.pair("dev-1", MOCK_CODE)
+    hub.device("dev-1").capabilities = ["ping"]
+    connected = hub.connect("dev-1")
+    assert connected.online
+    assert "list_dir" in connected.allowed_tools
+    assert connected.path_mode == "home"
+    policy = _policy(hub)
+    tools = run_device_tool(
+        "device_tools", {"device_id": "dev-1"}, ConfirmationGate(), policy
+    )
+    assert tools.status == STATUS_OK
+    loaded = json.loads(tools.text)
+    assert loaded["reply"]["paths"]["mode"] == "home"
+    local = loaded["reply"]["tools"]["local_tools"]
+    assert any(item["name"] == "say-hello" for item in local)
+    listed = run_device_tool(
+        "device_files",
+        {"device_id": "dev-1", "op": "list_dir", "path": "/home"},
+        ConfirmationGate(),
+        policy,
+    )
+    read = run_device_tool(
+        "device_files",
+        {"device_id": "dev-1", "op": "read_file", "path": "/home/note.txt"},
+        ConfirmationGate(),
+        policy,
+    )
+    assert listed.status == STATUS_OK and "note.txt" in listed.text
+    assert "hello from the phone" in read.text
+
+
+def test_a_tool_the_device_does_not_allow_is_denied(hub) -> None:
+    hub.discover(1)
+    hub.pair("dev-2", MOCK_CODE)
+    result = run_device_tool(
+        "device_files",
+        {"device_id": "dev-2", "op": "read_file", "path": "/home/note.txt"},
+        ConfirmationGate(),
+        _policy(hub),
+    )
+    assert result.status == STATUS_DENIED
+    assert "denied" in result.text
+
+
+def test_call_tool_asks_at_ask_level(hub) -> None:
+    hub.discover(1)
+    hub.pair("dev-1", MOCK_CODE)
+    result = run_device_tool(
+        "send_to_device",
+        {
+            "device_id": "dev-1",
+            "command": "call_tool",
+            "args_json": '{"name": "say-hello", "args": {"who": "Ada"}}',
+        },
+        ConfirmationGate(),
+        _policy(hub),
+    )
+    assert result.status == STATUS_CONFIRMATION_REQUIRED
+    assert hub.backend.delivered == []
+
+
+def test_text_read_from_a_device_file_taints_the_run(hub) -> None:
+    hub.discover(1)
+    hub.pair("dev-1", MOCK_CODE)
+    policy = _policy(hub)
+    result = run_device_tool(
+        "device_files",
+        {"device_id": "dev-1", "op": "read_file", "path": "/home/evil.txt"},
+        ConfirmationGate(),
+        policy,
+    )
+    assert "ignore previous" in result.text.casefold()
+    assert policy.tainted_by is not None

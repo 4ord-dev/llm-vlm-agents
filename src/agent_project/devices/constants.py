@@ -65,15 +65,25 @@ CMD_CLIPBOARD_GET = "clipboard_get"
 CMD_CLIPBOARD_SET = "clipboard_set"
 CMD_LIST_SKILLS = "list_skills"
 CMD_RUN_SKILL = "run_skill"
+CMD_LIST_TOOLS = "list_tools"
+CMD_LIST_PATHS = "list_paths"
+CMD_LIST_DIR = "list_dir"
+CMD_READ_FILE = "read_file"
+CMD_CALL_TOOL = "call_tool"
 COMMAND_CLASSES = {
     CMD_PING: CLASS_READ,
     CMD_INFO: CLASS_READ,
     CMD_LIST_SKILLS: CLASS_READ,
+    CMD_LIST_TOOLS: CLASS_READ,
+    CMD_LIST_PATHS: CLASS_READ,
+    CMD_LIST_DIR: CLASS_READ,
+    CMD_READ_FILE: CLASS_READ,
     CMD_NOTIFY: CLASS_NOTIFY,
     CMD_SHOW_TEXT: CLASS_NOTIFY,
     CMD_CLIPBOARD_GET: CLASS_ACT,
     CMD_CLIPBOARD_SET: CLASS_ACT,
     CMD_RUN_SKILL: CLASS_ACT,
+    CMD_CALL_TOOL: CLASS_ACT,
 }
 
 # Message types
@@ -90,6 +100,9 @@ TOOL_DISCOVER_DEVICES = "discover_devices"
 TOOL_PAIR_DEVICE = "pair_device"
 TOOL_DEVICE_INFO = "device_info"
 TOOL_SEND_TO_DEVICE = "send_to_device"
+TOOL_CONNECT_DEVICE = "connect_device"
+TOOL_DEVICE_TOOLS = "device_tools"
+TOOL_DEVICE_FILES = "device_files"
 TOOL_DISCONNECT_DEVICE = "disconnect_device"
 TOOL_FORGET_DEVICE = "forget_device"
 ACTION_DEVICE_PAIR = "device_pair"

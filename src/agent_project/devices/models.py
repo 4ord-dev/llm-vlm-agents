@@ -28,6 +28,8 @@ class Device:
     online: bool = False
     last_seen: str = ""
     capabilities: list[str] = field(default_factory=list)
+    allowed_tools: list[str] = field(default_factory=list)
+    path_mode: str = ""
 
     @property
     def address_redacted(self) -> str:
@@ -52,6 +54,8 @@ class Device:
             "online": self.online,
             "last_seen": self.last_seen,
             "capabilities": list(self.capabilities),
+            "allowed_tools": list(self.allowed_tools),
+            "path_mode": self.path_mode,
         }
 
     def to_record(self) -> dict[str, Any]:

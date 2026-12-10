@@ -54,15 +54,39 @@ class SendToDeviceArgs(BaseModel):
         "clipboard_set",
         "list_skills",
         "run_skill",
+        "call_tool",
     ]
     args_json: str = Field(
         default="{}",
         max_length=MAX_ARGS_JSON_CHARS,
         description=(
             'JSON object. notify: {"title","text"}; show_text: {"text"}; '
-            'clipboard_set: {"text"}; run_skill: {"name"}.'
+            'clipboard_set: {"text"}; run_skill: {"name"}; '
+            'call_tool: {"name", "args": {param: value}}.'
         ),
     )
+
+
+class ConnectDeviceArgs(BaseModel):
+    """Open a hello with the stored key and refresh what the device allows."""
+
+    device_id: str = DEVICE_ID
+
+
+class DeviceToolsArgs(BaseModel):
+    """List the tools, local tools and paths a paired device allows."""
+
+    device_id: str = DEVICE_ID
+
+
+class DeviceFilesArgs(BaseModel):
+    """List or read one path the device already allows. Nothing is saved."""
+
+    device_id: str = DEVICE_ID
+    op: Literal["list_dir", "read_file"]
+    path: str = Field(min_length=1, max_length=500)
+    offset: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=0)
 
 
 class DisconnectDeviceArgs(BaseModel):
