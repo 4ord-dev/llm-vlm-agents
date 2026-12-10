@@ -160,7 +160,11 @@ from agent_project.gui.ui_persistence import UiPersistence
 from agent_project.gui.usage_page import UsagePage
 from agent_project.gui.voice_control import VoiceControl
 from agent_project.gui.widget_view import WidgetCard
-from agent_project.gui.window_chrome import apply_window_flags, safe_top_margin
+from agent_project.gui.window_chrome import (
+    apply_window_flags,
+    hide_window_title,
+    safe_top_margin,
+)
 from agent_project.gui.wizard import WorkspaceWizard
 from agent_project.interactive import interactive_request
 from agent_project.mcp_catalog import use_catalog
@@ -487,6 +491,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._painted_since_show = False
             QTimer.singleShot(GUI_PAINT_FALLBACK_MS, self, self._assume_painted)
             self._reveal.on_show()
+            hide_window_title(self)
         self._update_safe_area()
         handle = self.windowHandle()
         if handle is not None and not self._handles_connected:

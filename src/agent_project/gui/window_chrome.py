@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import sys
 import warnings
 
@@ -32,3 +33,16 @@ def safe_top_margin(window: QWidget) -> int:
     if handle is None or not hasattr(handle, "safeAreaMargins"):
         return 0
     return int(handle.safeAreaMargins().top())
+
+
+def hide_window_title(window: QWidget) -> None:
+    """Hide the native title text; the traffic lights stay. macOS + pyobjc only."""
+    if sys.platform != "darwin":
+        return
+    try:
+        objc = importlib.import_module("objc")
+        appkit = importlib.import_module("AppKit")
+        native = objc.objc_object(c_void_p=int(window.winId())).window()
+        native.setTitleVisibility_(appkit.NSWindowTitleHidden)
+    except Exception:  # noqa: BLE001 - the title just stays visible
+        return
