@@ -17,6 +17,7 @@ from agent_project.settings import (
     update_mount,
 )
 from agent_project.tui import format_worked
+from agent_project.workspace import WorkspaceSpec, slug_virtual, validate_spec
 
 
 def test_env_values_lock_key_and_mounts(tmp_path: Path) -> None:
@@ -101,6 +102,86 @@ def test_worked_title_shows_tenths() -> None:
     assert WORKED_TICK_SECONDS == 0.1
     assert format_worked(1.17, 2, 0.001, "") == ("Worked 1.1s · 2 steps · 0.0010 USD")
     assert format_worked(1.2, 1, 0.0, "") == ("Worked 1.2s · 1 steps · 0.0000 USD")
+
+
+def test_device_namespace_mounts_are_rejected_or_skipped(tmp_path: Path) -> None:
+    folder = tmp_path / "box"
+    folder.mkdir()
+    env = tmp_path / ".env"
+    env.write_text("MODEL_NAME=\n", encoding="utf-8")
+    settings = load_settings(env_path=env, project_root=tmp_path)
+    expected = {
+        "/home": "/home is reserved for devices.",
+        "/device": "/device is reserved for devices.",
+        "/port": "/port is reserved for devices.",
+        "/bluetooth": "/bluetooth is reserved for devices.",
+        "/device/x": "/device is reserved for devices.",
+        "/Device": "/device is reserved for devices.",
+    }
+    for virtual, message in expected.items():
+        assert add_mount(settings, virtual, str(folder)) == message
+    current = settings.mounts[0]
+    assert (
+        update_mount(settings, current.virtual, "/port", current.host)
+        == "/port is reserved for devices."
+    )
+    assert slug_virtual("device") == "/device-ws"
+    spec = WorkspaceSpec(
+        name="Desk",
+        workspace_dir=folder,
+        use_mounting_points=True,
+        mounts=[(str(folder), "/device")],
+    )
+    assert validate_spec(spec) == "/device is reserved for devices."
+
+
+def test_saved_and_env_mounts_skip_reserved_names(tmp_path: Path) -> None:
+    folder = tmp_path / "box"
+    folder.mkdir()
+    env = tmp_path / ".env"
+    env.write_text(f"MOUNTS=/cabinet={folder};/port={folder}\n", encoding="utf-8")
+    loaded = load_settings(env_path=env, project_root=tmp_path)
+    assert [item.virtual for item in loaded.mounts] == ["/cabinet"]
+    assert loaded.mount_notice == "Skipped mount /port: reserved for devices."
+
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    (bare / ".env").write_text("MODEL_NAME=\n", encoding="utf-8")
+    (bare / "settings.json").write_text(
+        json.dumps(
+            {
+                "schema": 2,
+                "settings": {
+                    "mounts": [
+                        {"virtual": "/spare", "host": str(folder)},
+                        {"virtual": "/device", "host": str(folder)},
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    kept = load_settings(env_path=bare / ".env", project_root=bare)
+    assert [item.virtual for item in kept.mounts] == ["/spare"]
+    assert kept.mount_notice == "Skipped mount /device: reserved for devices."
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    (empty / ".env").write_text("MODEL_NAME=\n", encoding="utf-8")
+    (empty / "settings.json").write_text(
+        json.dumps(
+            {
+                "schema": 2,
+                "settings": {
+                    "mounts": [{"virtual": "/bluetooth", "host": str(folder)}]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    fallback = load_settings(env_path=empty / ".env", project_root=empty)
+    assert [item.virtual for item in fallback.mounts] == ["/data", "/notes"]
+    assert fallback.mount_notice == "Skipped mount /bluetooth: reserved for devices."
 
 
 def test_mcp_servers_env_round_trip_shape() -> None:

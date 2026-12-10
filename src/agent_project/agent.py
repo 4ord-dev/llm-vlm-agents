@@ -122,8 +122,9 @@ list_store, read_file and search_store when they are enough.
 ask_corpus answers factual questions about the bundled reference documents
 and cites its sources. Do not use it for the owner's own files.
 extract_frames saves a few stills from a video; inspect_image them afterwards.
-If one file is not enough, keep looking in the store. Before using a device
-ask device_tools; only use what it lists. Cite every virtual
+If one file is not enough, keep looking in the store. Device files are
+/device/<device_id>/<path>, e.g. /device/dev-1/home/...; ask device_tools
+first. /port and /bluetooth are reserved and empty. Cite every virtual
 path or image field you used. Stop when you can answer."""
 )
 

@@ -212,7 +212,7 @@ class SettingsScreen(ModalScreen[AppSettings | None]):
         self._show_provider(self._settings.provider)
         self._fill_mounts()
         self._show_mcp()
-        self._show_error("")
+        self._show_error(self._settings.mount_notice)
 
     def action_dismiss_settings(self) -> None:
         self.dismiss(None)

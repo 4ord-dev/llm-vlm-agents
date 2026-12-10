@@ -10,12 +10,19 @@ from pathlib import Path
 from agent_project.consts import (
     APP_DIR_NAME,
     APP_NAME,
+    DEVICE_NAMESPACE_ROOTS,
     RESERVED_VIRTUAL_ROOTS,
     WORKSPACE_FILE_SUFFIX,
     WORKSPACE_NAME_MAX_CHARS,
     WORKSPACE_VIRTUAL_POSTFIX,
 )
-from agent_project.mounts import Mount, StorePathError, normalize_virtual_path
+from agent_project.mounts import (
+    Mount,
+    StorePathError,
+    is_reserved_mount,
+    normalize_virtual_path,
+    reserved_mount_message,
+)
 from agent_project.paths import ensure_agentic_tree, global_home
 from agent_project.scope import RuntimeScope
 
@@ -41,7 +48,7 @@ def workspace_file_path(workspace_dir: Path, name: str) -> Path:
 
 def slug_virtual(name: str, taken: set[str] | None = None) -> str:
     """/{name} with a postfix when /data or /notes is taken."""
-    used = set(RESERVED_VIRTUAL_ROOTS)
+    used = set(RESERVED_VIRTUAL_ROOTS) | set(DEVICE_NAMESPACE_ROOTS)
     if taken:
         used.update(taken)
     slug = _SLUG.sub("-", name.strip().casefold()).strip("-") or "workspace"
@@ -103,6 +110,8 @@ def validate_spec(spec: WorkspaceSpec) -> str | None:
             return str(exc)
         if cleaned in RESERVED_VIRTUAL_ROOTS:
             return f"{cleaned} is reserved for Agentic storage."
+        if is_reserved_mount(cleaned):
+            return reserved_mount_message(cleaned)
         if cleaned in seen:
             return f"{cleaned} is already used."
         seen.add(cleaned)
@@ -153,7 +162,10 @@ def load_workspace(path: Path) -> RuntimeScope:
         virtual = str(item.get("virtual") or "")
         if not host.is_dir() or not virtual:
             continue
-        mounts.append(Mount(normalize_virtual_path(virtual), host))
+        cleaned = normalize_virtual_path(virtual)
+        if is_reserved_mount(cleaned):
+            continue
+        mounts.append(Mount(cleaned, host))
     return RuntimeScope(
         title=f"(Workspace) {name}",
         is_workspace=True,
@@ -182,7 +194,10 @@ def _extra_mounts(spec: WorkspaceSpec, workspace_dir: Path) -> list[tuple[str, s
         cleaned: list[tuple[str, str]] = []
         for host, virtual in spec.mounts:
             folder = Path(host).expanduser().resolve()
-            cleaned.append((str(folder), normalize_virtual_path(virtual)))
+            cleaned_virtual = normalize_virtual_path(virtual)
+            if is_reserved_mount(cleaned_virtual):
+                raise ValueError(reserved_mount_message(cleaned_virtual))
+            cleaned.append((str(folder), cleaned_virtual))
         return cleaned
     virtual = slug_virtual(spec.name)
     return [(str(workspace_dir), virtual)]

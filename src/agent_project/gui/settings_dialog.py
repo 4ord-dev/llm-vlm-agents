@@ -127,6 +127,8 @@ class SettingsDialog(GlassDialog):
         _widen_inputs(self)
         self._show_provider(self._settings.provider)
         self._fill_mounts()
+        if self._settings.mount_notice:
+            self._error.setText(self._settings.mount_notice)
         self._refresh_desk_mcp()
         self._fill_mcp()
 

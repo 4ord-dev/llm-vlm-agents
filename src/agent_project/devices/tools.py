@@ -17,14 +17,19 @@ from agent_project.consts import (
 from agent_project.devices.backends.base import BackendError
 from agent_project.devices.constants import (
     BAD_ARGS_JSON,
+    CLASS_ACT,
     CLASS_DISCONNECT,
     CLASS_FORGET,
     CLASS_PAIR,
     CLASS_READ,
+    CMD_DELETE,
     CMD_LIST_DIR,
     CMD_LIST_PATHS,
     CMD_LIST_TOOLS,
+    CMD_MKDIR,
+    CMD_MOVE,
     CMD_READ_FILE,
+    CMD_WRITE_FILE,
     COMMAND_CLASSES,
     DEVICE_TOOL_ACTIONS,
     DEVICES_OFF_MESSAGE,
@@ -43,6 +48,14 @@ from agent_project.devices.constants import (
 )
 from agent_project.devices.gating import GatedCall, run_gated
 from agent_project.devices.models import Device
+from agent_project.devices.namespace import (
+    KIND_COMPANION,
+    KIND_ERROR,
+    KIND_LIST,
+    KIND_RESERVED,
+    interpret_device_path,
+    show_path,
+)
 from agent_project.devices.tool_args import (
     ConnectDeviceArgs,
     DeviceFilesArgs,
@@ -90,8 +103,8 @@ _DESCRIPTIONS = {
         "before using the device."
     ),
     TOOL_DEVICE_FILES: (
-        "List or read one path on a paired device. The text stays in the "
-        "answer; it is not saved into the store."
+        "List, read, or change one path on a paired device. Paths look like "
+        "/device/<device_id>/home/.... Writes ask the owner. Text is not saved."
     ),
     TOOL_DISCONNECT_DEVICE: "Drop the live connection; the pairing stays.",
     TOOL_FORGET_DEVICE: "Remove a device and its pairing key.",
@@ -106,6 +119,9 @@ def device_specs() -> list[dict[str, Any]]:
     ]
 
 
+_WRITE_OPS = frozenset({"write_file", "mkdir", "move", "delete"})
+
+
 def _classify(name: str, args: Any) -> str:
     if name == TOOL_PAIR_DEVICE:
         return CLASS_PAIR
@@ -115,10 +131,14 @@ def _classify(name: str, args: Any) -> str:
         return CLASS_DISCONNECT
     if name == TOOL_SEND_TO_DEVICE:
         return COMMAND_CLASSES[args.command]
+    if name == TOOL_DEVICE_FILES and args.op in _WRITE_OPS:
+        return CLASS_ACT
     return CLASS_READ
 
 
 def _subject(name: str, args: Any, device: Device) -> str:
+    if name == TOOL_DEVICE_FILES:
+        return f"{args.op} {args.path}"
     if name != TOOL_SEND_TO_DEVICE:
         return f"{name.removesuffix('_device')} {device.name}"
     detail = _preview(args)
@@ -185,14 +205,15 @@ def _run(name: str, args: Any, device: Device | None, checks: PolicyState):
     if name == TOOL_DEVICE_TOOLS:
         tools = hub.send(args.device_id, CMD_LIST_TOOLS, {})
         paths = hub.send(args.device_id, CMD_LIST_PATHS, {})
+        shown = device.id if device is not None else args.device_id
         return observation(
             STATUS_OK,
             "Device tools.",
             device=device.public() if device else args.device_id,
-            reply={"tools": tools, "paths": paths},
+            reply={"tools": tools, "paths": _prefix_paths(shown, paths)},
         )
     if name == TOOL_DEVICE_FILES:
-        return _files(hub, args)
+        return _files(hub, args, device)
     if name == TOOL_SEND_TO_DEVICE:
         sent = _send_arguments(args)
         if sent is None:
@@ -206,19 +227,77 @@ def _run(name: str, args: Any, device: Device | None, checks: PolicyState):
     return observation(STATUS_OK, "Forgotten.", device=args.device_id)
 
 
-def _files(hub: Any, args: DeviceFilesArgs) -> ToolObservation:
-    """Read or list on the device. The text is the observation, never a file."""
+def _prefix_paths(device_id: str, payload: Any) -> Any:
+    """Companion paths become /device/<id>/... and every path carries read_only."""
+    if not isinstance(payload, dict):
+        return payload
+    items = payload.get("paths")
+    if not isinstance(items, list):
+        return payload
+    rewritten: list[Any] = []
+    for item in items:
+        if not isinstance(item, dict) or "path" not in item:
+            rewritten.append(item)
+            continue
+        copy = dict(item)
+        copy["path"] = show_path(device_id, str(item["path"]))
+        copy["read_only"] = bool(item.get("read_only", False))
+        rewritten.append(copy)
+    return {**payload, "paths": rewritten}
+
+
+def _files(hub: Any, args: DeviceFilesArgs, device: Device | None) -> ToolObservation:
+    """Read or change on the device. File text is the observation, never a file."""
+    device_id = device.id if device is not None else args.device_id
+    device_name = device.name if device is not None else ""
+    view = interpret_device_path(args.path, device_id, device_name)
+    if view.kind == KIND_LIST:
+        paired = [item.public() for item in hub.list_devices() if item.paired]
+        return observation(STATUS_OK, "Paired devices.", devices=paired)
+    if view.kind == KIND_RESERVED:
+        return observation(STATUS_OK, view.message)
+    if view.kind == KIND_ERROR:
+        return observation(STATUS_INVALID, view.message)
+    destination = ""
+    if args.to:
+        target = interpret_device_path(args.to, device_id, device_name)
+        if target.kind != KIND_COMPANION:
+            message = target.message or "The destination must name this device."
+            return observation(STATUS_INVALID, message)
+        destination = target.companion
+    return _send_file(hub, args, view.companion, destination)
+
+
+def _send_file(
+    hub: Any, args: DeviceFilesArgs, path: str, destination: str
+) -> ToolObservation:
     if args.op == "list_dir":
-        reply = hub.send(args.device_id, CMD_LIST_DIR, {"path": args.path})
+        reply = hub.send(args.device_id, CMD_LIST_DIR, {"path": path})
         entries = reply.get("entries") if isinstance(reply.get("entries"), list) else []
         text = "\n".join(str(item) for item in entries)
-    else:
-        sent: dict[str, Any] = {"path": args.path, "offset": str(args.offset)}
+        return observation(STATUS_OK, text, reply=reply)
+    if args.op == "read_file":
+        sent: dict[str, Any] = {"path": path, "offset": str(args.offset)}
         if args.limit is not None:
             sent["limit"] = str(args.limit)
         reply = hub.send(args.device_id, CMD_READ_FILE, sent)
-        text = str(reply.get("text", ""))
-    return observation(STATUS_OK, text, reply=reply)
+        return observation(STATUS_OK, str(reply.get("text", "")), reply=reply)
+    if args.op == "write_file":
+        reply = hub.send(
+            args.device_id,
+            CMD_WRITE_FILE,
+            {"path": path, "text": args.text or "", "overwrite": args.overwrite},
+        )
+        count = reply.get("bytes", 0)
+        return observation(STATUS_OK, f"Wrote {count} bytes to {args.path}.")
+    if args.op == "mkdir":
+        hub.send(args.device_id, CMD_MKDIR, {"path": path})
+        return observation(STATUS_OK, f"Created {args.path}.")
+    if args.op == "move":
+        hub.send(args.device_id, CMD_MOVE, {"path": path, "to": destination})
+        return observation(STATUS_OK, f"Moved {args.path} to {args.to}.")
+    hub.send(args.device_id, CMD_DELETE, {"path": path})
+    return observation(STATUS_OK, f"Deleted {args.path}.")
 
 
 def run_device_tool(

@@ -7,6 +7,7 @@ from agent_project.consts import (
     APP_DIR_NAME,
     DEFAULT_MOUNT_HOST_NAME,
     DEFAULT_MOUNT_VIRTUAL,
+    DEVICE_NAMESPACE_ROOTS,
     NOTES_DIR_NAME,
     NOTES_MOUNT_VIRTUAL,
     RESERVED_VIRTUAL_ROOTS,
@@ -23,6 +24,31 @@ class Mount:
 
     virtual_root: str
     host_root: Path
+
+
+def is_reserved_mount(virtual: str) -> bool:
+    """True when the first component is home, device, port, or bluetooth."""
+    try:
+        cleaned = normalize_virtual_path(virtual)
+    except StorePathError:
+        return False
+    root = "/" + cleaned.strip("/").split("/", 1)[0]
+    reserved = {item.casefold() for item in DEVICE_NAMESPACE_ROOTS}
+    return root.casefold() in reserved
+
+
+def reserved_mount_message(virtual: str) -> str:
+    """Why a mount name cannot be used."""
+    try:
+        cleaned = normalize_virtual_path(virtual)
+    except StorePathError:
+        return "That path is reserved for devices."
+    root = "/" + cleaned.strip("/").split("/", 1)[0]
+    folded = root.casefold()
+    shown = next(
+        item for item in DEVICE_NAMESPACE_ROOTS if item.casefold() == folded
+    )
+    return f"{shown} is reserved for devices."
 
 
 def normalize_virtual_path(path: str) -> str:

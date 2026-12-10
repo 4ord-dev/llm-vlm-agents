@@ -35,7 +35,14 @@ from agent_project.consts import (
 )
 from agent_project.devices.constants import LEVEL_DEFAULT
 from agent_project.llm import ModelProfile, OpenAICompatClient
-from agent_project.mounts import Mount, Store, StorePathError, normalize_virtual_path
+from agent_project.mounts import (
+    Mount,
+    Store,
+    StorePathError,
+    is_reserved_mount,
+    normalize_virtual_path,
+    reserved_mount_message,
+)
 from agent_project.paths import global_home
 from agent_project.printing.constants import LEVEL_DEFAULT as PRINT_LEVEL_DEFAULT
 
@@ -119,6 +126,7 @@ class AppSettings:
     print_permission: str = PRINT_LEVEL_DEFAULT
     mcp_exposed_tools: list[str] | None = None
     env_locked: frozenset[str] = frozenset()
+    mount_notice: str = ""
 
 
 def load_settings(
@@ -135,7 +143,7 @@ def load_settings(
         if key and value and str(value).strip()
     }
     provider = _provider(file_values.get(_KEY_PROVIDER, ""))
-    mounts = _mounts_from_file(file_values.get(_KEY_MOUNTS, ""), storage)
+    mounts, notice = _mounts_from_file(file_values.get(_KEY_MOUNTS, ""), storage)
     settings = AppSettings(
         provider=provider,
         provider_locked=_KEY_PROVIDER in file_values,
@@ -156,6 +164,7 @@ def load_settings(
         local_model=file_values.get(_KEY_LOCAL_MODEL, ""),
         local_model_locked=_KEY_LOCAL_MODEL in file_values,
         mounts=mounts,
+        mount_notice=notice,
         timeout_s=_number(_option(file_values, _KEY_TIMEOUT), float, None),
         max_tokens=_number(
             _option(file_values, _KEY_MAX_TOKENS), int, MODEL_MAX_TOKENS
@@ -289,6 +298,8 @@ def add_mount(settings: AppSettings, virtual: str, host: str) -> str | None:
         cleaned = normalize_virtual_path(virtual)
     except StorePathError as error:
         return str(error)
+    if is_reserved_mount(cleaned):
+        return reserved_mount_message(cleaned)
     if any(item.virtual == cleaned for item in settings.mounts):
         return "That mount already exists."
     folder = _host_dir(host)
@@ -311,6 +322,8 @@ def update_mount(
             continue
         if item.locked:
             return _LOCKED_MOUNT
+        if is_reserved_mount(cleaned):
+            return reserved_mount_message(cleaned)
         if any(
             other.virtual == cleaned and other is not item for other in settings.mounts
         ):
@@ -347,9 +360,9 @@ def _provider(raw: str) -> str:
     return PROVIDER_OPENROUTER
 
 
-def _mounts_from_file(raw: str, root: Path) -> list[MountEntry]:
+def _mounts_from_file(raw: str, root: Path) -> tuple[list[MountEntry], str]:
     if not raw.strip():
-        return _default_mounts(root)
+        return _default_mounts(root), ""
     entries: list[MountEntry] = []
     for piece in raw.split(";"):
         virtual, separator, host = piece.strip().partition("=")
@@ -360,9 +373,19 @@ def _mounts_from_file(raw: str, root: Path) -> list[MountEntry]:
         except StorePathError:
             continue
         entries.append(MountEntry(cleaned, str(Path(host.strip()).expanduser()), True))
-    if entries:
-        return entries
-    return _default_mounts(root)
+    kept, notice = _without_reserved(entries)
+    if kept:
+        return kept, notice
+    return _default_mounts(root), notice
+
+
+def _without_reserved(entries: list[MountEntry]) -> tuple[list[MountEntry], str]:
+    kept = [item for item in entries if not is_reserved_mount(item.virtual)]
+    skipped = [item.virtual for item in entries if is_reserved_mount(item.virtual)]
+    notice = " ".join(
+        f"Skipped mount {name}: reserved for devices." for name in skipped
+    )
+    return kept, notice
 
 
 def _default_mounts(root: Path) -> list[MountEntry]:

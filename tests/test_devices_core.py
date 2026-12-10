@@ -24,6 +24,7 @@ from agent_project.devices.constants import (
     MOCK_CODE,
 )
 from agent_project.devices.hub import DeviceHub
+from agent_project.devices.namespace import interpret_device_path, show_path
 from agent_project.devices.policy import decide
 
 ALLOW, ASK, DENY = "allow", "ask", "deny"
@@ -134,6 +135,18 @@ def test_offline_device_cannot_be_reached(tmp_path: Path) -> None:
         assert [item.id for item in found] == ["dev-1", "dev-2"]
     finally:
         made.close()
+
+
+def test_namespace_strips_id_or_name_and_reserves_port() -> None:
+    home = interpret_device_path("/device/dev-1/home/note.txt", "dev-1", PHONE_NAME)
+    assert home.companion == "/home/note.txt"
+    named = interpret_device_path(f"/device/{PHONE_NAME}/home", "dev-1", PHONE_NAME)
+    assert named.companion == "/home"
+    assert show_path("dev-1", "/home") == "/device/dev-1/home"
+    reserved = interpret_device_path("/bluetooth/speaker", "dev-1", PHONE_NAME)
+    assert reserved.message == "reserved, empty"
+    alone = interpret_device_path("/device", "dev-1", PHONE_NAME)
+    assert alone.kind == "list"
 
 
 def test_activity_log_and_listener(hub: DeviceHub) -> None:

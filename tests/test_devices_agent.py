@@ -13,6 +13,7 @@ from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
     STATUS_CONFIRMATION_REQUIRED,
     STATUS_DENIED,
+    STATUS_INVALID,
     STATUS_OK,
     STOP_COMPLETED,
 )
@@ -322,17 +323,24 @@ def test_connect_refreshes_tools_and_files_round_trip(hub) -> None:
     assert tools.status == STATUS_OK
     loaded = json.loads(tools.text)
     assert loaded["reply"]["paths"]["mode"] == "home"
+    shown = loaded["reply"]["paths"]["paths"]
+    assert shown[0]["path"] == "/device/dev-1/home"
+    assert shown[0]["read_only"] is False
     local = loaded["reply"]["tools"]["local_tools"]
     assert any(item["name"] == "say-hello" for item in local)
     listed = run_device_tool(
         "device_files",
-        {"device_id": "dev-1", "op": "list_dir", "path": "/home"},
+        {"device_id": "dev-1", "op": "list_dir", "path": "/device/dev-1/home"},
         ConfirmationGate(),
         policy,
     )
     read = run_device_tool(
         "device_files",
-        {"device_id": "dev-1", "op": "read_file", "path": "/home/note.txt"},
+        {
+            "device_id": "dev-1",
+            "op": "read_file",
+            "path": "/device/dev-1/home/note.txt",
+        },
         ConfirmationGate(),
         policy,
     )
@@ -345,7 +353,11 @@ def test_a_tool_the_device_does_not_allow_is_denied(hub) -> None:
     hub.pair("dev-2", MOCK_CODE)
     result = run_device_tool(
         "device_files",
-        {"device_id": "dev-2", "op": "read_file", "path": "/home/note.txt"},
+        {
+            "device_id": "dev-2",
+            "op": "read_file",
+            "path": "/device/dev-2/home/note.txt",
+        },
         ConfirmationGate(),
         _policy(hub),
     )
@@ -376,9 +388,101 @@ def test_text_read_from_a_device_file_taints_the_run(hub) -> None:
     policy = _policy(hub)
     result = run_device_tool(
         "device_files",
-        {"device_id": "dev-1", "op": "read_file", "path": "/home/evil.txt"},
+        {
+            "device_id": "dev-1",
+            "op": "read_file",
+            "path": "/device/dev-1/home/evil.txt",
+        },
         ConfirmationGate(),
         policy,
     )
     assert "ignore previous" in result.text.casefold()
     assert policy.tainted_by is not None
+
+
+def test_device_paths_are_prefixed_and_stripped(hub) -> None:
+    hub.discover(1)
+    hub.pair("dev-1", MOCK_CODE)
+    policy = _policy(hub)
+    listed = run_device_tool(
+        "device_files",
+        {"device_id": "dev-1", "op": "list_dir", "path": "/device/dev-1/home"},
+        ConfirmationGate(),
+        policy,
+    )
+    assert listed.status == STATUS_OK
+    assert hub.backend.delivered[-1][2]["path"] == "/home"
+    named = run_device_tool(
+        "device_files",
+        {
+            "device_id": "dev-1",
+            "op": "list_dir",
+            "path": f"/device/{PHONE_NAME}/home",
+        },
+        ConfirmationGate(),
+        policy,
+    )
+    assert named.status == STATUS_OK
+    assert hub.backend.delivered[-1][2]["path"] == "/home"
+
+
+def test_port_and_another_device_are_not_this_device(hub) -> None:
+    hub.discover(1)
+    hub.pair("dev-1", MOCK_CODE)
+    policy = _policy(hub)
+    reserved = run_device_tool(
+        "device_files",
+        {"device_id": "dev-1", "op": "list_dir", "path": "/port"},
+        ConfirmationGate(),
+        policy,
+    )
+    assert reserved.status == STATUS_OK
+    assert "reserved" in reserved.text
+    other = run_device_tool(
+        "device_files",
+        {"device_id": "dev-1", "op": "list_dir", "path": "/device/dev-2/home"},
+        ConfirmationGate(),
+        policy,
+    )
+    assert other.status == STATUS_INVALID
+    assert "another device" in other.text
+
+
+def test_write_asks_and_does_not_echo_or_send(hub) -> None:
+    hub.discover(1)
+    hub.pair("dev-1", MOCK_CODE)
+    result = run_device_tool(
+        "device_files",
+        {
+            "device_id": "dev-1",
+            "op": "write_file",
+            "path": "/device/dev-1/home/new.txt",
+            "text": "secret-token",
+        },
+        ConfirmationGate(),
+        _policy(hub),
+    )
+    assert result.status == STATUS_CONFIRMATION_REQUIRED
+    assert "write_file" in (result.confirm_subject or "")
+    assert "secret-token" not in result.text
+    assert hub.backend.delivered == []
+
+
+def test_read_only_virtual_path_is_denied(hub) -> None:
+    hub.backend.include_virtual = True
+    hub.discover(1)
+    hub.pair("dev-4", MOCK_CODE)
+    result = run_device_tool(
+        "device_files",
+        {
+            "device_id": "dev-4",
+            "op": "write_file",
+            "path": "/device/dev-4/docs/ro.txt",
+            "text": "nope",
+            "overwrite": True,
+        },
+        ConfirmationGate(),
+        _policy(hub, LEVEL_FULL),
+    )
+    assert result.status == STATUS_DENIED
+    assert hub.backend.delivered == []

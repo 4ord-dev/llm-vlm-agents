@@ -33,7 +33,7 @@ from agent_project.keychain import read_secret, write_secret
 from agent_project.mcp_tools import ALL_TOOL_NAMES
 from agent_project.paths import global_home
 from agent_project.printing.constants import LEVELS as PRINT_LEVELS
-from agent_project.settings import AppSettings, MountEntry
+from agent_project.settings import AppSettings, MountEntry, _without_reserved
 
 # field -> name of the *_locked flag that .env sets
 _FLAG_LOCKS = {
@@ -52,7 +52,12 @@ SECRET_FIELDS = {
 }
 # Bookkeeping fields that are derived from .env, never stored.
 DERIVED_FIELDS = frozenset(
-    {"env_locked", *_FLAG_LOCKS.values(), *(lock for _, lock in SECRET_FIELDS.values())}
+    {
+        "env_locked",
+        "mount_notice",
+        *_FLAG_LOCKS.values(),
+        *(lock for _, lock in SECRET_FIELDS.values()),
+    }
 )
 _STRING_FIELDS = frozenset(
     {"openrouter_model", "custom_base", "custom_model", "local_base", "local_model"}
@@ -184,12 +189,19 @@ def _apply_mounts(settings: AppSettings, raw: Any) -> None:
     extra = _stored_mounts(raw)
     if extra is None:
         return
+    kept, notice = _without_reserved(extra)
+    if notice:
+        settings.mount_notice = " ".join(
+            part for part in (settings.mount_notice, notice) if part
+        )
+    if not kept:
+        return
     locked = [item for item in settings.mounts if item.locked]
     if locked:
         taken = {item.virtual for item in locked}
-        settings.mounts = locked + [i for i in extra if i.virtual not in taken]
+        settings.mounts = locked + [item for item in kept if item.virtual not in taken]
         return
-    settings.mounts = extra
+    settings.mounts = kept
 
 
 def _json_value(name: str, settings: AppSettings) -> Any:

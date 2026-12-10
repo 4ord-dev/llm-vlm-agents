@@ -11,6 +11,7 @@ from agent_project.devices.constants import (
     DISCOVER_MAX_S,
     MAX_ARGS_JSON_CHARS,
     PAIR_CODE_PATTERN,
+    WRITE_FILE_MAX,
 )
 
 DEVICE_ID = Field(min_length=1, max_length=32, description="Id from list_devices.")
@@ -80,13 +81,16 @@ class DeviceToolsArgs(BaseModel):
 
 
 class DeviceFilesArgs(BaseModel):
-    """List or read one path the device already allows. Nothing is saved."""
+    """List, read, or change one path the device already allows. Nothing is saved."""
 
     device_id: str = DEVICE_ID
-    op: Literal["list_dir", "read_file"]
+    op: Literal["list_dir", "read_file", "write_file", "mkdir", "move", "delete"]
     path: str = Field(min_length=1, max_length=500)
     offset: int = Field(default=0, ge=0)
     limit: int | None = Field(default=None, ge=0)
+    text: str | None = Field(default=None, max_length=WRITE_FILE_MAX)
+    overwrite: bool = False
+    to: str | None = Field(default=None, max_length=500)
 
 
 class DisconnectDeviceArgs(BaseModel):
