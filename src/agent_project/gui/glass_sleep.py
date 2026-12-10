@@ -30,6 +30,8 @@ from agent_project.gui.motion import animate
 NATIVE_BECOME_KEY = "NSWindowDidBecomeKeyNotification"
 SLEEP_KEY = "glass-sleep"
 MINIMIZE_SHORTCUT = "Ctrl+M"
+STAGE_MANAGER_DOMAIN = "com.apple.WindowManager"
+STAGE_MANAGER_KEY = "GloballyEnabled"
 
 
 class GlassSleep(QObject):
@@ -41,11 +43,13 @@ class GlassSleep(QObject):
         *,
         set_level: Callable[[float], None],
         miniaturize: Callable[[], None],
+        stage_manager: Callable[[], bool],
     ) -> None:
         super().__init__(window)
         self._window = window
         self._set_level = set_level
         self._miniaturize = miniaturize
+        self._stage_manager = stage_manager
         self._level = 0.0
         self._minimized_by_us = False
         self._wake_pending = False
@@ -53,6 +57,9 @@ class GlassSleep(QObject):
         self._watchdog = QTimer(self)
         self._watchdog.setSingleShot(True)
         self._watchdog.timeout.connect(self._wake_now)
+        self._wake_timer = QTimer(self)
+        self._wake_timer.setSingleShot(True)
+        self._wake_timer.timeout.connect(self._wake_now)
 
     @property
     def level(self) -> float:
@@ -86,29 +93,34 @@ class GlassSleep(QObject):
     def on_deminiaturize(self) -> None:
         """Dock restore: no native grey frame, so the glass wakes at once."""
         if self._minimized_by_us:
-            self._schedule_wake("dock", GLASS_WAKE_DELAY_DOCK_MS)
+            self._schedule_wake(GLASS_WAKE_DELAY_DOCK_MS, "deminiaturize")
 
     def on_become_key(self) -> None:
-        """Stage Manager sends no deminiaturize: wait out its grey frame, then wake."""
+        """Key can arrive before deminiaturize, so Stage Manager decides the wait."""
         if self._minimized_by_us:
-            self._schedule_wake("stage", GLASS_WAKE_DELAY_SM_MS)
+            delay = GLASS_WAKE_DELAY_SM_MS if self._stage_manager() else 0
+            self._schedule_wake(delay, "becomeKey")
             return
         if self._level > 0.0 and not self._waking:
             self._wake_now()
 
-    def _schedule_wake(self, kind: str, delay_ms: int) -> None:
+    def _schedule_wake(self, delay_ms: int, src: str) -> None:
         if self._wake_pending:
+            if delay_ms <= 0 and self._wake_timer.isActive():
+                self._wake_now()
             return
         self._wake_pending = True
-        paint_debug.log(f"glass: wake scheduled kind={kind} delay={delay_ms}")
+        kind = "dock" if delay_ms <= 0 else "stage"
+        paint_debug.log(f"glass: wake scheduled kind={kind} delay={delay_ms} src={src}")
         self._watchdog.start(GLASS_SLEEP_MAX_MS)
         if delay_ms <= 0:
             self._wake_now()
             return
-        QTimer.singleShot(delay_ms, self, self._wake_now)
+        self._wake_timer.start(delay_ms)
 
     def _wake_now(self) -> None:
         self._watchdog.stop()
+        self._wake_timer.stop()
         self._wake_pending = False
         self._minimized_by_us = False
         if self._level <= 0.0:
@@ -144,6 +156,14 @@ class GlassSleep(QObject):
         ]
 
 
+def stage_manager_enabled(foundation) -> bool:
+    """True when macOS Stage Manager is on; a missing key means off."""
+    defaults = foundation.NSUserDefaults.alloc().initWithSuiteName_(
+        STAGE_MANAGER_DOMAIN
+    )
+    return bool(defaults.boolForKey_(STAGE_MANAGER_KEY))
+
+
 def install_glass_sleep(window, glass):
     """Wire the sleep to the real NSWindow; None when it cannot or must not run."""
     if paint_debug.no_glass_sleep() or not glass.window_active:
@@ -161,6 +181,7 @@ def install_glass_sleep(window, glass):
         window,
         set_level=window.set_sleep_level,
         miniaturize=lambda: native.miniaturize_(None),
+        stage_manager=lambda: stage_manager_enabled(foundation),
     )
     sleep._tokens = sleep.observe(
         foundation.NSNotificationCenter.defaultCenter(), native

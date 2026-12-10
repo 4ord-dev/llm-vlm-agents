@@ -55,3 +55,9 @@ def test_escape_closes_idle_panel(make_window, qapp) -> None:
     window._rail.select_section(SECTION_PORTS)
     window._stop()
     assert window._rail.current_section() == SECTION_NONE
+
+
+def test_the_dock_title_is_filled_on_startup(make_window) -> None:
+    window = make_window()
+    assert window._rail.current_section() == SECTION_CHATS
+    assert window._dock.title_label.text() == "Chats"

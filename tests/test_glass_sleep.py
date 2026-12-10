@@ -14,7 +14,7 @@ LEVEL_STEPS = 20
 WATCHDOG_MS = 30
 
 
-def _sleep(qapp, still_motion):
+def _sleep(qapp, still_motion, stage_manager: bool = True):
     window = QWidget()
     levels: list[float] = []
     minimized: list[int] = []
@@ -22,6 +22,7 @@ def _sleep(qapp, still_motion):
         window,
         set_level=levels.append,
         miniaturize=lambda: minimized.append(len(levels)),
+        stage_manager=lambda: stage_manager,
     )
     return window, sleep, levels, minimized
 
@@ -119,18 +120,15 @@ def test_the_glass_is_never_lowered_while_the_overlay_is_not_solid(
     assert overlays[LEVEL_STEPS] == 1.0 and overlays[-1] == 0.0
 
 
-def test_the_overlay_hides_at_zero_and_covers_the_window_when_asleep(
-    make_window, qapp
-) -> None:
+def test_the_overlay_sits_behind_the_content_and_hides_at_zero(make_window) -> None:
     window = make_window()
     window.resize(400, 300)
     window.show()
-    window.set_sleep_level(0.5)
+    window.set_sleep_level(1.0)
     overlay = window._sleep_overlay
     assert overlay.isVisible() and overlay.geometry() == window.rect()
-    window.set_sleep_level(1.0)
-    pixel = window.grab().toImage().pixelColor(200, 150)
-    assert (pixel.red(), pixel.green(), pixel.blue()) == (64, 67, 70)
+    children = window.children()
+    assert children.index(overlay) < children.index(window._rail)
     window.set_sleep_level(0.0)
     assert not overlay.isVisible()
 
@@ -166,4 +164,35 @@ def test_it_listens_for_the_two_notifications(qapp, still_motion) -> None:
         "NSWindowDidDeminiaturizeNotification",
         NATIVE_BECOME_KEY,
     }
+    window.deleteLater()
+
+
+def test_become_key_before_deminiaturize_still_wakes_at_once_without_stage_manager(
+    qapp, still_motion
+) -> None:
+    window, sleep, levels, _minimized = _sleep(qapp, still_motion, stage_manager=False)
+    sleep.request_minimize()
+    sleep.on_become_key()
+    sleep.on_deminiaturize()
+    assert levels[-1] == 0.0
+    window.deleteLater()
+
+
+def test_stage_manager_on_waits_for_become_key_alone(qapp, still_motion) -> None:
+    window, sleep, levels, _minimized = _sleep(qapp, still_motion)
+    sleep.request_minimize()
+    sleep.on_become_key()
+    assert levels[-1] == 1.0
+    QTest.qWait(WAKE_WAIT_MS)
+    assert levels[-1] == 0.0
+    window.deleteLater()
+
+
+def test_deminiaturize_cancels_a_pending_stage_manager_wait(qapp, still_motion) -> None:
+    window, sleep, levels, _minimized = _sleep(qapp, still_motion)
+    sleep.request_minimize()
+    sleep.on_become_key()
+    assert levels[-1] == 1.0
+    sleep.on_deminiaturize()
+    assert levels[-1] == 0.0
     window.deleteLater()

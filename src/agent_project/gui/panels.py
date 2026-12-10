@@ -44,7 +44,7 @@ class SleepOverlay(QWidget):
             self.hide()
             return
         self.setGeometry(self.parentWidget().rect())
-        self.raise_()
+        self.lower()
         self.show()
         self.update()
 

@@ -265,6 +265,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._voice.failed.connect(self._toast.show_message)
         self._apply_scope(self._chat.scope, reset_chat=False)
         self._restore_ui()
+        if self._rail.current_section():
+            self._show_section(self._rail.current_section())
         self._voice.speak_action.toggled.connect(lambda _on: self._save_ui())
         self._rail.section_changed.connect(lambda _id: self._save_ui())
 
