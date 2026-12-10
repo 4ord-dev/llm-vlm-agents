@@ -126,6 +126,7 @@ from agent_project.gui.chat_column import ChatColumn
 from agent_project.gui.chat_list import ChatListPanel
 from agent_project.gui.chat_view import ChatTranscript
 from agent_project.gui.citations import PreviewDialog
+from agent_project.gui.composer import local_files
 from agent_project.gui.composer_panel import ComposerPanel
 from agent_project.gui.confirm_dialog import ConfirmDialog
 from agent_project.gui.demo_support import DemoSupport
@@ -307,6 +308,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._prompt.submitted.connect(self._send)
         self._prompt.textChanged.connect(self._draft_timer.start)
         self._prompt.image_pasted.connect(self._paste_image)
+        self._prompt.files_pasted.connect(self._attach_paths)
         self._composer.attach_file.connect(self._attach)
         self._composer.paste_image.connect(self._paste_clipboard_image)
         self._composer.send_or_stop.connect(self._send_or_stop)
@@ -659,6 +661,10 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._pending.append(virtual)
         self._refresh_chips()
 
+    def _attach_paths(self, paths: list[Path]) -> None:
+        for path in paths:
+            self._attach_path(path)
+
     def _paste_image(self, image: QImage) -> None:
         with TemporaryDirectory() as folder:
             target = Path(folder) / GUI_PASTED_IMAGE_NAME
@@ -666,6 +672,10 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
                 self._attach_path(target)
 
     def _paste_clipboard_image(self) -> None:
+        files = local_files(QApplication.clipboard().mimeData())
+        if files:
+            self._attach_paths(files)
+            return
         image = QApplication.clipboard().image()
         if image.isNull():
             self._toast.show_message(GUI_NO_CLIPBOARD_IMAGE)

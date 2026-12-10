@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import (
@@ -26,9 +27,17 @@ from agent_project.gui.theme import TOKENS, qt_color
 _ENTER_KEYS = (Qt.Key.Key_Return, Qt.Key.Key_Enter)
 
 
+def local_files(source) -> list[Path]:
+    """Local file paths on the pasteboard. Finder also adds the file's icon."""
+    if not source.hasUrls():
+        return []
+    return [Path(url.toLocalFile()) for url in source.urls() if url.isLocalFile()]
+
+
 class Composer(QPlainTextEdit):
     submitted = Signal()
     image_pasted = Signal(QImage)
+    files_pasted = Signal(list)
 
     def __init__(self) -> None:
         super().__init__()
@@ -62,9 +71,17 @@ class Composer(QPlainTextEdit):
         super().keyPressEvent(event)
 
     def canInsertFromMimeData(self, source) -> bool:  # noqa: N802
-        return source.hasImage() or super().canInsertFromMimeData(source)
+        return (
+            bool(local_files(source))
+            or source.hasImage()
+            or super().canInsertFromMimeData(source)
+        )
 
     def insertFromMimeData(self, source) -> None:  # noqa: N802
+        files = local_files(source)
+        if files:
+            self.files_pasted.emit(files)
+            return
         if source.hasImage():
             image = source.imageData()
             if isinstance(image, QImage) and not image.isNull():
