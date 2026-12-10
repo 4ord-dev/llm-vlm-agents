@@ -137,7 +137,7 @@ from agent_project.gui.motion import (
     install_press_pulse,
     set_reduce_motion,
 )
-from agent_project.gui.panels import paint_backdrop, paint_glass_base, paint_sleep_base
+from agent_project.gui.panels import SleepOverlay, paint_backdrop, paint_glass_base
 from agent_project.gui.popups import GlassMenu, install_tooltips
 from agent_project.gui.ports_panel import PortsPanel
 from agent_project.gui.print_card import PrintCard
@@ -209,6 +209,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("window-root")
+        self._sleep_overlay = SleepOverlay(self)
         self._chat = ChatController(_GuiListener(self), global_scope(), load_settings())
         self._pending: list[str] = []
         self._solid = True
@@ -225,7 +226,6 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._last_section = SECTION_CHATS
         self._handles_connected = False
         self._shown_once = False
-        self._sleep_level = 0.0
         self._sleep = None
         self._painted_since_show = False
         self._reveal = FirstFrameReveal(self, key_of=lambda: self._glass.is_key(self))
@@ -494,16 +494,11 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
                 self, native_alpha(self._chat.settings.glass_intensity)
             )
         if self._sleep is None:
-            self._sleep = install_glass_sleep(
-                self,
-                self._glass,
-                lambda: native_alpha(self._chat.settings.glass_intensity),
-            )
+            self._sleep = install_glass_sleep(self, self._glass)
 
     def set_sleep_level(self, level: float) -> None:
-        """How asleep the glass is (0 awake, 1 asleep); repaints the grey base."""
-        self._sleep_level = level
-        self.update()
+        """How much of the asleep grey covers the window (0 none, 1 solid)."""
+        self._sleep_overlay.set_level(level)
 
     def _assume_painted(self) -> None:
         """Blur may start even when no paint event arrived after a show."""
@@ -541,12 +536,12 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._reveal.on_painted()
         if self._glass.window_active and not self._solid_look:
             paint_glass_base(self)
-            paint_sleep_base(self, self._sleep_level)
             return
         paint_backdrop(self, self._solid)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
+        self._sleep_overlay.setGeometry(self.rect())
         self._shell.relayout()
         self._update_safe_area()
         self._hud.place()

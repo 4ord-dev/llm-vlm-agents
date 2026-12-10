@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QWidget
 
@@ -26,15 +26,33 @@ def paint_backdrop(widget: QWidget, solid: bool) -> None:
     painter.end()
 
 
-def paint_sleep_base(widget: QWidget, level: float) -> None:
-    """The neutral grey the glass sleeps over: opaque at level 1, nothing at 0."""
-    if level <= 0.0:
-        return
-    painter = QPainter(widget)
-    base = qt_color(TOKENS.glass_sleep_base)
-    base.setAlphaF(min(level, 1.0))
-    painter.fillRect(widget.rect(), base)
-    painter.end()
+class SleepOverlay(QWidget):
+    """The asleep grey, laid over the whole window. Level 0 is invisible, 1 solid."""
+
+    def __init__(self, window: QWidget) -> None:
+        super().__init__(window)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._level = 0.0
+        self.hide()
+
+    def set_level(self, level: float) -> None:
+        self._level = level
+        paint_debug.log(f"glass: overlay={level:.2f}")
+        if level <= 0.0:
+            self.hide()
+            return
+        self.setGeometry(self.parentWidget().rect())
+        self.raise_()
+        self.show()
+        self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 - Qt naming
+        painter = QPainter(self)
+        painter.setOpacity(min(self._level, 1.0))
+        painter.fillRect(self.rect(), qt_color(TOKENS.glass_sleep_base))
+        painter.end()
 
 
 def paint_glass_base(widget: QWidget) -> None:

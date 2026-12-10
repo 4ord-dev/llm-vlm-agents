@@ -16,8 +16,6 @@ from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import QWidget
 
 from agent_project.consts import (
-    GLASS_BASE_LEAD,
-    GLASS_FADE_POWER,
     GLASS_SLEEP_MAX_MS,
     GLASS_SLEEP_MS,
     GLASS_WAKE_DELAY_DOCK_MS,
@@ -32,15 +30,6 @@ from agent_project.gui.motion import animate
 NATIVE_BECOME_KEY = "NSWindowDidBecomeKeyNotification"
 SLEEP_KEY = "glass-sleep"
 MINIMIZE_SHORTCUT = "Ctrl+M"
-
-
-def sleep_mix(level: float) -> tuple[float, float]:
-    """(grey base opacity, glass opacity factor) for a sleep level.
-
-    The base leads and the glass trails, so the picture never gets brighter
-    while it dims.
-    """
-    return min(1.0, GLASS_BASE_LEAD * level), (1.0 - level) ** GLASS_FADE_POWER
 
 
 class GlassSleep(QObject):
@@ -155,7 +144,7 @@ class GlassSleep(QObject):
         ]
 
 
-def install_glass_sleep(window, glass, awake_alpha: Callable[[], float]):
+def install_glass_sleep(window, glass):
     """Wire the sleep to the real NSWindow; None when it cannot or must not run."""
     if paint_debug.no_glass_sleep() or not glass.window_active:
         return None
@@ -168,13 +157,10 @@ def install_glass_sleep(window, glass, awake_alpha: Callable[[], float]):
     except Exception:  # noqa: BLE001 - the window just minimises as before
         return None
 
-    def set_level(value: float) -> None:
-        base, glass_factor = sleep_mix(value)
-        window.set_sleep_level(base)
-        glass.set_alpha(window, awake_alpha() * glass_factor)
-
     sleep = GlassSleep(
-        window, set_level=set_level, miniaturize=lambda: native.miniaturize_(None)
+        window,
+        set_level=window.set_sleep_level,
+        miniaturize=lambda: native.miniaturize_(None),
     )
     sleep._tokens = sleep.observe(
         foundation.NSNotificationCenter.defaultCenter(), native

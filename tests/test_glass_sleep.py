@@ -98,17 +98,41 @@ def test_the_watchdog_wakes_a_glass_that_never_gets_its_key(
     window.deleteLater()
 
 
-def test_the_picture_never_gets_brighter_while_it_dims() -> None:
-    from agent_project.gui.glass_sleep import sleep_mix
-
-    glass_luminance, base_luminance = 1.0, 0.2
-    proxies = []
+def test_the_glass_is_never_lowered_while_the_overlay_is_not_solid(
+    make_window, monkeypatch
+) -> None:
+    window = make_window()
+    glass_alphas: list[float] = []
+    monkeypatch.setattr(
+        window._glass, "set_alpha", lambda _w, alpha: glass_alphas.append(alpha)
+    )
+    overlays: list[float] = []
+    original = window.set_sleep_level
+    monkeypatch.setattr(
+        window, "set_sleep_level", lambda v: (overlays.append(v), original(v))
+    )
     for step in range(LEVEL_STEPS + 1):
-        base, glass_factor = sleep_mix(step * LEVEL_STEP)
-        proxies.append(
-            base * base_luminance + glass_factor * glass_luminance * (1 - base)
-        )
-    assert proxies == sorted(proxies, reverse=True)
+        window.set_sleep_level(step * LEVEL_STEP)
+    for step in range(LEVEL_STEPS, -1, -1):
+        window.set_sleep_level(step * LEVEL_STEP)
+    assert glass_alphas == []
+    assert overlays[LEVEL_STEPS] == 1.0 and overlays[-1] == 0.0
+
+
+def test_the_overlay_hides_at_zero_and_covers_the_window_when_asleep(
+    make_window, qapp
+) -> None:
+    window = make_window()
+    window.resize(400, 300)
+    window.show()
+    window.set_sleep_level(0.5)
+    overlay = window._sleep_overlay
+    assert overlay.isVisible() and overlay.geometry() == window.rect()
+    window.set_sleep_level(1.0)
+    pixel = window.grab().toImage().pixelColor(200, 150)
+    assert (pixel.red(), pixel.green(), pixel.blue()) == (64, 67, 70)
+    window.set_sleep_level(0.0)
+    assert not overlay.isVisible()
 
 
 def test_a_sleeping_glass_wakes_on_any_key_even_without_the_flag(
