@@ -132,7 +132,13 @@ def _rag_rows(data: dict[str, Any]) -> list[ResultRow]:
             None,
         ),
         ResultRow(
-            "answers, rules", f"{questions}", f"{rules}", rules == questions, 0, 0.0, None
+            "answers, rules",
+            f"{questions}",
+            f"{rules}",
+            rules == questions,
+            0,
+            0.0,
+            None,
         ),
         ResultRow(
             "answers, model (worst run)",

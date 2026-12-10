@@ -262,3 +262,87 @@ def test_presenter_lists_only_the_open_chat(make_window) -> None:
 def test_scale_fonts_scales_every_size() -> None:
     scaled = scale_fonts(FontSizes(), 2.0)
     assert (scaled.tiny, scaled.small, scaled.body, scaled.title) == (22, 24, 28, 52)
+
+
+def _rag_file(tmp_path: Path, **extra: object) -> Path:
+    data = {
+        "questions": 13,
+        "model_runs": 3,
+        "prompt_tokens": 10,
+        "completion_tokens": 4,
+        "answerable": 9,
+        "retrieval_hits": 8,
+        "rules_answers": 11,
+        "model_worst": 13,
+        "second_search_ok": 3,
+        "second_search_runs": 3,
+        "cost_usd": 0.01,
+    }
+    data.update(extra)
+    path = tmp_path / "rag.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_rag_latency_is_the_model_average_or_a_dash(tmp_path: Path) -> None:
+    rows = load_result_rows(
+        MILESTONE_RESULT_KIND_RAG, _rag_file(tmp_path, avg_latency_ms=2300)
+    )
+    assert rows[2].latency_ms == 2300
+    assert [result_cells(row)[-1] for row in rows] == [
+        MILESTONE_LATENCY_UNKNOWN,
+        MILESTONE_LATENCY_UNKNOWN,
+        "2300 ms",
+        MILESTONE_LATENCY_UNKNOWN,
+    ]
+    missing = load_result_rows(MILESTONE_RESULT_KIND_RAG, _rag_file(tmp_path))
+    assert all(result_cells(row)[-1] == MILESTONE_LATENCY_UNKNOWN for row in missing)
+
+
+def test_errored_live_runs_are_left_out_of_the_latency_average(tmp_path: Path) -> None:
+    path = tmp_path / "live.json"
+
+    def write(runs: list[dict]) -> None:
+        path.write_text(
+            json.dumps({"cases": [{"id": "x", "kind": "k", "rows": runs}]}),
+            encoding="utf-8",
+        )
+
+    write(
+        [
+            {"ok": True, "total_tokens": 10, "cost_usd": 0.1, "latency_ms": 4000},
+            {
+                "ok": False,
+                "stop_reason": LIVE_STOP_ERROR,
+                "total_tokens": 0,
+                "cost_usd": 0.0,
+                "latency_ms": 0,
+            },
+        ]
+    )
+    row = load_result_rows(MILESTONE_RESULT_KIND_LIVE, path)[0]
+    assert row.latency_ms == 4000
+    write(
+        [
+            {
+                "ok": False,
+                "stop_reason": LIVE_STOP_ERROR,
+                "total_tokens": 0,
+                "cost_usd": 0.0,
+                "latency_ms": 0,
+            }
+        ]
+    )
+    failed = load_result_rows(MILESTONE_RESULT_KIND_LIVE, path)[0]
+    assert failed.latency_ms is None
+    assert result_cells(failed)[-1] == MILESTONE_LATENCY_UNKNOWN
+
+
+def test_a_trace_line_without_latency_shows_a_dash(tmp_path: Path) -> None:
+    path = tmp_path / "trace.jsonl"
+    path.write_text(
+        json.dumps({"event": "model", "payload": {}}) + "\n", encoding="utf-8"
+    )
+    row = load_trace_rows(path)[0]
+    assert row.latency_ms is None
+    assert trace_cells(row)[-1] == MILESTONE_LATENCY_UNKNOWN

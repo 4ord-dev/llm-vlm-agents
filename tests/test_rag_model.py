@@ -12,6 +12,7 @@ from agent_project.llm import MockClient
 from agent_project.rag.eval import (
     evaluate,
     load_questions,
+    rag_summary,
     render_report,
     score_question,
 )
@@ -286,3 +287,20 @@ def test_report_has_both_modes_and_separate_retrieval(index) -> None:
     assert "Answers, rules: 0/1" in report
     assert "Answers, model: average 1.0/1, worst 1/1 over 1 runs" in report
     assert "second-search-warmup" in report
+
+
+def test_rag_summary_reports_average_model_latency() -> None:
+    row = {
+        "expect": "answer",
+        "retrieval_ok": True,
+        "answer_ok": True,
+        "expect_searches": None,
+        "prompt_tokens": 1,
+        "completion_tokens": 1,
+        "cost_usd": 0.0,
+        "latency_ms": 2000,
+    }
+    slower = {**row, "latency_ms": 2600}
+    summary = rag_summary([row], [[row, slower]], "test / mock")
+    assert summary["avg_latency_ms"] == pytest.approx(2300)
+    assert rag_summary([row], [], "test / mock")["avg_latency_ms"] is None
