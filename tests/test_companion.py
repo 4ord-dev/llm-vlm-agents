@@ -537,3 +537,72 @@ def test_a_public_peer_is_closed(tmp_path: Path) -> None:
     assert socket.closed
     assert companion_module.peer_allowed("192.168.1.9")
     assert companion_module.peer_allowed("127.0.0.1")
+
+
+def test_service_renderers_use_the_given_paths(tmp_path: Path) -> None:
+    program = ["/usr/bin/uv", "run", "--script", str(tmp_path / "agentic_companion.py")]
+    log = tmp_path / "companion.log"
+    plist = companion_module.render_plist(program, log)
+    assert f"<string>{log}</string>" in plist
+    assert "<key>RunAtLoad</key>" in plist and "<key>KeepAlive</key>" in plist
+    assert f"<string>{program[0]}</string>" in plist
+    unit = companion_module.render_unit(program)
+    assert f"ExecStart={' '.join(program)}" in unit
+    assert "Restart=on-failure" in unit
+    command = companion_module.windows_command(program)
+    assert companion_module.render_task_args(command) == [
+        "schtasks",
+        "/Create",
+        "/TN",
+        "AgenticCompanion",
+        "/SC",
+        "ONLOGON",
+        "/RL",
+        "LIMITED",
+        "/TR",
+        command,
+        "/F",
+    ]
+
+
+def test_install_service_runs_the_os_command_and_not_the_real_one(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(companion_module, "_run", lambda argv: calls.append(list(argv)))
+    monkeypatch.setattr(companion_module.shutil, "which", lambda _name: "/usr/bin/uv")
+    monkeypatch.setattr(companion_module.os, "getuid", lambda: 42)
+    script = tmp_path / "src.py"
+    script.write_text("print(1)\n", encoding="utf-8")
+    state = tmp_path / "state"
+    home = tmp_path / "home"
+
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Darwin")
+    companion_module.install_service(state, None, home=home, script_source=script)
+    plist = home / "Library" / "LaunchAgents" / "com.agentic.companion.plist"
+    assert plist.is_file()
+    assert (state / "agentic_companion.py").read_text(encoding="utf-8") == "print(1)\n"
+    assert calls == [["launchctl", "bootstrap", "gui/42", str(plist)]]
+
+    calls.clear()
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Linux")
+    companion_module.install_service(state, None, home=home, script_source=script)
+    assert calls[0] == ["systemctl", "--user", "daemon-reload"]
+    assert calls[1] == ["systemctl", "--user", "enable", "--now", "agentic-companion"]
+    assert "loginctl enable-linger" in capsys.readouterr().out
+
+    calls.clear()
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Windows")
+    companion_module.install_service(state, None, home=home, script_source=script)
+    assert calls[0][0:4] == ["schtasks", "/Create", "/TN", "AgenticCompanion"]
+
+
+def test_show_code_reads_the_file_and_ask_is_refused_for_the_service(
+    tmp_path: Path,
+) -> None:
+    companion_module.write_pending_code(tmp_path, "424242")
+    path = tmp_path / "pending-code"
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    assert companion_module.show_code(tmp_path) == "424242"
+    with pytest.raises(SystemExit):
+        companion_module.parse_args(["--ask", "--service"])

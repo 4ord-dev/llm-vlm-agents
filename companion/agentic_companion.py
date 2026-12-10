@@ -29,6 +29,8 @@ import os
 import platform
 import re
 import secrets
+import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -65,6 +67,13 @@ SKILLS_FILE = "skills.toml"
 SKILLS_FILE_WINDOWS = "skills-windows.toml"
 POWERSHELL = ["powershell", "-NoProfile", "-Command"]
 CONFIG_NAME = "companion.toml"
+PLIST_LABEL = "com.agentic.companion"
+UNIT_NAME = "agentic-companion"
+TASK_NAME = "AgenticCompanion"
+PENDING_CODE = "pending-code"
+PENDING_CODE_S = 300
+INSTALLED_SCRIPT = "agentic_companion.py"
+LOG_NAME = "companion.log"
 HOME_PREFIX = "/home"
 PATH_MODES = ("home", "virtual", "none")
 RESERVED_MOUNTS = ("home", "device", "port", "bluetooth")
@@ -584,6 +593,7 @@ class Companion:
         skills_path: Path | None = None,
         config: dict[str, Any] | None = None,
         home: Path | None = None,
+        service: bool = False,
     ) -> None:
         self.name = name
         self.simulate = simulate
@@ -591,6 +601,8 @@ class Companion:
         self.allow_clipboard = allow_clipboard
         self.config = config
         self._home = home
+        self.service = service
+        self.state_dir = state_dir
         self.code = code or new_code()
         self.failed_attempts = 0
         self.notifications: list[tuple[str, str]] = []
@@ -661,6 +673,8 @@ class Companion:
         known = desk_id in self._pairs
         if not known:
             banner([f"Pairing request for {self.name}", f"Code: {self.code}"])
+            if self.service:
+                write_pending_code(self.state_dir, self.code)
         await socket_.send(
             json.dumps(
                 {
@@ -715,6 +729,8 @@ class Companion:
             return {"type": "error", "reason": "The code was not accepted."}
         self._pairs[desk_id] = key.hex()
         self._save_pairs()
+        pending = self.state_dir / PENDING_CODE
+        pending.unlink(missing_ok=True)
         self.failed_attempts = 0
         banner([f"Paired with a desk. {self.name} will now obey it."])
         return {
@@ -1020,6 +1036,7 @@ async def run(args: argparse.Namespace) -> None:
         allow_clipboard=args.allow_clipboard,
         skills_path=Path(args.skills) if args.skills else default_skills_path(),
         config=config,
+        service=args.service,
     )
     async with serve(
         companion.handle, args.host, args.port, max_size=MAX_FRAME
@@ -1042,6 +1059,175 @@ async def run(args: argparse.Namespace) -> None:
         finally:
             if zeroconf is not None:
                 await zeroconf.async_close()
+
+
+def _xml(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def render_plist(program: list[str], log_path: Path) -> str:
+    """A LaunchAgent that runs the companion at login and keeps it alive."""
+    arguments = "\n".join(f"    <string>{_xml(part)}</string>" for part in program)
+    log = _xml(str(log_path))
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+        '<plist version="1.0">\n'
+        "<dict>\n"
+        "  <key>Label</key>\n"
+        f"  <string>{PLIST_LABEL}</string>\n"
+        "  <key>ProgramArguments</key>\n"
+        "  <array>\n"
+        f"{arguments}\n"
+        "  </array>\n"
+        "  <key>RunAtLoad</key>\n"
+        "  <true/>\n"
+        "  <key>KeepAlive</key>\n"
+        "  <true/>\n"
+        "  <key>StandardOutPath</key>\n"
+        f"  <string>{log}</string>\n"
+        "  <key>StandardErrorPath</key>\n"
+        f"  <string>{log}</string>\n"
+        "</dict>\n"
+        "</plist>\n"
+    )
+
+
+def render_unit(program: list[str]) -> str:
+    """A user systemd unit. Restart=on-failure, no admin."""
+    command = " ".join(shlex.quote(part) for part in program)
+    return (
+        "[Unit]\n"
+        "Description=Agentic companion\n"
+        "\n"
+        "[Service]\n"
+        f"ExecStart={command}\n"
+        "Restart=on-failure\n"
+        "\n"
+        "[Install]\n"
+        "WantedBy=default.target\n"
+    )
+
+
+def render_task_args(command: str) -> list[str]:
+    """schtasks argv for a per-user logon task. No admin."""
+    return [
+        "schtasks",
+        "/Create",
+        "/TN",
+        TASK_NAME,
+        "/SC",
+        "ONLOGON",
+        "/RL",
+        "LIMITED",
+        "/TR",
+        command,
+        "/F",
+    ]
+
+
+def windows_command(program: list[str]) -> str:
+    return " ".join(f'"{part}"' for part in program)
+
+
+def _run(argv: list[str]) -> None:
+    """The one place install and status start an OS command."""
+    subprocess.run(argv, check=True)
+
+
+def service_program(uv: str, script: Path, config: Path) -> list[str]:
+    return [uv, "run", "--script", str(script), "--config", str(config), "--service"]
+
+
+def write_pending_code(state_dir: Path, code: str) -> None:
+    """The pairing code for a service that has no terminal. Mode 0600."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    path = state_dir / PENDING_CODE
+    path.write_text(code + "\n", encoding="utf-8")
+    os.chmod(path, 0o600)
+
+
+def show_code(state_dir: Path) -> str:
+    """The waiting pairing code, or an error once it is older than five minutes."""
+    path = state_dir / PENDING_CODE
+    if not path.is_file():
+        raise ConfigError("No pairing code is waiting.")
+    if time.time() - path.stat().st_mtime > PENDING_CODE_S:
+        path.unlink()
+        raise ConfigError("The pairing code expired.")
+    return path.read_text(encoding="utf-8").strip()
+
+
+def install_service(
+    state_dir: Path,
+    config_path: Path | None = None,
+    *,
+    home: Path | None = None,
+    script_source: Path | None = None,
+) -> None:
+    """Copy the script into the state dir and register the per-user service."""
+    uv = shutil.which("uv")
+    if not uv:
+        raise ConfigError("uv was not found on PATH. Install uv, then try again.")
+    state_dir.mkdir(parents=True, exist_ok=True)
+    source = script_source or Path(__file__)
+    target = state_dir / INSTALLED_SCRIPT
+    shutil.copy2(source, target)
+    config = config_path or (state_dir / CONFIG_NAME)
+    if not config.is_file():
+        config.write_text(CONFIG_EXAMPLE, encoding="utf-8")
+    program = service_program(uv, target, config)
+    root = home or Path.home()
+    system = platform.system()
+    if system == DARWIN:
+        plist = root / "Library" / "LaunchAgents" / f"{PLIST_LABEL}.plist"
+        plist.parent.mkdir(parents=True, exist_ok=True)
+        plist.write_text(render_plist(program, state_dir / LOG_NAME), encoding="utf-8")
+        _run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(plist)])
+        return
+    if system == WINDOWS:
+        _run(render_task_args(windows_command(program)))
+        return
+    unit_dir = root / ".config" / "systemd" / "user"
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    (unit_dir / f"{UNIT_NAME}.service").write_text(
+        render_unit(program), encoding="utf-8"
+    )
+    _run(["systemctl", "--user", "daemon-reload"])
+    _run(["systemctl", "--user", "enable", "--now", UNIT_NAME])
+    user = os.environ.get("USER", "")
+    print(f"To keep it running without a login: loginctl enable-linger {user}")
+
+
+def uninstall_service(home: Path | None = None) -> None:
+    """Remove the per-user service. The state dir stays."""
+    root = home or Path.home()
+    system = platform.system()
+    if system == DARWIN:
+        plist = root / "Library" / "LaunchAgents" / f"{PLIST_LABEL}.plist"
+        _run(["launchctl", "bootout", f"gui/{os.getuid()}", str(plist)])
+        plist.unlink(missing_ok=True)
+        return
+    if system == WINDOWS:
+        _run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"])
+        return
+    _run(["systemctl", "--user", "disable", "--now", UNIT_NAME])
+    unit = root / ".config" / "systemd" / "user" / f"{UNIT_NAME}.service"
+    unit.unlink(missing_ok=True)
+    _run(["systemctl", "--user", "daemon-reload"])
+
+
+def service_status() -> None:
+    """Ask the OS whether the per-user service is loaded."""
+    system = platform.system()
+    if system == DARWIN:
+        _run(["launchctl", "print", f"gui/{os.getuid()}/{PLIST_LABEL}"])
+        return
+    if system == WINDOWS:
+        _run(["schtasks", "/Query", "/TN", TASK_NAME])
+        return
+    _run(["systemctl", "--user", "status", UNIT_NAME])
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -1071,7 +1257,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="write a commented companion.toml to stdout",
     )
+    parser.add_argument(
+        "--service", action="store_true", help="running without a terminal"
+    )
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("install-service")
+    commands.add_parser("uninstall-service")
+    commands.add_parser("service-status")
+    commands.add_parser("show-code")
     args = parser.parse_args(argv)
+    if args.ask and args.service:
+        parser.error("--ask is refused when running as a service")
     if not NAME_PATTERN.fullmatch(args.name):
         parser.error("--name: letters, digits, spaces, . _ ' - only (max 60)")
     return args
@@ -1082,6 +1278,21 @@ if __name__ == "__main__":
         parsed = parse_args()
         if parsed.print_config_example:
             sys.stdout.write(CONFIG_EXAMPLE)
+            sys.exit(0)
+        state = Path(parsed.state_dir).expanduser()
+        if parsed.command == "install-service":
+            install_service(
+                state, Path(parsed.config).expanduser() if parsed.config else None
+            )
+            sys.exit(0)
+        if parsed.command == "uninstall-service":
+            uninstall_service()
+            sys.exit(0)
+        if parsed.command == "service-status":
+            service_status()
+            sys.exit(0)
+        if parsed.command == "show-code":
+            print(show_code(state))
             sys.exit(0)
         asyncio.run(run(parsed))
     except KeyboardInterrupt:
