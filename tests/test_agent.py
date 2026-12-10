@@ -99,7 +99,8 @@ def test_verbose_prints_steps_cost_context_and_actions(store, capsys) -> None:
     assert "[step 1]" in step1
     assert "cost_usd=0.0000" in step1
     assert "context:" in step1
-    assert "Goal: Where is the printer?" in step1
+    assert "Where is the printer?" in step1
+    assert "Goal:" not in step1
     assert 'call read_file {"path":"/data/inbox.md"}' in step1
     assert "step_cost_usd=0.0040" in step1
     assert "cost_usd=0.0040" in step1
@@ -289,6 +290,25 @@ def test_a_video_is_named_for_frames_and_only_images_are_attached(
     blind = _user_goal_message("look", store, ["/data/clip.mp4"], False)
     assert "extract_frames" not in blind["content"]
     assert NO_VISION_TOOL_MESSAGE in blind["content"]
+
+
+def test_a_greeting_goes_out_unchanged_and_mounts_stay_in_the_system(
+    store,
+) -> None:
+    messages: list[dict] = []
+    run_agent("hi", MockClient([_reply(text="hello")]), store, messages=messages)
+    assert messages[1]["content"] == "hi"
+    system = messages[0]["content"]
+    assert "do not mention files, stores or paths unless" in system
+    assert "/data" in system
+
+
+def test_unwrap_goal_still_reads_an_old_wrapped_session() -> None:
+    from agent_project.agent import unwrap_goal
+    from agent_project.consts import GOAL_PREFIX, MOUNTS_PREFIX
+
+    wrapped = f"{GOAL_PREFIX}hello there{MOUNTS_PREFIX}/data, /notes"
+    assert unwrap_goal(wrapped) == "hello there"
 
 
 def test_an_attachment_only_goal_is_an_instruction_not_the_owners_words(

@@ -235,12 +235,11 @@ def test_replaying_files_only_skips_the_empty_bubble(qapp, transcript) -> None:
 
 
 def test_replay_from_messages_shows_the_owner_text_not_the_wrapper(
-    qapp, transcript, tmp_path
+    qapp, transcript
 ) -> None:
-    from agent_project.agent import _goal_text
-    from agent_project.mounts import Mount, Store
+    from agent_project.consts import GOAL_PREFIX, MOUNTS_PREFIX
 
-    wrapped = _goal_text("test", Store([Mount("/data", tmp_path)]), [], True)
+    wrapped = f"{GOAL_PREFIX}test{MOUNTS_PREFIX}/data, /notes"
     transcript.replay([], [{"role": "user", "content": wrapped}])
     _settle(qapp)
     texts = [label.text() for label in transcript.findChildren(QLabel)]

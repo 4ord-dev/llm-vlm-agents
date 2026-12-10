@@ -448,14 +448,16 @@ def test_save_session_writes_json(tmp_path: Path) -> None:
 
 
 def test_unwrap_goal_round_trips_the_wrapped_goal(tmp_path: Path) -> None:
-    from agent_project.agent import _goal_text, unwrap_goal
+    from agent_project.agent import unwrap_goal
+    from agent_project.consts import GOAL_PREFIX, MOUNTS_PREFIX
     from agent_project.mounts import Mount, Store
 
     store = Store([Mount("/data", tmp_path)])
+    mounts = ", ".join(store.virtual_roots)
     for goal in ("test", "line one\nline two"):
-        wrapped = _goal_text(goal, store, [], True)
+        wrapped = f"{GOAL_PREFIX}{goal}{MOUNTS_PREFIX}{mounts}"
         assert unwrap_goal(wrapped) == goal
-    with_files = _goal_text("test", store, ["/data/a.txt"], True)
+    with_files = f"{GOAL_PREFIX}test{MOUNTS_PREFIX}{mounts}\n- /data/a.txt"
     assert unwrap_goal(with_files) == "test"
     assert unwrap_goal("plain words") == "plain words"
 

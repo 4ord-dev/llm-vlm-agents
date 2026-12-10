@@ -75,9 +75,16 @@ from agent_project.widget_retry import (
     stub_failed_widget_calls,
 )
 
-_SYSTEM_PROMPT_TEMPLATE = """You are a personal desk assistant on one machine.
-Use tools to inspect mounted stores. Never guess file or image contents.
-@@TOOL_LINE@@
+_OPENING = (
+    "You are a personal desk assistant on one machine. For greetings and "
+    "general questions just answer; do not mention files, stores or paths "
+    "unless the question is about them. Mounted stores (only when the task "
+    "needs files): @@MOUNTS@@. Use tools to inspect them; never guess file "
+    "or image contents.\n"
+)
+_SYSTEM_PROMPT_TEMPLATE = (
+    _OPENING
+    + """@@TOOL_LINE@@
 Arguments must be virtual paths only (/data/..., /notes/..., never host drives).
 Search and read text files. Look at images with inspect_image, then image_facts.
 Python records facts only after inspect_image for that path.
@@ -117,12 +124,15 @@ and cites its sources. Do not use it for the owner's own files.
 extract_frames saves a few stills from a video; inspect_image them afterwards.
 If one file is not enough, keep looking in the store. Cite every virtual
 path or image field you used. Stop when you can answer."""
+)
 
 
-def system_prompt(single_action: bool) -> str:
+def system_prompt(single_action: bool, mounts: str = "") -> str:
     """The system prompt. One action per step changes only the tool-call line."""
     line = SINGLE_ACTION_LINE if single_action else PARALLEL_ACTION_LINE
-    return _SYSTEM_PROMPT_TEMPLATE.replace("@@TOOL_LINE@@", line)
+    return _SYSTEM_PROMPT_TEMPLATE.replace("@@TOOL_LINE@@", line).replace(
+        "@@MOUNTS@@", mounts
+    )
 
 
 @dataclass
@@ -271,20 +281,20 @@ def _attach_images(store: Store, virtual_paths: list[str]) -> list[dict[str, Any
 
 
 def unwrap_goal(text: str) -> str:
-    """The owner's words from a wrapped goal. Other text comes back unchanged."""
+    """The owner's words. An old Goal wrapper and a files-only note unwrap to them."""
+    if text.startswith(ATTACH_ONLY_HINT):
+        return ""
     if not text.startswith(GOAL_PREFIX) or MOUNTS_PREFIX not in text:
         return text
     return text[len(GOAL_PREFIX) : text.index(MOUNTS_PREFIX)]
 
 
 def _goal_text(goal: str, store: Store, attached: list[str], vision: bool) -> str:
-    mounts = ", ".join(store.virtual_roots) or DEFAULT_MOUNT_VIRTUAL
-    lines = [
-        f"{GOAL_PREFIX}{goal}{MOUNTS_PREFIX}{mounts}",
-        "Cite virtual paths in the final answer.",
-    ]
+    """The owner's words, plus a file block only when something was attached."""
+    del store
     if not attached:
-        return "\n".join(lines)
+        return goal
+    lines = [goal] if goal else []
     if not goal.strip():
         lines.append(ATTACH_ONLY_HINT)
     lines.append("The owner attached these files (already copied into the store):")
@@ -379,7 +389,10 @@ def run_agent(
     if messages is None:
         messages = []
     if not messages:
-        messages.append({"role": "system", "content": system_prompt(single_action)})
+        mounts = ", ".join(store.virtual_roots) or DEFAULT_MOUNT_VIRTUAL
+        messages.append(
+            {"role": "system", "content": system_prompt(single_action, mounts)}
+        )
     stub_failed_widget_calls(messages)
     messages.append(_user_goal_message(goal, store, images, profile.supports_vision))
     if owner_note:
