@@ -8,6 +8,7 @@ from agent_project.consts import (
     DEFAULT_MOUNT_VIRTUAL,
     IMAGE_SUFFIXES,
     SESSION_ID_CHARS,
+    VIDEO_SUFFIXES,
 )
 from agent_project.mounts import Store, StorePathError
 from agent_project.paths import attachments_host
@@ -18,6 +19,11 @@ _COPY_NAME_CHARS = SESSION_ID_CHARS
 
 def is_image_path(path: Path) -> bool:
     return path.suffix.lower() in IMAGE_SUFFIXES
+
+
+def is_video_path(path: Path) -> bool:
+    """True for the suffixes extract_frames can open."""
+    return path.suffix.lower() in VIDEO_SUFFIXES
 
 
 def import_host_file(scope: RuntimeScope, host_file: Path) -> str:

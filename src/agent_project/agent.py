@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from agent_project.attachments import is_image_path
+from agent_project.attachments import is_image_path, is_video_path
 from agent_project.bluetooth.constants import BT_TOOL_ACTIONS
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
@@ -286,15 +286,29 @@ def _goal_text(goal: str, store: Store, attached: list[str], vision: bool) -> st
         return "\n".join(lines)
     lines.append("The owner attached these files (already copied into the store):")
     for virtual in attached:
-        lines.append(f"- {virtual}")
+        lines.append(_attachment_line(virtual, vision))
     if vision:
         lines.append(
             "Use inspect_image on image paths and read_file on the others. "
             "Do not ask for a path."
         )
     else:
-        lines.append(f"{NO_VISION_TOOL_MESSAGE} Use read_file on text files.")
+        lines.append(
+            f"{NO_VISION_TOOL_MESSAGE} This model cannot see video either. "
+            "Tell the owner."
+        )
     return "\n".join(lines)
+
+
+def _attachment_line(virtual: str, vision: bool) -> str:
+    if not is_video_path(Path(virtual)):
+        return f"- {virtual}"
+    if not vision:
+        return f"Video: {virtual}"
+    return (
+        f"Video: {virtual}. Call extract_frames, then inspect_image "
+        "on the frames you need."
+    )
 
 
 def _prefix_note(message: dict[str, Any], note: str) -> None:

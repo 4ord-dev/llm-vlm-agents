@@ -270,3 +270,37 @@ def test_agent_stops_on_repeated_tool_calls(store) -> None:
 
     assert result.stop_reason == STOP_REPEATED_TOOLS
     assert result.steps == MAX_REPEAT_TOOL_CALLS
+
+
+def test_a_video_is_named_for_frames_and_only_images_are_attached(
+    store,
+) -> None:
+    from agent_project.agent import _user_goal_message
+    from agent_project.consts import NO_VISION_TOOL_MESSAGE
+
+    message = _user_goal_message(
+        "look", store, ["/data/screen.png", "/data/clip.mp4"], True
+    )
+    text = message["content"][0]["text"]
+    assert "Video: /data/clip.mp4" in text
+    assert "extract_frames" in text
+    images = [part for part in message["content"] if part.get("type") == "image_url"]
+    assert len(images) == 1
+    blind = _user_goal_message("look", store, ["/data/clip.mp4"], False)
+    assert "extract_frames" not in blind["content"]
+    assert NO_VISION_TOOL_MESSAGE in blind["content"]
+
+
+def test_import_keeps_the_original_suffix(tmp_path, monkeypatch) -> None:
+    from agent_project.attachments import import_host_file
+    from agent_project.consts import AGENTIC_HOME_ENV
+    from agent_project.scope import global_scope
+
+    monkeypatch.setenv(AGENTIC_HOME_ENV, str(tmp_path / "home"))
+    scope = global_scope()
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video")
+    image = tmp_path / "shot.png"
+    image.write_bytes(b"png")
+    assert import_host_file(scope, video).endswith(".mp4")
+    assert import_host_file(scope, image).endswith(".png")
