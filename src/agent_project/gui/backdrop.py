@@ -31,6 +31,10 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QAbstractScrollArea, QWidget
 
+from agent_project.consts import (
+    BACKDROP_SCROLL_SETTLE_MS,
+    BACKDROP_SCROLL_THROTTLE_MS,
+)
 from agent_project.gui import paint_debug
 from agent_project.gui.shadow import soften
 from agent_project.gui.theme import TOKENS, Rgba, qt_color
@@ -79,7 +83,16 @@ class BackdropBlur(QObject):
         self._held = False
         self._dirty = False
         self._version = 0
-        source.verticalScrollBar().valueChanged.connect(self.invalidate)
+        self._scroll_dirty = False
+        self._throttle = QTimer(self)
+        self._throttle.setSingleShot(True)
+        self._throttle.setInterval(BACKDROP_SCROLL_THROTTLE_MS)
+        self._throttle.timeout.connect(self._throttle_elapsed)
+        self._settle = QTimer(self)
+        self._settle.setSingleShot(True)
+        self._settle.setInterval(BACKDROP_SCROLL_SETTLE_MS)
+        self._settle.timeout.connect(self._scroll_settled)
+        source.verticalScrollBar().valueChanged.connect(self._scrolled)
         source.verticalScrollBar().rangeChanged.connect(self.invalidate)
         self._watched = {self._viewport}
         content = getattr(source, "widget", lambda: None)()
@@ -143,6 +156,29 @@ class BackdropBlur(QObject):
         ):
             self.invalidate()
         return False
+
+    def _scrolled(self, *_args) -> None:
+        """While the bar moves, rebuild at most once per throttle tick."""
+        self._settle.start()
+        if self._throttle.isActive():
+            self._scroll_dirty = True
+            return
+        self.invalidate()
+        self._throttle.start()
+
+    def _throttle_elapsed(self) -> None:
+        if not self._scroll_dirty:
+            return
+        self._scroll_dirty = False
+        self.invalidate()
+        self._throttle.start()
+
+    def _scroll_settled(self) -> None:
+        """No movement for a moment: the final position gets its exact blur."""
+        if not self._scroll_dirty:
+            return
+        self._scroll_dirty = False
+        self.invalidate()
 
     def hold(self, held: bool) -> None:
         """While held, changes only mark the blurs dirty; releasing rebuilds once."""

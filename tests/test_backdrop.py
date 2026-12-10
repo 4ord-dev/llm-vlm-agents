@@ -277,3 +277,18 @@ def test_the_pills_keep_the_light_tint(qapp) -> None:
     gradient = _tint(QRectF(0, 0, *_SAMPLE_SIZE))
     colour = gradient.stops()[0][1]
     assert colour.toTuple()[:3] == tuple(TOKENS.glass_tint[:3])
+
+
+def test_rapid_scrolling_builds_at_most_half_as_often(make_window) -> None:
+    from PySide6.QtTest import QTest
+
+    from agent_project.consts import BACKDROP_SCROLL_SETTLE_MS
+
+    window = _ready(make_window)
+    bar = window._log.verticalScrollBar()
+    before = backdrop.builds()
+    for _step in range(_SCROLL_STEPS):
+        bar.setValue(bar.value() + _SCROLL_STEP_PX)
+        QTest.qWait(1)
+    QTest.qWait(BACKDROP_SCROLL_SETTLE_MS * 2)
+    assert backdrop.builds() - before <= _SCROLL_STEPS // 2

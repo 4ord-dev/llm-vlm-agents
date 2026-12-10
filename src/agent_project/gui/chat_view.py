@@ -8,7 +8,7 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QTextDocument, QWheelEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -34,7 +34,9 @@ from agent_project.consts import (
     GUI_FOLLOW_SLACK_PX,
     GUI_PRINT_EXPIRED,
     GUI_SHELL_RELAYOUT_MS,
+    GUI_WHEEL_SCROLL_MS,
     GUI_WRAP_TOKEN_CHARS,
+    WHEEL_NOTCH_UNITS,
 )
 from agent_project.gui.activity import ActivityPanel
 from agent_project.gui.attach_bar import AttachStrip
@@ -42,7 +44,7 @@ from agent_project.gui.citations import CitationBar
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.file_card import FileCard
 from agent_project.gui.legacy_widget import LegacyWidgetCard
-from agent_project.gui.motion import message_appear
+from agent_project.gui.motion import animate, message_appear
 from agent_project.gui.print_card import PrintCard
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.widget_view import WidgetCard
@@ -205,6 +207,7 @@ class ChatTranscript(QScrollArea):
         self._layout.addStretch(1)
         self.setWidget(self._host)
         self._follow = True
+        self._wheel_target: float | None = None
         self._replaying = False
         self._regeometry = QTimer(self)
         self._regeometry.setSingleShot(True)
@@ -265,6 +268,39 @@ class ChatTranscript(QScrollArea):
         """Jump to the end and keep following new content."""
         self._follow = True
         self._scroll_to_end()
+
+    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 - Qt naming
+        """Trackpads pass straight through; wheel notches glide to their target."""
+        steps = event.angleDelta().y()
+        if not event.pixelDelta().isNull() or steps == 0:
+            super().wheelEvent(event)
+            return
+        bar = self.verticalScrollBar()
+        base = bar.value() if self._wheel_target is None else self._wheel_target
+        lines = QApplication.wheelScrollLines() * bar.singleStep()
+        target = base - steps / WHEEL_NOTCH_UNITS * lines
+        self._wheel_target = min(max(target, bar.minimum()), bar.maximum())
+        animate(
+            self,
+            bar.value(),
+            self._wheel_target,
+            self._glide_to,
+            GUI_WHEEL_SCROLL_MS,
+            on_done=self._glide_done,
+            key="wheel",
+            easing=QEasingCurve.Type.OutCubic,
+        )
+        event.accept()
+
+    def _glide_to(self, value: float) -> None:
+        self.verticalScrollBar().setValue(round(value))
+        self._user_scrolled(0)
+
+    def _glide_done(self) -> None:
+        """A stopped glide (replaced by a newer step) keeps its target."""
+        target = self._wheel_target
+        if target is not None and self.verticalScrollBar().value() == round(target):
+            self._wheel_target = None
 
     def _range_changed(self, _low: int, _high: int) -> None:
         """Fires after layout, so late height changes still reach the bottom."""

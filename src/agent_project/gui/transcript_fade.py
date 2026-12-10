@@ -10,7 +10,7 @@ a bubble rising, a caret blinking or a panel sliding never shows a stale copy.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QSizeF, Qt
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, QSizeF, Qt
 from PySide6.QtGui import QImage, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import QAbstractScrollArea, QGraphicsEffect, QWidget
 
@@ -64,8 +64,7 @@ class _FadeEffect(QGraphicsEffect):
             self._ramp = self._fade.ramp_image(rows, ratio)
             self._solid = solid_rows(self._ramp)
             self._ramp_key = key
-        image = pixmap.toImage()
-        width = image.width()
+        width = pixmap.width()
         painter.save()
         painter.setWorldTransform(QTransform())
         first, end = self._solid
@@ -76,16 +75,19 @@ class _FadeEffect(QGraphicsEffect):
         ):
             if stop <= start:
                 continue
-            band = image.copy(0, start, width, stop - start)
-            if shaped:
-                band = band.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
-                apply_ramp(band, self._ramp.copy(0, start, 1, stop - start))
             target = QRectF(
                 offset.x(),
                 offset.y() + start / ratio,
                 width / ratio,
                 (stop - start) / ratio,
             )
+            area = QRect(0, start, width, stop - start)
+            if not shaped:
+                painter.drawPixmap(target, pixmap, QRectF(area))
+                continue
+            band = pixmap.copy(area).toImage()
+            band = band.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+            apply_ramp(band, self._ramp.copy(0, start, 1, stop - start))
             painter.drawImage(target, band)
         painter.restore()
 

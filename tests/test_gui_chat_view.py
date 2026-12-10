@@ -230,3 +230,51 @@ def test_replay_from_messages_shows_the_owner_text_not_the_wrapper(
         "test" in body.toPlainText() for body in transcript.findChildren(MarkdownBody)
     )
     assert not any("Mounted stores" in text for text in texts)
+
+
+def _wheel(view, angle: int = 0, pixel: int = 0) -> None:
+    event = QWheelEvent(
+        QPointF(10, 10),
+        view.mapToGlobal(QPointF(10, 10)),
+        QPoint(0, pixel),
+        QPoint(0, angle),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    QApplication.sendEvent(view.viewport(), event)
+
+
+def _tall(transcript, qapp) -> None:
+    for _ in range(40):
+        transcript.add_user("line " * 20)
+    _settle(qapp)
+
+
+def test_a_wheel_notch_glides_to_its_target(transcript, qapp) -> None:
+    from PySide6.QtTest import QTest
+
+    from agent_project.consts import GUI_WHEEL_SCROLL_MS
+    from agent_project.gui import motion
+
+    _tall(transcript, qapp)
+    bar = transcript.verticalScrollBar()
+    bar.setValue(bar.maximum() // 2)
+    start = bar.value()
+    motion.set_enabled(True)
+    _wheel(transcript, angle=-120)
+    QTest.qWait(GUI_WHEEL_SCROLL_MS // 3)
+    middle = bar.value()
+    QTest.qWait(GUI_WHEEL_SCROLL_MS * 2)
+    end = bar.value()
+    assert start < middle < end
+
+
+def test_a_trackpad_delta_scrolls_at_once(transcript, qapp) -> None:
+    _tall(transcript, qapp)
+    bar = transcript.verticalScrollBar()
+    bar.setValue(bar.maximum() // 2)
+    start = bar.value()
+    _wheel(transcript, angle=-120, pixel=-30)
+    assert bar.value() > start
