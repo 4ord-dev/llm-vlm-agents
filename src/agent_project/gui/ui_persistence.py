@@ -5,9 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QByteArray
+from PySide6.QtCore import QByteArray, QRect
+from PySide6.QtGui import QGuiApplication
 
-from agent_project.consts import SECTION_NONE
+from agent_project.consts import (
+    SECTION_NONE,
+    WINDOW_STRIP_MIN_HEIGHT_PX,
+    WINDOW_STRIP_MIN_WIDTH_PX,
+)
 from agent_project.mcp_service import desk_service
 from agent_project.settings_store import load_ui, save_ui
 
@@ -18,6 +23,42 @@ UI_SPEAK = "speak"
 UI_WORKSPACE = "workspace_file"
 UI_DESK_MCP = "desk_mcp"
 UI_USAGE_PERIOD = "usage_period"
+
+
+def clamp_to_screens(rect: QRect, screens: list[QRect]) -> QRect:
+    """Keep the window's title strip on a screen. `screens` are available areas.
+
+    A rect whose top-left strip is inside one screen stays as it is. Otherwise it
+    is shrunk to the screen it overlaps most and moved inside it, or centred on
+    the first (primary) screen when it overlaps none.
+    """
+    if not screens:
+        return rect
+    strip = QRect(
+        rect.topLeft(),
+        rect.size().boundedTo(
+            QRect(0, 0, WINDOW_STRIP_MIN_WIDTH_PX, WINDOW_STRIP_MIN_HEIGHT_PX).size()
+        ),
+    )
+    if any(screen.contains(strip) for screen in screens):
+        return rect
+    screen = max(screens, key=lambda item: _area(item.intersected(rect)))
+    overlaps = _area(screen.intersected(rect)) > 0
+    if not overlaps:
+        screen = screens[0]
+    size = rect.size().boundedTo(screen.size())
+    placed = QRect(rect.topLeft(), size)
+    if not overlaps:
+        placed.moveCenter(screen.center())
+    last_left = screen.right() + 1 - size.width()
+    last_top = screen.bottom() + 1 - size.height()
+    placed.moveLeft(max(screen.left(), min(placed.left(), last_left)))
+    placed.moveTop(max(screen.top(), min(placed.top(), last_top)))
+    return placed
+
+
+def _area(rect: QRect) -> int:
+    return max(rect.width(), 0) * max(rect.height(), 0)
 
 
 class UiPersistence:
@@ -40,11 +81,19 @@ class UiPersistence:
     def _save_ui(self) -> None:
         save_ui(self._ui_snapshot(), self._chat.settings)
 
+    def _clamp_to_screens(self) -> None:
+        areas = [screen.availableGeometry() for screen in QGuiApplication.screens()]
+        frame = self.frameGeometry()
+        fitted = clamp_to_screens(frame, areas)
+        if fitted != frame:
+            self.setGeometry(fitted)
+
     def _restore_ui(self) -> None:
         ui = load_ui()
         geometry = ui.get(UI_GEOMETRY)
         if isinstance(geometry, str) and geometry:
             self.restoreGeometry(QByteArray.fromBase64(geometry.encode("ascii")))
+            self._clamp_to_screens()
         section = ui.get(UI_RAIL_SECTION)
         if isinstance(section, str):
             self._rail.select_section(section)
