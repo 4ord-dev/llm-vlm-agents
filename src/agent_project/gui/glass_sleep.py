@@ -16,9 +16,12 @@ from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import QWidget
 
 from agent_project.consts import (
+    GLASS_BASE_LEAD,
+    GLASS_FADE_POWER,
     GLASS_SLEEP_MAX_MS,
     GLASS_SLEEP_MS,
-    GLASS_WAKE_DELAY_MS,
+    GLASS_WAKE_DELAY_DOCK_MS,
+    GLASS_WAKE_DELAY_SM_MS,
     GLASS_WAKE_MS,
     NATIVE_DID_DEMINIATURIZE,
     NS_WINDOW_MINIATURIZE_BUTTON,
@@ -29,6 +32,15 @@ from agent_project.gui.motion import animate
 NATIVE_BECOME_KEY = "NSWindowDidBecomeKeyNotification"
 SLEEP_KEY = "glass-sleep"
 MINIMIZE_SHORTCUT = "Ctrl+M"
+
+
+def sleep_mix(level: float) -> tuple[float, float]:
+    """(grey base opacity, glass opacity factor) for a sleep level.
+
+    The base leads and the glass trails, so the picture never gets brighter
+    while it dims.
+    """
+    return min(1.0, GLASS_BASE_LEAD * level), (1.0 - level) ** GLASS_FADE_POWER
 
 
 class GlassSleep(QObject):
@@ -48,6 +60,7 @@ class GlassSleep(QObject):
         self._level = 0.0
         self._minimized_by_us = False
         self._wake_pending = False
+        self._waking = False
         self._watchdog = QTimer(self)
         self._watchdog.setSingleShot(True)
         self._watchdog.timeout.connect(self._wake_now)
@@ -74,6 +87,7 @@ class GlassSleep(QObject):
             GLASS_SLEEP_MS,
             on_done=self._slept,
             key=SLEEP_KEY,
+            easing=QEasingCurve.Type.InOutSine,
         )
 
     def _slept(self) -> None:
@@ -81,23 +95,28 @@ class GlassSleep(QObject):
         self._miniaturize()
 
     def on_deminiaturize(self) -> None:
+        """Dock restore: no native grey frame, so the glass wakes at once."""
         if self._minimized_by_us:
-            self._schedule_wake()
+            self._schedule_wake("dock", GLASS_WAKE_DELAY_DOCK_MS)
 
     def on_become_key(self) -> None:
-        """Stage Manager sends no deminiaturize: the first key then wakes."""
+        """Stage Manager sends no deminiaturize: wait out its grey frame, then wake."""
         if self._minimized_by_us:
-            self._schedule_wake()
+            self._schedule_wake("stage", GLASS_WAKE_DELAY_SM_MS)
             return
-        if self._level > 0.0:
+        if self._level > 0.0 and not self._waking:
             self._wake_now()
 
-    def _schedule_wake(self) -> None:
+    def _schedule_wake(self, kind: str, delay_ms: int) -> None:
         if self._wake_pending:
             return
         self._wake_pending = True
-        QTimer.singleShot(GLASS_WAKE_DELAY_MS, self, self._wake_now)
+        paint_debug.log(f"glass: wake scheduled kind={kind} delay={delay_ms}")
         self._watchdog.start(GLASS_SLEEP_MAX_MS)
+        if delay_ms <= 0:
+            self._wake_now()
+            return
+        QTimer.singleShot(delay_ms, self, self._wake_now)
 
     def _wake_now(self) -> None:
         self._watchdog.stop()
@@ -106,16 +125,21 @@ class GlassSleep(QObject):
         if self._level <= 0.0:
             return
         paint_debug.log("glass: wake start")
+        self._waking = True
         animate(
             self,
             self._level,
             0.0,
             self._apply,
             GLASS_WAKE_MS,
-            on_done=lambda: paint_debug.log("glass: wake done"),
+            on_done=self._woke,
             key=SLEEP_KEY,
-            easing=QEasingCurve.Type.OutCubic,
+            easing=QEasingCurve.Type.InOutSine,
         )
+
+    def _woke(self) -> None:
+        self._waking = False
+        paint_debug.log("glass: wake done")
 
     def observe(self, center, native) -> list[object]:
         """Listen for the notifications that wake the glass."""
@@ -145,8 +169,9 @@ def install_glass_sleep(window, glass, awake_alpha: Callable[[], float]):
         return None
 
     def set_level(value: float) -> None:
-        window.set_sleep_level(value)
-        glass.set_alpha(window, awake_alpha() * (1.0 - value))
+        base, glass_factor = sleep_mix(value)
+        window.set_sleep_level(base)
+        glass.set_alpha(window, awake_alpha() * glass_factor)
 
     sleep = GlassSleep(
         window, set_level=set_level, miniaturize=lambda: native.miniaturize_(None)
