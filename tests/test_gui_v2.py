@@ -27,6 +27,8 @@ from agent_project.consts import (  # noqa: E402
     GUI_ACTION_SEND,
     GUI_ACTION_STOP,
     GUI_ACTION_TOGGLE_CHATS,
+    GUI_ACTION_USAGE_CSV,
+    GUI_ACTION_USAGE_JSON,
     GUI_PROVIDER_LABELS,
     PROVIDER_LOCAL,
     PROVIDER_OPENROUTER,
@@ -40,7 +42,14 @@ from agent_project.gui.theme import TOKENS, build_qss  # noqa: E402
 from agent_project.settings import copy_settings  # noqa: E402
 
 _HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}\b")
-_WINDOW_ONLY_ACTIONS = {GUI_ACTION_SEND, GUI_ACTION_STOP, GUI_ACTION_TOGGLE_CHATS}
+# The usage exports sit in the Share menu only while the Usage page is shown.
+_WINDOW_ONLY_ACTIONS = {
+    GUI_ACTION_SEND,
+    GUI_ACTION_STOP,
+    GUI_ACTION_TOGGLE_CHATS,
+    GUI_ACTION_USAGE_CSV,
+    GUI_ACTION_USAGE_JSON,
+}
 # The edit actions exist only in the macOS menu bar.
 if sys.platform != "darwin":
     _WINDOW_ONLY_ACTIONS.update(
