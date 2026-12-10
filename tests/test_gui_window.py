@@ -374,3 +374,16 @@ def test_an_error_run_adds_no_answer_row(qapp, make_window) -> None:
     _wait_for(qapp, lambda: bool(window.findChildren(ErrorBubble)))
     panel = window._log.findChildren(gui_app.ActivityPanel)[0]
     assert not [row for row in panel.row_texts() if "answer" in row]
+
+
+def test_the_welcome_screen_fades_in_only_once(qapp, monkeypatch) -> None:
+    from agent_project.gui import empty_state
+
+    calls: list[object] = []
+    monkeypatch.setattr(empty_state, "fade_in", calls.append)
+    state = empty_state.EmptyState()
+    state.show()
+    state.hide()
+    state.show()
+    assert len(calls) == 1
+    state.deleteLater()

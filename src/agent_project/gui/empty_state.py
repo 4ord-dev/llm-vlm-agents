@@ -16,6 +16,7 @@ class EmptyState(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self._faded_in = False
         greeting = QLabel(GUI_GREETING)
         greeting.setObjectName("greeting")
         sub = QLabel(GUI_GREETING_SUB)
@@ -56,4 +57,7 @@ class EmptyState(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().showEvent(event)
+        if self._faded_in:
+            return
+        self._faded_in = True
         fade_in(self)
