@@ -37,6 +37,7 @@ from agent_project.consts import (
     MILESTONE_LATENCY_UNKNOWN,
     MILESTONE_LOG_MAX_LINES,
     MILESTONE_PAID_BADGE,
+    MILESTONE_PASS_BASELINE,
     MILESTONE_REPORT_FILES,
     MILESTONE_REPORTS_TAB,
     MILESTONE_RESULT_COLUMNS,
@@ -89,7 +90,7 @@ def result_cells(row: ResultRow) -> tuple[str, ...]:
         row.case,
         row.expected,
         row.got,
-        "yes" if row.passed else "no",
+        MILESTONE_PASS_BASELINE if row.baseline else ("yes" if row.passed else "no"),
         str(row.tokens),
         f"${row.cost_usd:.4f}",
         _latency_text(row.latency_ms),
@@ -239,6 +240,8 @@ class MilestonesDialog(QDialog):
         _fill(self.results, [result_cells(row) for row in rows])
         for y, row in enumerate(rows):
             colour = TOKENS.success if row.passed else TOKENS.danger
+            if row.baseline:
+                colour = TOKENS.text_muted
             item = self.results.item(y, 3)
             item.setForeground(QColor(qt_color(colour)))
 

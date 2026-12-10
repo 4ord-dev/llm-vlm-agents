@@ -27,6 +27,7 @@ class ResultRow:
     tokens: int
     cost_usd: float
     latency_ms: int | None
+    baseline: bool = False
 
 
 @dataclass(frozen=True)
@@ -130,6 +131,7 @@ def _rag_rows(data: dict[str, Any]) -> list[ResultRow]:
             0,
             0.0,
             None,
+            baseline=True,
         ),
         ResultRow(
             "answers, rules",
@@ -139,6 +141,7 @@ def _rag_rows(data: dict[str, Any]) -> list[ResultRow]:
             0,
             0.0,
             None,
+            baseline=True,
         ),
         ResultRow(
             "answers, model (worst run)",

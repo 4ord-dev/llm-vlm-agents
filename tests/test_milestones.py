@@ -8,11 +8,13 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QMessageBox
 
 from agent_project.consts import (
     LIVE_STOP_ERROR,
     MILESTONE_LATENCY_UNKNOWN,
+    MILESTONE_PASS_BASELINE,
     MILESTONE_RESULT_KIND_LIVE,
     MILESTONE_RESULT_KIND_RAG,
     MILESTONE_RESULT_KIND_VISION,
@@ -22,7 +24,7 @@ from agent_project.gui.milestones import MilestonesDialog, result_cells, trace_c
 from agent_project.gui.presenter import scale_fonts
 from agent_project.gui.suite_runner import SuiteRunner
 from agent_project.gui.theme import TOKENS, FontSizes
-from agent_project.milestone_results import load_result_rows, load_trace_rows
+from agent_project.milestone_results import ResultRow, load_result_rows, load_trace_rows
 from agent_project.milestone_suites import suites
 from agent_project.rag.index import project_root
 
@@ -346,3 +348,23 @@ def test_a_trace_line_without_latency_shows_a_dash(tmp_path: Path) -> None:
     row = load_trace_rows(path)[0]
     assert row.latency_ms is None
     assert trace_cells(row)[-1] == MILESTONE_LATENCY_UNKNOWN
+
+
+def test_rag_baseline_rows_stay_neutral(qapp, tmp_path: Path, make_window) -> None:
+    rows = load_result_rows(MILESTONE_RESULT_KIND_RAG, EVIDENCE / "rag-results.json")
+    assert [row.baseline for row in rows] == [True, True, False, False]
+    assert result_cells(rows[0])[3] == MILESTONE_PASS_BASELINE
+    assert result_cells(rows[1])[3] == MILESTONE_PASS_BASELINE
+    assert rows[0].expected and rows[0].got
+    assert rows[1].expected and rows[1].got
+    failing = ResultRow("answers, model", "13", "10", False, 1, 0.0, None)
+    passing = ResultRow("answers, model", "13", "13", True, 1, 0.0, None)
+    dialog = _dialog(make_window()._chat.settings, tmp_path)
+    dialog.show_results([rows[0], failing, passing])
+    colours = [dialog.results.item(index, 3).foreground().color() for index in range(3)]
+    assert colours == [
+        QColor(*TOKENS.text_muted),
+        QColor(*TOKENS.danger),
+        QColor(*TOKENS.success),
+    ]
+    dialog.deleteLater()
