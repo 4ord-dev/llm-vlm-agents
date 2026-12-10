@@ -28,7 +28,11 @@ from agent_project.devices.constants import LEVEL_FULL, MOCK_CODE
 from agent_project.devices.factory import install_hub
 from agent_project.devices.hub import DeviceHub
 from agent_project.gui import devices_panel
-from agent_project.gui.companion_help import SYSTEMS, commands_for
+from agent_project.gui.companion_help import (
+    SYSTEMS,
+    commands_for,
+    service_commands_for,
+)
 from agent_project.gui.devices_panel import DevicesPanel
 from agent_project.gui.devices_settings import DevicesSettingsPage
 from agent_project.settings import AppSettings
@@ -85,6 +89,21 @@ def test_commands_differ_per_system_and_never_use_uv_run_python(qapp) -> None:
     assert "powershell" in windows[0] and "powershell" not in unix[0]
     for system in SYSTEMS:
         assert "uv run python" not in commands_for(system)[1]
+
+
+def test_help_has_install_service_and_show_code_per_system(qapp) -> None:
+    assert "install-service" in service_commands_for(COMPANION_OS_MACOS)[0]
+    assert "install-service" in service_commands_for(COMPANION_OS_LINUX)[0]
+    windows = service_commands_for(COMPANION_OS_WINDOWS)
+    assert windows[0].startswith("uv run .\\agentic_companion.py install-service")
+    assert windows[1].endswith("show-code")
+    panel = DevicesPanel(lambda: None)
+    for system in SYSTEMS:
+        assert len(panel.help.copy_buttons[system]) == 4
+    texts = {item.text() for item in panel.help.findChildren(QLabel)}
+    assert any("Scheduled Task" in text for text in texts)
+    assert any("LaunchAgent" in text for text in texts)
+    assert any("systemd" in text for text in texts)
 
 
 def test_add_by_address_creates_a_device_with_that_address(
@@ -185,6 +204,76 @@ def test_discover_pair_ping_and_send_from_the_panel(qapp, hub, monkeypatch) -> N
     panel.row_buttons["dev-1"]["disconnect"].click()
     _settle()
     assert not hub.device("dev-1").online
+
+
+def test_offline_paired_device_offers_connect_and_connect_calls_the_hub(
+    qapp, hub, monkeypatch
+) -> None:
+    hub.discover(1)
+    hub.pair("dev-1", MOCK_CODE)
+    hub.disconnect("dev-1")
+    calls: list[str] = []
+    real = hub.connect
+    monkeypatch.setattr(hub, "connect", lambda i: calls.append(i) or real(i))
+    panel = DevicesPanel(lambda: hub)
+    panel.refresh()
+    assert list(panel.row_buttons["dev-1"]) == ["ping", "message", "connect"]
+    panel.row_buttons["dev-1"]["connect"].click()
+    _settle()
+    assert calls == ["dev-1"]
+    assert hub.device("dev-1").online
+    assert list(panel.row_buttons["dev-1"]) == ["ping", "message", "disconnect"]
+
+
+def test_details_show_tools_mode_paths_and_local_tools(qapp, hub) -> None:
+    hub.discover(1)
+    hub.pair("dev-1", MOCK_CODE)
+    hub.connect("dev-1")
+    panel = DevicesPanel(lambda: hub)
+    panel.refresh()
+    assert "dev-2" not in panel.detail_buttons
+    panel.detail_buttons["dev-1"].click()
+    _settle()
+    text = "\n".join(panel.detail_lines(hub.device("dev-1")))
+    assert "list_dir" in text
+    assert "Files: Home folder" in text
+    assert "/device/dev-1/home" in text
+    assert "(read-only)" not in text
+    assert "say-hello: Print a greeting." in text
+    labels = {item.text() for item in panel.findChildren(QLabel)}
+    assert "  /device/dev-1/home" in labels
+    panel.detail_buttons["dev-1"].click()
+    assert panel.detail_buttons["dev-1"].text() == "Details"
+    assert "dev-1" not in panel._open
+
+
+def test_details_show_virtual_mode_and_read_only_marks(qapp, hub) -> None:
+    hub.backend.include_virtual = True
+    hub.discover(1)
+    hub.pair("dev-4", MOCK_CODE)
+    hub.connect("dev-4")
+    panel = DevicesPanel(lambda: hub)
+    panel.refresh()
+    panel.detail_buttons["dev-4"].click()
+    _settle()
+    text = "\n".join(panel.detail_lines(hub.device("dev-4")))
+    assert "Files: Virtual paths" in text
+    assert "/device/dev-4/test" in text
+    assert "/device/dev-4/docs (read-only)" in text
+
+
+def test_details_mode_texts_and_empty_states(qapp, hub) -> None:
+    hub.discover(1)
+    hub.pair("dev-2", MOCK_CODE)
+    panel = DevicesPanel(lambda: hub)
+    lamp = hub.device("dev-2")
+    lamp.path_mode = "none"
+    lines = panel.detail_lines(lamp)
+    assert "Files: No file access" in lines
+    assert "Paths: none." in lines
+    assert "Local tools: none." in lines
+    lamp.path_mode = ""
+    assert "Files: not known yet" in panel.detail_lines(lamp)
 
 
 def test_rows_show_the_sim_badge_and_status(qapp, hub) -> None:

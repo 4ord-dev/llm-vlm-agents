@@ -23,6 +23,19 @@ from agent_project.consts import (
     GUI_ADD_BY_ADDRESS_LABEL,
     GUI_ADD_BY_ADDRESS_PROMPT,
     GUI_ADD_BY_ADDRESS_TITLE,
+    GUI_CONNECT_LABEL,
+    GUI_DETAILS_HIDE_LABEL,
+    GUI_DETAILS_LOCAL_TOOLS,
+    GUI_DETAILS_MODE,
+    GUI_DETAILS_MODE_TEXTS,
+    GUI_DETAILS_MODE_UNKNOWN,
+    GUI_DETAILS_NO_LOCAL_TOOLS,
+    GUI_DETAILS_NO_PATHS,
+    GUI_DETAILS_NO_TOOLS,
+    GUI_DETAILS_PATHS,
+    GUI_DETAILS_READ_ONLY,
+    GUI_DETAILS_SHOW_LABEL,
+    GUI_DETAILS_TOOLS,
     GUI_DEVICE_ERROR,
     GUI_DEVICE_NEVER_SEEN,
     GUI_DEVICE_OFFLINE,
@@ -44,13 +57,17 @@ from agent_project.consts import (
     GUI_SEND_MESSAGE_LABEL,
     GUI_SIM_BADGE,
 )
+from agent_project.devices.backends.base import BackendError
 from agent_project.devices.constants import (
+    CMD_LIST_PATHS,
+    CMD_LIST_TOOLS,
     CMD_NOTIFY,
     CMD_PING,
     DISCOVER_DEFAULT_S,
 )
 from agent_project.devices.hub import DeviceHub
 from agent_project.devices.models import Device
+from agent_project.devices.namespace import show_path
 from agent_project.gui.activity_bar import ActivityBar
 from agent_project.gui.background import run_in_background
 from agent_project.gui.companion_help import CompanionHelp
@@ -84,6 +101,22 @@ def _dot(online: bool) -> QLabel:
     return dot
 
 
+def _fetch_details(hub: DeviceHub, device_id: str) -> dict:
+    """Paths and local tools from the device. A device that refuses gives none."""
+    info: dict = {}
+    try:
+        info["paths"] = list(hub.send(device_id, CMD_LIST_PATHS, {}).get("paths", []))
+    except BackendError:
+        pass
+    try:
+        info["local_tools"] = list(
+            hub.send(device_id, CMD_LIST_TOOLS, {}).get("local_tools", [])
+        )
+    except BackendError:
+        pass
+    return info
+
+
 def status_text(device: Device) -> str:
     if device.online:
         return GUI_DEVICE_ONLINE
@@ -102,6 +135,9 @@ class DevicesPanel(QWidget):
         super().__init__()
         self._hub_provider = hub_provider
         self._hub: DeviceHub | None = None
+        self._open: set[str] = set()
+        self._info: dict[str, dict] = {}
+        self.detail_buttons: dict[str, QPushButton] = {}
         margin = TOKENS.spacing.md
         outer = QVBoxLayout(self)
         outer.setContentsMargins(margin, margin, margin, margin)
@@ -192,6 +228,7 @@ class DevicesPanel(QWidget):
         self.discover_button.setEnabled(hub is not None)
         self.add_button.setEnabled(hub is not None)
         self.row_buttons: dict[str, dict[str, QPushButton]] = {}
+        self.detail_buttons = {}
         for device in devices:
             self._rows.addWidget(self._row(device))
         self._rows.addStretch(1)
@@ -210,10 +247,15 @@ class DevicesPanel(QWidget):
         buttons: dict[str, QPushButton] = {}
         actions = FlowLayout(spacing=TOKENS.spacing.sm)
         if device.paired:
+            link = (
+                ("disconnect", GUI_DISCONNECT_LABEL, self.disconnect)
+                if device.online
+                else ("connect", GUI_CONNECT_LABEL, self.connect)
+            )
             wanted = (
                 ("ping", GUI_PING_LABEL, self.ping),
                 ("message", GUI_SEND_MESSAGE_LABEL, self.send_message),
-                ("disconnect", GUI_DISCONNECT_LABEL, self.disconnect),
+                link,
             )
         else:
             wanted = (("pair", GUI_PAIR_LABEL, self.pair),)
@@ -224,7 +266,70 @@ class DevicesPanel(QWidget):
             actions.addWidget(button)
         layout.addLayout(actions)
         self.row_buttons[device.id] = buttons
+        if device.paired:
+            layout.addWidget(self._details(device))
         return card
+
+    def _details(self, device: Device) -> QWidget:
+        """A Details toggle and, when open, tools, mode, paths, local tools."""
+        holder = QWidget()
+        column = QVBoxLayout(holder)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(TOKENS.spacing.sm)
+        opened = device.id in self._open
+        label = GUI_DETAILS_HIDE_LABEL if opened else GUI_DETAILS_SHOW_LABEL
+        toggle = QPushButton(label)
+        toggle.clicked.connect(lambda _c=False: self.toggle_details(device))
+        self.detail_buttons[device.id] = toggle
+        column.addWidget(toggle, 0, Qt.AlignmentFlag.AlignLeft)
+        if opened:
+            for line in self.detail_lines(device):
+                column.addWidget(_wrapping(line, "hint"))
+        return holder
+
+    def detail_lines(self, device: Device) -> list[str]:
+        """The text of the details: one label per line."""
+        tools = ", ".join(device.allowed_tools)
+        lines = [
+            GUI_DETAILS_TOOLS.format(tools=tools) if tools else GUI_DETAILS_NO_TOOLS
+        ]
+        mode = GUI_DETAILS_MODE_TEXTS.get(device.path_mode, GUI_DETAILS_MODE_UNKNOWN)
+        lines.append(GUI_DETAILS_MODE.format(mode=mode))
+        loaded = self._info.get(device.id, {})
+        paths = loaded.get("paths", [])
+        lines.append(GUI_DETAILS_PATHS if paths else GUI_DETAILS_NO_PATHS)
+        for item in paths:
+            mark = f" {GUI_DETAILS_READ_ONLY}" if item.get("read_only") else ""
+            lines.append(f"  {show_path(device.id, str(item.get('path', '')))}{mark}")
+        local = loaded.get("local_tools", [])
+        lines.append(GUI_DETAILS_LOCAL_TOOLS if local else GUI_DETAILS_NO_LOCAL_TOOLS)
+        for item in local:
+            lines.append(f"  {item.get('name', '')}: {item.get('description', '')}")
+        return lines
+
+    def toggle_details(self, device: Device) -> None:
+        if device.id in self._open:
+            self._open.discard(device.id)
+            self.refresh()
+            return
+        self._open.add(device.id)
+        self.refresh()
+        self._load_details(device)
+
+    def _load_details(self, device: Device) -> None:
+        hub = self.hub()
+        if hub is None or not device.online:
+            return
+        self._run(
+            lambda: _fetch_details(hub, device.id), with_result=self._store(device)
+        )
+
+    def _store(self, device: Device) -> Callable[[dict], None]:
+        def keep(info: dict) -> None:
+            self._info[device.id] = info
+            self.refresh()
+
+        return keep
 
     # ---- actions ----------------------------------------------------------
 
@@ -295,6 +400,18 @@ class DevicesPanel(QWidget):
             return
         args = {"title": GUI_MESSAGE_NOTIFY_TITLE, "text": text}
         self._run(lambda: hub.send(device.id, CMD_NOTIFY, args))
+
+    def connect(self, device: Device) -> None:
+        """Hello with the stored key; refresh tools, mode, paths and local tools."""
+        hub = self.hub()
+        if hub is None:
+            return
+
+        def work() -> dict:
+            hub.connect(device.id)
+            return _fetch_details(hub, device.id)
+
+        self._run(work, with_result=self._store(device))
 
     def disconnect(self, device: Device) -> None:
         hub = self.hub()

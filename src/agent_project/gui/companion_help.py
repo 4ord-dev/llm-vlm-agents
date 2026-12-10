@@ -16,8 +16,11 @@ from PySide6.QtWidgets import (
 )
 
 from agent_project.consts import (
+    COMPANION_AUTOSTART_NOTES,
     COMPANION_FILES_UNIX,
     COMPANION_FILES_WINDOWS,
+    COMPANION_INSTALL_SERVICE_UNIX,
+    COMPANION_INSTALL_SERVICE_WINDOWS,
     COMPANION_INSTALL_UV_UNIX,
     COMPANION_INSTALL_UV_WINDOWS,
     COMPANION_LAUNCH_COMMAND,
@@ -25,11 +28,15 @@ from agent_project.consts import (
     COMPANION_OS_LINUX,
     COMPANION_OS_MACOS,
     COMPANION_OS_WINDOWS,
+    COMPANION_SHOW_CODE_UNIX,
+    COMPANION_SHOW_CODE_WINDOWS,
+    COMPANION_STEP_AUTOSTART,
     COMPANION_STEP_FIREWALL,
     COMPANION_STEP_INSTALL,
     COMPANION_STEP_LOCAL_NETWORK,
     COMPANION_STEP_PAIR,
     COMPANION_STEP_RUN,
+    COMPANION_STEP_SHOW_CODE,
     GUI_COPY_ACTION,
 )
 from agent_project.gui.theme import TOKENS
@@ -64,6 +71,13 @@ def commands_for(system: str) -> tuple[str, str]:
     """(install uv, start the companion) for one system, ready to paste."""
     install, _files, run, _notes = _PLANS[system]
     return install, run
+
+
+def service_commands_for(system: str) -> tuple[str, str]:
+    """(install-service, show-code) for one system, ready to paste."""
+    if system == COMPANION_OS_WINDOWS:
+        return COMPANION_INSTALL_SERVICE_WINDOWS, COMPANION_SHOW_CODE_WINDOWS
+    return COMPANION_INSTALL_SERVICE_UNIX, COMPANION_SHOW_CODE_UNIX
 
 
 def current_system() -> str:
@@ -105,6 +119,12 @@ class CompanionHelp(QWidget):
         layout.addWidget(_text(COMPANION_STEP_PAIR))
         for note in notes:
             layout.addWidget(_text(note))
+        install_service, show_code = service_commands_for(system)
+        layout.addWidget(_text(COMPANION_STEP_AUTOSTART))
+        self._command_row(layout, system, install_service)
+        layout.addWidget(_text(COMPANION_AUTOSTART_NOTES[system]))
+        layout.addWidget(_text(COMPANION_STEP_SHOW_CODE))
+        self._command_row(layout, system, show_code)
         layout.addStretch(1)
         return page
 

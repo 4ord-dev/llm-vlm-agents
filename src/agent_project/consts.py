@@ -1073,6 +1073,23 @@ GUI_PAIR_LABEL = "Pair"
 GUI_PING_LABEL = "Ping"
 GUI_SEND_MESSAGE_LABEL = "Message"
 GUI_DISCONNECT_LABEL = "Disconnect"
+GUI_CONNECT_LABEL = "Connect"
+GUI_DETAILS_SHOW_LABEL = "Details"
+GUI_DETAILS_HIDE_LABEL = "Hide details"
+GUI_DETAILS_TOOLS = "Allowed tools: {tools}"
+GUI_DETAILS_NO_TOOLS = "Allowed tools: none known yet. Press Connect."
+GUI_DETAILS_MODE = "Files: {mode}"
+GUI_DETAILS_PATHS = "Paths:"
+GUI_DETAILS_NO_PATHS = "Paths: none."
+GUI_DETAILS_READ_ONLY = "(read-only)"
+GUI_DETAILS_LOCAL_TOOLS = "Local tools:"
+GUI_DETAILS_NO_LOCAL_TOOLS = "Local tools: none."
+GUI_DETAILS_MODE_UNKNOWN = "not known yet"
+GUI_DETAILS_MODE_TEXTS = {
+    "home": "Home folder",
+    "virtual": "Virtual paths",
+    "none": "No file access",
+}
 GUI_PAIR_TITLE = "Pair {name}"
 GUI_PAIR_PROMPT = "Enter the six digits shown on the device:"
 GUI_MESSAGE_TITLE = "Message to {name}"
@@ -1118,6 +1135,22 @@ COMPANION_STEP_PAIR = (
     "5. Here: press Discover, pick the device, press Pair and type the 6-digit code "
     "shown on the companion."
 )
+COMPANION_STEP_AUTOSTART = "6. Optional: start the companion at every login:"
+COMPANION_INSTALL_SERVICE_UNIX = "uv run companion/agentic_companion.py install-service"
+COMPANION_INSTALL_SERVICE_WINDOWS = "uv run .\\agentic_companion.py install-service"
+COMPANION_SHOW_CODE_UNIX = "uv run companion/agentic_companion.py show-code"
+COMPANION_SHOW_CODE_WINDOWS = "uv run .\\agentic_companion.py show-code"
+COMPANION_AUTOSTART_NOTES = {
+    COMPANION_OS_MACOS: "This installs a LaunchAgent (com.agentic.companion).",
+    COMPANION_OS_WINDOWS: (
+        "This creates a Scheduled Task that runs at logon (AgenticCompanion)."
+    ),
+    COMPANION_OS_LINUX: (
+        "This installs a systemd user unit (agentic-companion.service). "
+        "Run loginctl enable-linger to keep it after logout."
+    ),
+}
+COMPANION_STEP_SHOW_CODE = "The service has no terminal; show the pairing code with:"
 COMPANION_STEP_LOCAL_NETWORK = (
     "On macOS also allow Local Network for the app that runs Agentic: System "
     "Settings \u2192 Privacy & Security \u2192 Local Network."
