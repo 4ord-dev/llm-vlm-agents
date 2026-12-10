@@ -7,6 +7,7 @@ import sys
 import warnings
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QWidget
 
 _EXPANDED_HINTS = ("ExpandedClientAreaHint", "NoTitleBarBackgroundHint")
@@ -37,7 +38,7 @@ def safe_top_margin(window: QWidget) -> int:
 
 def hide_window_title(window: QWidget) -> None:
     """Hide the native title text; the traffic lights stay. macOS + pyobjc only."""
-    if sys.platform != "darwin":
+    if sys.platform != "darwin" or QGuiApplication.platformName() != "cocoa":
         return
     try:
         objc = importlib.import_module("objc")
