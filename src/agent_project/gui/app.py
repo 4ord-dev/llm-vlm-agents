@@ -65,13 +65,18 @@ from agent_project.consts import (
     GUI_ACTION_SETTINGS,
     GUI_ACTION_STOP,
     GUI_ACTION_TOGGLE_CHATS,
+    GUI_ACTION_USAGE_CSV,
+    GUI_ACTION_USAGE_JSON,
     GUI_BUSY_HINT,
     GUI_DRAFT_SAVE_MS,
     GUI_EMPTY_REPLY,
     GUI_EXPORT_DONE,
     GUI_EXPORT_FAILED,
+    GUI_EXPORT_FILTER_CSV,
     GUI_EXPORT_FILTER_JSON,
     GUI_EXPORT_FILTER_MARKDOWN,
+    GUI_EXPORT_USAGE_DONE,
+    GUI_EXPORT_USAGE_TITLE,
     GUI_INTERNAL_ERROR,
     GUI_LOOK_AT_ATTACHED,
     GUI_MCP_START,
@@ -108,6 +113,7 @@ from agent_project.errors import is_settings_problem
 from agent_project.gui import open_actions, paint_debug
 from agent_project.gui.actions import (
     EXPORT_ACTIONS,
+    USAGE_EXPORT_ACTIONS,
     WORKSPACE_ACTIONS,
     fill_edit_menu,
     fill_menu,
@@ -192,6 +198,8 @@ from agent_project.settings import (
 )
 from agent_project.status_line import format_run_stats, format_status
 from agent_project.usage_log import current_workspace
+from agent_project.usage_stats import export_csv as export_usage_csv
+from agent_project.usage_stats import export_json as export_usage_json
 from agent_project.widget_check import widget_request
 from agent_project.workspace import load_workspace, window_title
 
@@ -304,7 +312,10 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._composer.paste_image.connect(self._paste_clipboard_image)
         self._composer.send_or_stop.connect(self._send_or_stop)
         self._actions = make_actions(self, self._handlers())
-        self._topbar = TopBar([self._actions[key] for key in EXPORT_ACTIONS])
+        self._topbar = TopBar(
+            [self._actions[key] for key in EXPORT_ACTIONS],
+            [self._actions[key] for key in USAGE_EXPORT_ACTIONS],
+        )
         self._build_pill()
         workspace_menu = subset_menu(self, self._actions, WORKSPACE_ACTIONS)
         app_menu = None if _IS_MAC else self._app_menu()
@@ -418,6 +429,10 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             GUI_ACTION_LEAVE_WORKSPACE: self._leave_workspace,
             GUI_ACTION_EXPORT_MARKDOWN: lambda: self._export(export_markdown, "md"),
             GUI_ACTION_EXPORT_JSON: lambda: self._export(export_json, "json"),
+            GUI_ACTION_USAGE_CSV: lambda: self._export_usage(export_usage_csv, "csv"),
+            GUI_ACTION_USAGE_JSON: lambda: self._export_usage(
+                export_usage_json, "json"
+            ),
             GUI_ACTION_EDIT_CUT: lambda: self._prompt.cut(),
             GUI_ACTION_EDIT_COPY: lambda: self._prompt.copy(),
             GUI_ACTION_EDIT_PASTE: lambda: self._prompt.paste(),
@@ -611,6 +626,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._usage_shown = True
         self._stack.setCurrentWidget(self._usage)
         self._composer.hide()
+        self._topbar.set_page(usage=True)
 
     def _leave_usage(self) -> None:
         """Bring the chat (or its empty state) and the composer back."""
@@ -618,6 +634,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             return
         self._usage_shown = False
         self._composer.show()
+        self._topbar.set_page(usage=False)
         self._show_empty(self._chat_empty)
 
     def _suggest(self, text: str) -> None:
@@ -1273,6 +1290,27 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._toast.show_message(GUI_EXPORT_FAILED)
             return
         self._toast.show_message(GUI_EXPORT_DONE)
+
+    def _export_usage(self, render, extension: str) -> None:
+        """Save the calls the Usage page shows right now."""
+        self._usage.reload()
+        file_filter = (
+            GUI_EXPORT_FILTER_CSV if extension == "csv" else GUI_EXPORT_FILTER_JSON
+        )
+        path, _picked = QFileDialog.getSaveFileName(
+            self,
+            GUI_EXPORT_USAGE_TITLE,
+            f"usage-{self._usage.period()}.{extension}",
+            file_filter,
+        )
+        if not path:
+            return
+        try:
+            Path(path).write_text(render(self._usage.shown_records()), encoding="utf-8")
+        except OSError:
+            self._toast.show_message(GUI_EXPORT_FAILED)
+            return
+        self._toast.show_message(GUI_EXPORT_USAGE_DONE)
 
     # ---- workspaces -------------------------------------------------------
 

@@ -59,3 +59,24 @@ def test_the_chosen_period_is_part_of_the_saved_ui(make_window) -> None:
     assert window._ui_snapshot()["usage_period"] == "week"
     window._usage._period.setCurrentIndex(0)
     assert window._ui_snapshot()["usage_period"] == "day"
+
+
+def _share_titles(window) -> list[str]:
+    return [action.text() for action in window._topbar._share_menu.actions()]
+
+
+def test_pills_follow_the_shown_page(make_window) -> None:
+    window = make_window()
+    window.show()
+    assert not window._topbar.model_pill.isHidden()
+    assert _share_titles(window) == ["Export as Markdown…", "Export as JSON…"]
+    _open_usage(window)
+    assert window._topbar.model_pill.isHidden()
+    assert not window._topbar.share_pill.isHidden()
+    assert _share_titles(window) == ["Export CSV", "Export JSON"]
+    window._rail.section_button(SECTION_CHATS).click()
+    assert not window._topbar.model_pill.isHidden()
+    assert _share_titles(window) == ["Export as Markdown…", "Export as JSON…"]
+    _open_usage(window)
+    window._new_chat()
+    assert not window._topbar.model_pill.isHidden()

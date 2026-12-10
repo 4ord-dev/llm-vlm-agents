@@ -816,6 +816,23 @@ GUI_ACTION_OPEN_WORKSPACE = "open_workspace"
 GUI_ACTION_LEAVE_WORKSPACE = "leave_workspace"
 GUI_ACTION_EXPORT_MARKDOWN = "export_markdown"
 GUI_ACTION_EXPORT_JSON = "export_json"
+GUI_ACTION_USAGE_CSV = "export_usage_csv"
+GUI_ACTION_USAGE_JSON = "export_usage_json"
+GUI_EXPORT_USAGE_CSV = "Export CSV"
+GUI_EXPORT_USAGE_JSON = "Export JSON"
+GUI_EXPORT_FILTER_CSV = "CSV (*.csv)"
+GUI_EXPORT_USAGE_DONE = "Usage exported."
+GUI_EXPORT_USAGE_TITLE = "Export usage"
+USAGE_CSV_FIELDS = (
+    "ts",
+    "provider",
+    "model",
+    "prompt_tokens",
+    "completion_tokens",
+    "total_tokens",
+    "workspace",
+)
+USAGE_EXTRA_FIELDS = ("upstream", "cost")
 GUI_ACTION_TOGGLE_CHATS = "toggle_chats"
 EXPORT_YOU_HEADING = "You"
 EXPORT_AGENT_HEADING = "Agent"

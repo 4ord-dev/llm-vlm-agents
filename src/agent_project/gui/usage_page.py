@@ -32,7 +32,7 @@ from agent_project.consts import (
 )
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.usage_chart import UsageChart
-from agent_project.usage_log import read_all
+from agent_project.usage_log import UsageRecord, read_all
 from agent_project.usage_stats import (
     Period,
     Row,
@@ -51,6 +51,7 @@ class UsagePage(QWidget):
     def __init__(self, workspace_of: Callable[[], str] = lambda: "") -> None:
         super().__init__()
         self._workspace_of = workspace_of
+        self._shown: list[UsageRecord] = []
         title = QLabel(GUI_MENU_USAGE)
         title.setObjectName("page-title")
         self._period = QComboBox()
@@ -82,6 +83,10 @@ class UsagePage(QWidget):
         margin = TOKENS.spacing.lg
         self._layout.setContentsMargins(margin, top + margin, margin, margin)
 
+    def shown_records(self) -> list[UsageRecord]:
+        """The calls the chart and table show now (workspace scope plus window)."""
+        return list(self._shown)
+
     def period(self) -> Period:
         return self._period.currentData()
 
@@ -103,6 +108,7 @@ class UsagePage(QWidget):
         )
         now = datetime.now().astimezone()
         records = in_window(filter_records(records, workspace), self.period(), now)
+        self._shown = records
         self.chart.set_buckets(bucket(records, self.period(), now=now))
         self._fill(table_rows(records, USAGE_TABLE_LIMIT))
 

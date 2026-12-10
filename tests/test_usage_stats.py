@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import csv
+import io
+import json
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -15,6 +18,8 @@ from agent_project.consts import (
 from agent_project.usage_log import UsageRecord
 from agent_project.usage_stats import (
     bucket,
+    export_csv,
+    export_json,
     filter_records,
     in_window,
     nice_ceiling,
@@ -142,3 +147,31 @@ def test_table_rows_are_newest_first_and_honour_the_limit(utc_zone) -> None:
 )
 def test_nice_ceiling(value: int, ceiling: int) -> None:
     assert nice_ceiling(value) == ceiling
+
+
+def _plain(tokens: int | None) -> UsageRecord:
+    return UsageRecord(
+        ts="2026-12-09T14:03:00+00:00",
+        provider="local",
+        model="m",
+        prompt_tokens=tokens,
+        completion_tokens=None,
+        total_tokens=tokens,
+        workspace="/w",
+    )
+
+
+def test_export_csv_has_a_header_and_empty_cells_for_none() -> None:
+    rows = list(csv.reader(io.StringIO(export_csv([_plain(7), _plain(None)]))))
+    assert rows[0][:3] == ["ts", "provider", "model"]
+    assert len(rows) == 3
+    assert rows[1][3] == "7"
+    assert rows[2][3] == "" and rows[2][5] == ""
+
+
+def test_export_json_is_a_list_of_objects_with_null_for_none() -> None:
+    data = json.loads(export_json([_plain(7), _plain(None)]))
+    assert len(data) == 2
+    assert data[0]["ts"] == "2026-12-09T14:03:00+00:00"
+    assert data[1]["total_tokens"] is None
+    assert "upstream" not in data[0]

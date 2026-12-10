@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import csv
+import io
+import json
+from dataclasses import asdict, dataclass
 from datetime import datetime, time, timedelta
 from typing import Literal
 
 from agent_project.consts import (
     USAGE_AXIS_FLOOR,
     USAGE_AXIS_MANTISSAS,
+    USAGE_CSV_FIELDS,
     USAGE_DAY_BUCKETS,
+    USAGE_EXTRA_FIELDS,
     USAGE_MONTH_BUCKETS,
     USAGE_TABLE_LIMIT,
     USAGE_WEEK_BUCKETS,
@@ -125,6 +130,34 @@ def table_rows(records: list[UsageRecord], limit: int = USAGE_TABLE_LIMIT) -> li
     """Newest calls first, capped at `limit`."""
     ordered = sorted(records, key=_sort_key, reverse=True)[:limit]
     return [_row(record) for record in ordered]
+
+
+def export_csv(records: list[UsageRecord]) -> str:
+    """Header plus one row per record. Missing values are empty cells."""
+    fields = _export_fields(records)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(fields)
+    for record in records:
+        data = asdict(record)
+        writer.writerow(["" if data[name] is None else data[name] for name in fields])
+    return buffer.getvalue()
+
+
+def export_json(records: list[UsageRecord]) -> str:
+    """A JSON list of objects. Missing values are null; ts is the stored string."""
+    fields = _export_fields(records)
+    rows = [{name: asdict(record)[name] for name in fields} for record in records]
+    return json.dumps(rows, ensure_ascii=False, indent=2)
+
+
+def _export_fields(records: list[UsageRecord]) -> tuple[str, ...]:
+    extras = tuple(
+        name
+        for name in USAGE_EXTRA_FIELDS
+        if any(asdict(record)[name] not in (None, "") for record in records)
+    )
+    return (*USAGE_CSV_FIELDS, *extras)
 
 
 def nice_ceiling(value: int) -> int:

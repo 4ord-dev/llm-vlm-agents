@@ -16,13 +16,18 @@ from agent_project.gui.theme import TOKENS
 class TopBar(QWidget):
     """No chrome: three floating pills over the window backdrop."""
 
-    def __init__(self, export_actions: list[QAction]) -> None:
+    def __init__(
+        self,
+        export_actions: list[QAction],
+        usage_actions: list[QAction] | None = None,
+    ) -> None:
         super().__init__()
+        self._chat_actions = export_actions
+        self._usage_actions = usage_actions or []
         self.model_pill = ModelPill()
         self.share_pill = GlassPill(f"{GUI_EXPORT_PILL} {GUI_PILL_ARROW}")
         self._share_menu = GlassMenu(self)
-        for action in export_actions:
-            self._share_menu.addAction(action)
+        self._share_menu.addActions(export_actions)
         self.share_pill.setMenu(self._share_menu)
         self.workspace_pill = QPushButton()
         self.workspace_pill.setObjectName("pill")
@@ -43,6 +48,14 @@ class TopBar(QWidget):
         layout.addWidget(self.model_pill, 0, Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(right, 1)
         self.set_height(TOKENS.layout.titlebar_min)
+
+    def set_page(self, usage: bool) -> None:
+        """Chat: model pill and chat export. Usage: only Share, with usage export."""
+        self.model_pill.setVisible(not usage)
+        self._share_menu.clear()
+        self._share_menu.addActions(
+            self._usage_actions if usage else self._chat_actions
+        )
 
     def set_backdrop(self, backdrop) -> None:
         """Blur the transcript under the model pill and Share."""
