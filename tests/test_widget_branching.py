@@ -87,6 +87,20 @@ def manual_snake_clock(monkeypatch):
         after(self)
         self._timer.stop()
 
+    from agent_project import widget_runtime
+
+    class _CornerRng:
+        """Food always lands in the far corner, never in the snake's way."""
+
+        def randint(self, _lo: int, hi: int) -> int:
+            return hi
+
+    original_init = widget_runtime.WidgetRuntime.__init__
+    monkeypatch.setattr(
+        widget_runtime.WidgetRuntime,
+        "__init__",
+        lambda self, spec, rng=None: original_init(self, spec, rng or _CornerRng()),
+    )
     monkeypatch.setattr(WidgetCard, "_start", _start)
     monkeypatch.setattr(WidgetCard, "_after_event", _after_event)
 
