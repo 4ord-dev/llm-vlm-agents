@@ -1139,7 +1139,10 @@ COMPANION_STEP_PAIR = (
     "5. Here: press Discover, pick the device, press Pair and type the 6-digit code "
     "shown on the companion."
 )
-COMPANION_STEP_AUTOSTART = "6. Optional: start the companion at every login:"
+COMPANION_STEP_TUI = "6. Manage settings in a terminal window:"
+COMPANION_TUI_UNIX = "uv run companion_tui.py"
+COMPANION_TUI_WINDOWS = "uv run .\\companion_tui.py"
+COMPANION_STEP_AUTOSTART = "7. Optional: start the companion at every login:"
 COMPANION_INSTALL_SERVICE_UNIX = "uv run companion/agentic_companion.py install-service"
 COMPANION_INSTALL_SERVICE_WINDOWS = "uv run .\\agentic_companion.py install-service"
 COMPANION_SHOW_CODE_UNIX = "uv run companion/agentic_companion.py show-code"

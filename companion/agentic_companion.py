@@ -5,7 +5,12 @@
 """Agentic companion: lets a desk agent on the same network send this machine a
 notification or a message, after the owner paired them with a six-digit code.
 
-Run:
+Settings, folders and the pairing code are edited in companion_tui.py, which
+sits in this same folder. Copy both files together.
+  uv run companion_tui.py
+  (Windows PowerShell: uv run .\\companion_tui.py)
+
+Run the companion itself:
   uv run companion/agentic_companion.py --name "Nikita's phone-sim" --simulate
   (Windows PowerShell: uv run .\\agentic_companion.py --name "..." --simulate)
 

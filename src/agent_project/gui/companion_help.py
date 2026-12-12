@@ -37,6 +37,9 @@ from agent_project.consts import (
     COMPANION_STEP_PAIR,
     COMPANION_STEP_RUN,
     COMPANION_STEP_SHOW_CODE,
+    COMPANION_STEP_TUI,
+    COMPANION_TUI_UNIX,
+    COMPANION_TUI_WINDOWS,
     GUI_COPY_ACTION,
 )
 from agent_project.gui.theme import TOKENS
@@ -71,6 +74,13 @@ def commands_for(system: str) -> tuple[str, str]:
     """(install uv, start the companion) for one system, ready to paste."""
     install, _files, run, _notes = _PLANS[system]
     return install, run
+
+
+def tui_command_for(system: str) -> str:
+    """The command that opens the companion settings window."""
+    if system == COMPANION_OS_WINDOWS:
+        return COMPANION_TUI_WINDOWS
+    return COMPANION_TUI_UNIX
 
 
 def service_commands_for(system: str) -> tuple[str, str]:
@@ -120,6 +130,8 @@ class CompanionHelp(QWidget):
         for note in notes:
             layout.addWidget(_text(note))
         install_service, show_code = service_commands_for(system)
+        layout.addWidget(_text(COMPANION_STEP_TUI))
+        self._command_row(layout, system, tui_command_for(system))
         layout.addWidget(_text(COMPANION_STEP_AUTOSTART))
         self._command_row(layout, system, install_service)
         layout.addWidget(_text(COMPANION_AUTOSTART_NOTES[system]))

@@ -32,6 +32,7 @@ from agent_project.gui.companion_help import (
     SYSTEMS,
     commands_for,
     service_commands_for,
+    tui_command_for,
 )
 from agent_project.gui.devices_panel import DevicesPanel
 from agent_project.gui.devices_settings import DevicesSettingsPage
@@ -101,7 +102,9 @@ def test_help_has_install_service_and_show_code_per_system(qapp) -> None:
     assert windows[1].endswith("show-code")
     panel = DevicesPanel(lambda: None)
     for system in SYSTEMS:
-        assert len(panel.help.copy_buttons[system]) == 4
+        assert len(panel.help.copy_buttons[system]) == 5
+        assert "companion_tui.py" in tui_command_for(system)
+    assert tui_command_for(COMPANION_OS_WINDOWS) == "uv run .\\companion_tui.py"
     texts = {item.text() for item in panel.help.findChildren(QLabel)}
     assert any("Scheduled Task" in text for text in texts)
     assert any("LaunchAgent" in text for text in texts)
