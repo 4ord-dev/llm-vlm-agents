@@ -37,14 +37,15 @@ def exported_turns(session: dict[str, Any]) -> list[dict[str, Any]]:
     for turn in session.get("turns") or []:
         if not isinstance(turn, dict):
             continue
-        turns.append(
-            {
-                "goal": str(turn.get("goal") or ""),
-                "answer": str(turn.get("answer") or ""),
-                "attachments": _attachment_paths(turn.get("attachments")),
-                "cited": _strings(turn.get("cited")),
-            }
-        )
+        goal = str(turn.get("goal") or "")
+        entry = {
+            "answer": str(turn.get("answer") or ""),
+            "attachments": _attachment_paths(turn.get("attachments")),
+            "cited": _strings(turn.get("cited")),
+        }
+        if goal.strip():
+            entry = {"goal": goal, **entry}
+        turns.append(entry)
     return turns
 
 
@@ -59,7 +60,9 @@ def export_json(session: dict[str, Any]) -> str:
 def export_markdown(session: dict[str, Any]) -> str:
     lines = [f"# {session.get('title') or NEW_CHAT_TITLE}", ""]
     for turn in exported_turns(session):
-        lines += [f"## {EXPORT_YOU_HEADING}", "", turn["goal"], ""]
+        lines += [f"## {EXPORT_YOU_HEADING}", ""]
+        if "goal" in turn:
+            lines += [turn["goal"], ""]
         if turn["attachments"]:
             names = ", ".join(f"`{path}`" for path in turn["attachments"])
             lines += [f"{EXPORT_ATTACHMENTS_LABEL}: {names}", ""]
