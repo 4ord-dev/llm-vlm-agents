@@ -180,8 +180,8 @@ def _subject(name: str, args: Any, device: Device) -> str:
 
 
 def _port_needs_confirm(args: DevicePortsArgs) -> bool:
-    """List is a read. A call whose command starts with get_ is a read too."""
-    if args.op in (PORT_OP_LIST, PORT_OP_MAN):
+    """List, describe and man are reads. A get_ call is a read too."""
+    if args.op in (PORT_OP_LIST, PORT_OP_DESCRIBE, PORT_OP_MAN):
         return False
     if args.op != PORT_OP_CALL:
         return True

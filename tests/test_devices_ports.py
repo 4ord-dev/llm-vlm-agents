@@ -11,7 +11,6 @@ from agent_project import keychain
 from agent_project.agent import run_agent
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
-    STATUS_CONFIRMATION_REQUIRED,
     STATUS_INVALID,
     STATUS_OK,
 )
@@ -118,7 +117,7 @@ def test_ask_runs_list_and_holds_describe_and_call(hub: DeviceHub) -> None:
             "command": "get_time",
         },
     )
-    assert described.status == STATUS_CONFIRMATION_REQUIRED
+    assert described.status == STATUS_OK
     assert called.status == STATUS_OK
     commands = [item[1] for item in hub.backend.delivered]
     assert commands.count("describe_port") == 1
@@ -323,6 +322,61 @@ def test_bad_args_skip_the_prompt_and_a_repeat_is_already_done(
     assert len(sent) == 1
     assert sent[0][2]["args"] == {"minutes": 1}
     assert hub.backend.clock["countdown"] == 1
+
+
+def test_reads_are_sent_and_only_an_act_call_asks(
+    hub: DeviceHub, tmp_path: Path, store
+) -> None:
+    _pair(hub)
+    hub.backend.delivered.clear()
+    asked: list[str] = []
+
+    def yes(tool: str, _subject: str) -> bool:
+        asked.append(tool)
+        return True
+
+    base = {"device_id": PHONE, "port": "COM3"}
+    trace = _agent(
+        hub,
+        LEVEL_ASK,
+        [
+            _tool_reply("1", {"device_id": PHONE, "op": "list"}),
+            _tool_reply("2", {**base, "op": "describe"}),
+            _tool_reply("3", {**base, "op": "man", "command": "countdown"}),
+            _tool_reply("4", {**base, "op": "call", "command": "get_time"}),
+            _tool_reply(
+                "5",
+                {
+                    **base,
+                    "op": "call",
+                    "command": "countdown",
+                    "args_json": '{"minutes": 1}',
+                },
+            ),
+            _tool_reply(
+                "6",
+                {
+                    **base,
+                    "op": "call",
+                    "command": "countdown",
+                    "args_json": '{"seconds": 1}',
+                },
+            ),
+        ],
+        tmp_path,
+        store,
+        yes,
+    )
+    tools = [line for line in trace if line["event"] == "tool"]
+    statuses = [line["payload"]["status"] for line in tools]
+    assert statuses == ["ok", "ok", "ok", "ok", "ok", "bad_args"]
+    assert asked == ["device_ports"]
+    names = [item[1] for item in hub.backend.delivered]
+    assert names.count("list_ports") == 1
+    assert names.count("describe_port") == 1
+    assert names.count("port_man") == 1
+    calls = [item for item in hub.backend.delivered if item[1] == "port_call"]
+    assert [item[2]["command"] for item in calls] == ["get_time", "countdown"]
 
 
 def test_man_is_a_read_and_an_unknown_command_has_no_manual(hub: DeviceHub) -> None:

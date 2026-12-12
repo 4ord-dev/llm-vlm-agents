@@ -142,10 +142,11 @@ TOOL_CLASS = {
     "run_skill": "act",
     "call_tool": "act",
     "list_ports": "read",
-    "describe_port": "act",
+    "describe_port": "read",
     "port_call": "act",
     "port_man": "read",
 }
+PORT_READ_PREFIX = "get_"
 _TOP_KEYS = {"server", "paths", "tools", "local_tool", "ports"}
 _SERVER_KEYS = {"name", "port"}
 _PATH_KEYS = {"virtual", "deny", "mount"}
@@ -232,6 +233,18 @@ def clipboard_argv(write: bool) -> list[str]:
     if system == WINDOWS:
         return [*POWERSHELL, "$input | Set-Clipboard" if write else "Get-Clipboard"]
     return ["xclip", "-i"] if write else ["xclip", "-o"]
+
+
+_SERIAL_READS = frozenset({"list_ports", "describe_port", PORT_MAN})
+
+
+def _serial_is_read(command: str, args: dict[str, Any]) -> bool:
+    """List, describe, man, and a get_ call do not ask the person at the device."""
+    if command in _SERIAL_READS:
+        return True
+    if command != PORT_CALL:
+        return False
+    return str(args.get("command", "")).startswith(PORT_READ_PREFIX)
 
 
 class ProtocolError(Exception):
@@ -1430,7 +1443,11 @@ class Companion:
                 "code": "denied",
                 "reason": f"{command} is not available here.",
             }
-        if self.ask and not await self._approved(str(command), args):
+        if (
+            self.ask
+            and not _serial_is_read(str(command), args)
+            and not await self._approved(str(command), args)
+        ):
             reply.update(ok=False, error="The person at this device said no.")
             return make_message(key, "result", reply)
         try:
