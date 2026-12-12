@@ -37,8 +37,10 @@ from agent_project.devices.constants import (
     DEVICE_TOOL_ACTIONS,
     DEVICES_OFF_MESSAGE,
     DISCOVER_MAX_S,
+    PORT_OP_CALL,
     PORT_OP_DESCRIBE,
     PORT_OP_LIST,
+    PORT_READ_PREFIX,
     PREVIEW_CHARS,
     TOOL_CONNECT_DEVICE,
     TOOL_DEVICE_FILES,
@@ -147,7 +149,7 @@ def _classify(name: str, args: Any) -> str:
         return COMMAND_CLASSES[args.command]
     if name == TOOL_DEVICE_FILES and args.op in _WRITE_OPS:
         return CLASS_ACT
-    if name == TOOL_DEVICE_PORTS and args.op != PORT_OP_LIST:
+    if name == TOOL_DEVICE_PORTS and _port_needs_confirm(args):
         return CLASS_ACT
     return CLASS_READ
 
@@ -156,12 +158,29 @@ def _subject(name: str, args: Any, device: Device) -> str:
     if name == TOOL_DEVICE_FILES:
         return f"{args.op} {args.path}"
     if name == TOOL_DEVICE_PORTS:
-        which = args.port or args.op
-        return f"{args.op} {which} on {device.name}"
+        return _port_subject(args, device)
     if name != TOOL_SEND_TO_DEVICE:
         return f"{name.removesuffix('_device')} {device.name}"
     detail = _preview(args)
     return f"{args.command} on {device.name}" + (f": {detail}" if detail else "")
+
+
+def _port_needs_confirm(args: DevicePortsArgs) -> bool:
+    """List is a read. A call whose command starts with get_ is a read too."""
+    if args.op == PORT_OP_LIST:
+        return False
+    if args.op != PORT_OP_CALL:
+        return True
+    return not str(args.command or "").startswith(PORT_READ_PREFIX)
+
+
+def _port_subject(args: DevicePortsArgs, device: Device) -> str:
+    """Device, port, command and args, so the confirm dialog can name them."""
+    command = args.command or args.op
+    parts = [device.name, args.port or "", command]
+    if args.op == PORT_OP_CALL and args.args_json not in ("", "{}"):
+        parts.append(args.args_json[:PREVIEW_CHARS])
+    return " · ".join(part for part in parts if part)
 
 
 def _preview(args: SendToDeviceArgs) -> str:

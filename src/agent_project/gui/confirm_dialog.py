@@ -24,6 +24,7 @@ from agent_project.consts import (
     TOOL_UPDATE_NOTE,
     TRANSLUCENCY_AUTO,
 )
+from agent_project.devices.constants import TOOL_DEVICE_PORTS
 from agent_project.gui.glass_dialog import GlassDialog
 
 _ACTION_TEXT = {
@@ -36,8 +37,12 @@ _ACTION_TEXT = {
     TOOL_REMOVE_MCP_SERVER: "Remove an MCP server from the catalog.",
     TOOL_SET_DESK_MCP: "Switch the local desk MCP server (opens or closes a port).",
     TOOL_CALL_MCP_TOOL: "Call a tool on another MCP server.",
+    TOOL_DEVICE_PORTS: "Send one serial command to a paired device.",
 }
-_SUBJECT_LABEL = {TOOL_RUN_SHELL: "Folder and exact command"}
+_SUBJECT_LABEL = {
+    TOOL_RUN_SHELL: "Folder and exact command",
+    TOOL_DEVICE_PORTS: "Device, port, command and arguments",
+}
 _DEFAULT_SUBJECT_LABEL = "Files that will be affected"
 
 

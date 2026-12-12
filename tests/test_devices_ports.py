@@ -8,18 +8,25 @@ from pathlib import Path
 import pytest
 
 from agent_project import keychain
+from agent_project.agent import run_agent
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
     STATUS_CONFIRMATION_REQUIRED,
     STATUS_INVALID,
     STATUS_OK,
 )
-from agent_project.devices.backends.mock import MockBackend
-from agent_project.devices.constants import LEVEL_ASK, LEVEL_FULL, MOCK_CODE
+from agent_project.devices.backends.mock import PHONE_NAME, MockBackend
+from agent_project.devices.constants import (
+    LEVEL_ASK,
+    LEVEL_FULL,
+    LEVEL_TRUSTED,
+    MOCK_CODE,
+)
 from agent_project.devices.context import DeviceContext
 from agent_project.devices.hub import DeviceHub
 from agent_project.devices.namespace import port_name
 from agent_project.devices.tools import DEVICE_TOOL_NAMES, run_device_tool
+from agent_project.llm import MockClient
 from agent_project.policy import PolicyState
 
 SHOW_LINE = "show(text: ^[0-9_-]{1,4}$, seconds: int 1-3600 = 5)"
@@ -112,9 +119,10 @@ def test_ask_runs_list_and_holds_describe_and_call(hub: DeviceHub) -> None:
         },
     )
     assert described.status == STATUS_CONFIRMATION_REQUIRED
-    assert called.status == STATUS_CONFIRMATION_REQUIRED
+    assert called.status == STATUS_OK
     commands = [item[1] for item in hub.backend.delivered]
-    assert commands == ["list_ports"]
+    assert "describe_port" not in commands
+    assert commands.count("port_call") == 1
 
 
 def test_describe_injection_taints(hub: DeviceHub) -> None:
@@ -164,6 +172,114 @@ def test_port_paths_normalise() -> None:
     assert port_name(named, PHONE, "Nikita's phone-sim") == "COM3"
     with pytest.raises(ValueError, match="another device"):
         port_name("/device/dev-2/port/COM3", PHONE, "Nikita's phone-sim")
+
+
+SET_TIME = {
+    "device_id": PHONE,
+    "op": "call",
+    "port": "COM3",
+    "command": "set_time",
+    "args_json": '{"datetime": "2026-12-12T18:30:05"}',
+}
+
+
+def _agent(hub, level, replies, tmp_path, store, ask):
+    trace = tmp_path / "trace.jsonl"
+    policy = PolicyState(devices=DeviceContext(hub, level))
+    done = {"text": "done", "tool_calls": [], "usage": {"cost": 0}}
+    run_agent(
+        "set the clock",
+        MockClient([*replies, done]),
+        store,
+        trace_path=trace,
+        policy=policy,
+        ask_confirm=ask,
+        single_action=True,
+    )
+    return [json.loads(line) for line in trace.read_text().splitlines()]
+
+
+def _tool_reply(call_id: str, arguments: dict) -> dict:
+    return {
+        "text": "",
+        "tool_calls": [
+            {"id": call_id, "name": "device_ports", "arguments": json.dumps(arguments)}
+        ],
+        "usage": {"cost": 0.0},
+    }
+
+
+def test_ask_dialog_names_the_call_and_one_grant_sends_once(
+    hub: DeviceHub, tmp_path: Path, store
+) -> None:
+    _pair(hub)
+    hub.backend.delivered.clear()
+    asked: list[tuple[str, str]] = []
+    answers = iter((True, False))
+
+    def ask(tool: str, subject: str) -> bool:
+        asked.append((tool, subject))
+        return next(answers)
+
+    replies = [_tool_reply("a", SET_TIME), _tool_reply("b", SET_TIME)]
+    _agent(hub, LEVEL_ASK, replies, tmp_path, store, ask)
+    assert [tool for tool, _subject in asked] == ["device_ports", "device_ports"]
+    subject = asked[0][1]
+    assert PHONE_NAME in subject
+    assert "COM3" in subject and "set_time" in subject
+    assert "2026-12-12T18:30:05" in subject
+    sent = [item for item in hub.backend.delivered if item[1] == "port_call"]
+    assert len(sent) == 1
+    assert sent[0][2]["command"] == "set_time"
+
+
+def test_a_denied_port_call_is_not_sent(hub: DeviceHub, tmp_path: Path, store) -> None:
+    _pair(hub)
+    hub.backend.delivered.clear()
+
+    def deny(_tool: str, _subject: str) -> bool:
+        return False
+
+    _agent(hub, LEVEL_ASK, [_tool_reply("a", SET_TIME)], tmp_path, store, deny)
+    assert not any(item[1] == "port_call" for item in hub.backend.delivered)
+
+
+def test_get_time_in_ask_does_not_prompt(hub: DeviceHub, tmp_path: Path, store) -> None:
+    _pair(hub)
+    hub.backend.delivered.clear()
+
+    def fail(_tool: str, _subject: str) -> bool:
+        raise AssertionError("get_time must not ask")
+
+    arguments = {
+        "device_id": PHONE,
+        "op": "call",
+        "port": "COM3",
+        "command": "get_time",
+    }
+    _agent(hub, LEVEL_ASK, [_tool_reply("a", arguments)], tmp_path, store, fail)
+    sent = [item for item in hub.backend.delivered if item[1] == "port_call"]
+    assert len(sent) == 1 and sent[0][2]["command"] == "get_time"
+
+
+def test_trusted_still_asks_and_full_does_not(
+    hub: DeviceHub, tmp_path: Path, store
+) -> None:
+    _pair(hub)
+    hub.backend.delivered.clear()
+    asked: list[str] = []
+
+    def yes(_tool: str, subject: str) -> bool:
+        asked.append(subject)
+        return True
+
+    _agent(hub, LEVEL_TRUSTED, [_tool_reply("a", SET_TIME)], tmp_path, store, yes)
+    assert asked and "set_time" in asked[0]
+    hub.backend.delivered.clear()
+    asked.clear()
+    _agent(hub, LEVEL_FULL, [_tool_reply("b", SET_TIME)], tmp_path, store, yes)
+    assert asked == []
+    assert any(item[1] == "port_call" for item in hub.backend.delivered)
 
 
 def test_device_tool_count_includes_ports() -> None:
