@@ -150,6 +150,7 @@ from agent_project.gui.ports_panel import PortsPanel
 from agent_project.gui.print_card import PrintCard
 from agent_project.gui.rail_sections import build_sections
 from agent_project.gui.reveal import FirstFrameReveal
+from agent_project.gui.section_features import SECTION_FEATURES
 from agent_project.gui.settings_dialog import SettingsDialog
 from agent_project.gui.shell_layout import ShellLayout
 from agent_project.gui.side_dock import SideDock
@@ -191,6 +192,7 @@ from agent_project.session import (
     rename_chat,
 )
 from agent_project.settings import (
+    AppSettings,
     copy_settings,
     endpoint_of,
     load_settings,
@@ -340,6 +342,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._rail.settings.connect(self._open_settings)
         self._rail.milestones.connect(self._open_milestones)
         self._dock.settings_requested.connect(self._open_settings)
+        self._dock.enable_requested.connect(self._enable_section)
         self._chat_list.opened.connect(self._open_chat)
         self._chat_list.rename_requested.connect(self._rename_chat)
         self._chat_list.delete_requested.connect(self._delete_chat)
@@ -1174,15 +1177,32 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         if not accepted:
             self._apply_glass_intensity(self._chat.settings.glass_intensity)
             return
+        self._commit_settings(dialog.saved_settings(), dialog, hub)
+
+    def _commit_settings(
+        self,
+        settings: AppSettings,
+        dialog: SettingsDialog | None = None,
+        hub: DeviceHub | None = None,
+    ) -> None:
+        """Save new settings, rebuild the chat context and refresh the window."""
         exposed_before = self._chat.settings.mcp_exposed_tools
-        self._chat.set_settings(dialog.saved_settings())
-        if hub is not None:
+        self._chat.set_settings(settings)
+        if dialog is not None and hub is not None:
             dialog.devices_page.apply_to(hub)
         self._notify_save()
         if exposed_before != self._chat.settings.mcp_exposed_tools:
             self._restart_desk_mcp()
         self._apply_appearance()
         self._update_status()
+
+    def _enable_section(self, section_id: str) -> None:
+        """One click on a locked panel: switch its feature on, no restart."""
+        feature = SECTION_FEATURES.get(section_id)
+        if feature is None or getattr(self._chat.settings, feature.setting):
+            return
+        self._commit_settings(replace(self._chat.settings, **{feature.setting: True}))
+        self._toast.show_message(feature.toast())
 
     def _restart_desk_mcp(self) -> None:
         """Re-read the exposed tools: the server reads them at start."""

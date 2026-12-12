@@ -123,3 +123,40 @@ def test_the_usage_row_emits_usage_requested(make_window) -> None:
     window._menu_panel.usage_requested.connect(lambda: seen.append(True))
     window._menu_panel.usage_row.click()
     assert seen == [True]
+
+
+@pytest.mark.parametrize(
+    ("section", "setting"),
+    [
+        (SECTION_DEVICES, "feature_devices"),
+        (SECTION_PORTS, "feature_ports"),
+        (SECTION_BLUETOOTH, "feature_bluetooth"),
+    ],
+)
+def test_enable_button_flips_flag_persists_and_unlocks(
+    make_window, section, setting
+) -> None:
+    from agent_project.settings_store import read_store_quiet
+
+    window = make_window()
+    window._rail.select_section(section)
+    locked = window._dock._locked[section]
+    assert not getattr(window._chat.settings, setting)
+    locked.enable_button.click()
+    assert getattr(window._chat.settings, setting)
+    assert read_store_quiet()["settings"][setting] is True
+    assert window._dock._stack.currentWidget() is window._dock.page(section)
+    assert not window._rail.section_button(section)._locked
+    others = {"feature_devices", "feature_ports", "feature_bluetooth"} - {setting}
+    assert not any(getattr(window._chat.settings, name) for name in others)
+
+
+def test_enable_is_idempotent(make_window) -> None:
+    window = make_window()
+    window._rail.select_section(SECTION_PORTS)
+    window._enable_section(SECTION_PORTS)
+    saved = window._chat.settings
+    window._enable_section(SECTION_PORTS)
+    assert window._chat.settings is saved
+    window._enable_section("nope")
+    assert window._chat.settings is saved

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from agent_project.consts import (
     GUI_LOCKED_BUTTON,
+    GUI_LOCKED_ENABLE,
     GUI_LOCKED_HINT,
     GUI_RAIL_BLUETOOTH_TIP,
     GUI_RAIL_CHATS_TIP,
@@ -58,9 +59,14 @@ class LockedSection(QWidget):
     """Shown when a feature is off: how to turn it on."""
 
     settings_requested = Signal()
+    enable_requested = Signal(str)
 
-    def __init__(self, title: str) -> None:
+    def __init__(self, title: str, section_id: str = "") -> None:
         super().__init__()
+        enable = QPushButton(GUI_LOCKED_ENABLE)
+        enable.setObjectName("primary")
+        enable.clicked.connect(lambda _c=False: self.enable_requested.emit(section_id))
+        self.enable_button = enable
         hint = QLabel(GUI_LOCKED_HINT)
         hint.setObjectName("hint")
         hint.setWordWrap(True)
@@ -71,6 +77,7 @@ class LockedSection(QWidget):
         layout.setContentsMargins(margin, margin, margin, margin)
         layout.setSpacing(TOKENS.spacing.md)
         layout.addWidget(hint)
+        layout.addWidget(enable, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addStretch(1)
 

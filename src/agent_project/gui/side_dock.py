@@ -17,6 +17,7 @@ class SideDock(GlassPanel):
     """A glass panel that shows the page of the selected rail section."""
 
     settings_requested = Signal()
+    enable_requested = Signal(str)
 
     def __init__(self, sections: list[RailSection]) -> None:
         super().__init__(TOKENS.radii.panel)
@@ -37,8 +38,9 @@ class SideDock(GlassPanel):
         for section in sections:
             self._pages[section.id] = section.panel_factory()
             self._stack.addWidget(self._pages[section.id])
-            locked = LockedSection(section.tooltip)
+            locked = LockedSection(section.tooltip, section.id)
             locked.settings_requested.connect(self.settings_requested)
+            locked.enable_requested.connect(self.enable_requested)
             self._locked[section.id] = locked
             self._stack.addWidget(locked)
         self._shown = ""
