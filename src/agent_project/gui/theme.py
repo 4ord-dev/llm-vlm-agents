@@ -447,8 +447,9 @@ QHeaderView::section {{
     padding: {s.xs + 2}px;
 }}
 QLabel#hint {{ color: {c["text_secondary"]}; }}
+QLabel#system-line {{ color: {c["text_secondary"]}; font-style: italic; padding: {s.xs}px {s.sm}px; }}
 QLabel#page-title {{ font-size: {f.title}px; font-weight: 600; padding: {s.xs}px {s.xs}px {s.sm}px; }}
-QFrame#print-card, QFrame#file-card {{
+QFrame#print-card, QFrame#grant-card, QFrame#file-card {{
     background: {c["chrome_fill"]};
     border: 1px solid {c["glass_stroke_soft"]};
     border-radius: {GUI_BT_CARD_RADIUS}px;

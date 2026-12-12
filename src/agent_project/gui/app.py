@@ -129,7 +129,6 @@ from agent_project.gui.chat_view import ChatTranscript
 from agent_project.gui.citations import PreviewDialog
 from agent_project.gui.composer import local_files
 from agent_project.gui.composer_panel import ComposerPanel
-from agent_project.gui.confirm_dialog import ConfirmDialog
 from agent_project.gui.demo_support import DemoSupport
 from agent_project.gui.devices_panel import DevicesPanel
 from agent_project.gui.drag_region import DragRegion
@@ -139,6 +138,7 @@ from agent_project.gui.file_card import FileCard
 from agent_project.gui.glass import GlassController
 from agent_project.gui.glass import reduce_motion as system_reduce_motion
 from agent_project.gui.glass_sleep import install_glass_sleep
+from agent_project.gui.grant_card import GrantCard
 from agent_project.gui.icon_rail import IconRail
 from agent_project.gui.menu_panel import MenuPanel
 from agent_project.gui.motion import (
@@ -272,6 +272,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._turn_saved = False
         self._cosmetic_failed = False
         self._print_cards: dict[str, PrintCard] = {}
+        self._grant_cards: list[GrantCard] = []
+        self._grant_lines: list[str] = []
         self._print_records: dict[str, dict] = {}
         use_catalog(self._chat.scope.mcp_catalog())
         self._voice = VoiceControl(self)
@@ -714,6 +716,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def _stop(self) -> None:
         if self._chat.busy:
+            self._block_open_grants()
             self._chat.cancel()
             return
         if self._bluetooth_panel.close_drawer():
@@ -762,6 +765,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._turn_widgets = []
         self._turn_saved = False
         self._print_records = {}
+        self._grant_lines = []
         self._activity = self._log.add_activity()
         self._step_rows = []
         self._run_started = time.monotonic()
@@ -1008,6 +1012,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             turn["steps"] = list(self._step_rows)
             turn["step_count"] = self._run_step
             turn["elapsed_s"] = self._elapsed()
+        if self._grant_lines:
+            turn["grants"] = list(self._grant_lines)
         turns.append(turn)
         self._chat.session["turns"] = turns
         self._chat.save()
@@ -1111,10 +1117,21 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         if action == TOOL_PRINT_DOCUMENT:
             self._show_print_card(path)
             return
-        dialog = ConfirmDialog(
-            action, path, goal, self, self._chat.settings.translucency
-        )
-        self._chat.answer_confirm(dialog.exec() == QDialog.DialogCode.Accepted)
+        card = GrantCard(action, path, goal)
+        card.decided.connect(self._chat.answer_confirm)
+        card.decided.connect(lambda _yes, card=card: self._grant_decided(card))
+        self._grant_cards.append(card)
+        self._log.add_card(card)
+
+    def _grant_decided(self, card: GrantCard) -> None:
+        self._grant_lines.append(card.line)
+        if card in self._grant_cards:
+            self._grant_cards.remove(card)
+
+    def _block_open_grants(self) -> None:
+        """Stop answers an open grant card as Block; a settled card ignores it."""
+        for card in list(self._grant_cards):
+            card.block()
 
     # ---- model pill -------------------------------------------------------
 

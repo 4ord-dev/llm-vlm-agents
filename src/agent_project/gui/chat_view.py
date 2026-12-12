@@ -371,6 +371,13 @@ class ChatTranscript(QScrollArea):
         """Any finished card widget, shown as an agent block."""
         self._add_block(card, outgoing=False)
 
+    def add_system_line(self, text: str) -> None:
+        """A quiet note in the flow: no bubble, no avatar."""
+        line = QLabel(text)
+        line.setObjectName("system-line")
+        line.setWordWrap(True)
+        self._add_block(line, outgoing=False)
+
     def add_legacy_widget(self, title: str, code: str) -> None:
         self._add_block(LegacyWidgetCard(title, code), outgoing=False)
 
@@ -412,6 +419,8 @@ class ChatTranscript(QScrollArea):
                         int(turn.get("step_count") or 0),
                         float(turn.get("elapsed_s") or 0),
                     )
+                for line in _string_list(turn.get("grants")):
+                    self.add_system_line(line)
                 if answer:
                     self.add_agent(
                         answer,
