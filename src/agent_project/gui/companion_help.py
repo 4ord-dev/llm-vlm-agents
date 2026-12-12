@@ -28,6 +28,7 @@ from agent_project.consts import (
     COMPANION_OS_LINUX,
     COMPANION_OS_MACOS,
     COMPANION_OS_WINDOWS,
+    COMPANION_SERIAL_HELP,
     COMPANION_SHOW_CODE_UNIX,
     COMPANION_SHOW_CODE_WINDOWS,
     COMPANION_STEP_AUTOSTART,
@@ -137,6 +138,7 @@ class CompanionHelp(QWidget):
         layout.addWidget(_text(COMPANION_AUTOSTART_NOTES[system]))
         layout.addWidget(_text(COMPANION_STEP_SHOW_CODE))
         self._command_row(layout, system, show_code)
+        layout.addWidget(_text(COMPANION_SERIAL_HELP))
         layout.addStretch(1)
         return page
 

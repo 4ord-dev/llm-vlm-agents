@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QThreadPool
-from PySide6.QtWidgets import QApplication, QInputDialog, QLabel
+from PySide6.QtWidgets import QApplication, QInputDialog, QLabel, QLineEdit
 
 from agent_project import keychain
 from agent_project.consts import (
@@ -16,6 +16,7 @@ from agent_project.consts import (
     COMPANION_OS_LINUX,
     COMPANION_OS_MACOS,
     COMPANION_OS_WINDOWS,
+    COMPANION_SERIAL_HELP,
 )
 from agent_project.devices.backends.base import BackendError
 from agent_project.devices.backends.mock import (
@@ -109,6 +110,20 @@ def test_help_has_install_service_and_show_code_per_system(qapp) -> None:
     assert any("Scheduled Task" in text for text in texts)
     assert any("LaunchAgent" in text for text in texts)
     assert any("systemd" in text for text in texts)
+
+
+def test_help_has_the_serial_sentence_on_every_system_page(qapp) -> None:
+    panel = DevicesPanel(lambda: None)
+    for index, system in enumerate(SYSTEMS):
+        page = panel.help.tabs.widget(index)
+        labels = [item.text() for item in page.findChildren(QLabel)]
+        fields = [item.text() for item in page.findChildren(QLineEdit)]
+        assert COMPANION_SERIAL_HELP in labels
+        assert any("companion_tui.py" in text for text in fields + labels)
+        assert any("install-service" in text for text in fields + labels)
+        assert len(panel.help.copy_buttons[system]) == 5
+    assert "companion_tui.py" in COMPANION_SERIAL_HELP
+    assert "install-service" in COMPANION_SERIAL_HELP
 
 
 def test_add_by_address_creates_a_device_with_that_address(
@@ -279,6 +294,57 @@ def test_details_mode_texts_and_empty_states(qapp, hub) -> None:
     assert "Local tools: none." in lines
     lamp.path_mode = ""
     assert "Files: not known yet" in panel.detail_lines(lamp)
+
+
+def test_details_show_serial_ports_with_command_tooltips(qapp, hub) -> None:
+    hub.discover(1)
+    hub.pair("dev-1", MOCK_CODE)
+    hub.connect("dev-1")
+    hub.device("dev-1").ports = [
+        {
+            "port": "COM3",
+            "board_guess": "Arduino",
+            "name": "desk-clock",
+            "commands": ["get_time", {"name": "set_time", "description": "Set it."}],
+        }
+    ]
+    panel = DevicesPanel(lambda: hub)
+    panel.refresh()
+    panel.detail_buttons["dev-1"].click()
+    _settle()
+    labels = {item.text(): item for item in panel.findChildren(QLabel)}
+    assert "COM3 \u00b7 Arduino \u00b7 desk-clock" in labels
+    assert labels["  get_time"].toolTip() == ""
+    assert labels["  set_time"].toolTip() == "Set it."
+    hub.device("dev-1").ports = []
+    panel.refresh()
+    texts = [item.text() for item in panel.findChildren(QLabel)]
+    assert "COM3 \u00b7 Arduino \u00b7 desk-clock" not in texts
+    assert "No serial ports allowed on this device." in texts
+
+
+def test_connected_mock_phone_shows_its_desk_clock(qapp, hub) -> None:
+    hub.discover(1)
+    hub.pair("dev-1", MOCK_CODE)
+    hub.connect("dev-1")
+    panel = DevicesPanel(lambda: hub)
+    panel.refresh()
+    panel.detail_buttons["dev-1"].click()
+    _settle()
+    texts = [item.text() for item in panel.findChildren(QLabel)]
+    assert any("COM3" in t and "Arduino" in t and "desk-clock" in t for t in texts)
+    assert "  get_time" in texts
+
+
+def test_details_without_ports_say_so(qapp, hub) -> None:
+    hub.discover(1)
+    hub.pair("dev-1", MOCK_CODE)
+    hub.device("dev-1").ports = []
+    panel = DevicesPanel(lambda: hub)
+    panel.refresh()
+    panel.detail_buttons["dev-1"].click()
+    texts = [item.text() for item in panel.findChildren(QLabel)]
+    assert texts.count("No serial ports allowed on this device.") == 1
 
 
 def test_rows_show_the_sim_badge_and_status(qapp, hub) -> None:

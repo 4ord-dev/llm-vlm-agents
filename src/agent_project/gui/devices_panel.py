@@ -31,8 +31,12 @@ from agent_project.consts import (
     GUI_DETAILS_MODE_UNKNOWN,
     GUI_DETAILS_NO_LOCAL_TOOLS,
     GUI_DETAILS_NO_PATHS,
+    GUI_DETAILS_NO_PORTS,
     GUI_DETAILS_NO_TOOLS,
     GUI_DETAILS_PATHS,
+    GUI_DETAILS_PORT_COMMAND,
+    GUI_DETAILS_PORT_HEADER,
+    GUI_DETAILS_PORTS,
     GUI_DETAILS_READ_ONLY,
     GUI_DETAILS_SHOW_LABEL,
     GUI_DETAILS_TOOLS,
@@ -115,6 +119,13 @@ def _fetch_details(hub: DeviceHub, device_id: str) -> dict:
     except BackendError:
         pass
     return info
+
+
+def _command_parts(command: str | dict) -> tuple[str, str]:
+    """(name, description) of a port command; a bare name has no description."""
+    if isinstance(command, dict):
+        return str(command.get("name", "")), str(command.get("description", ""))
+    return str(command), ""
 
 
 def status_text(device: Device) -> str:
@@ -285,7 +296,27 @@ class DevicesPanel(QWidget):
         if opened:
             for line in self.detail_lines(device):
                 column.addWidget(_wrapping(line, "hint"))
+            self._add_ports(column, device)
         return holder
+
+    def _add_ports(self, column: QVBoxLayout, device: Device) -> None:
+        """The serial ports block, read from what connect stored on the device."""
+        if not device.ports:
+            column.addWidget(_wrapping(GUI_DETAILS_NO_PORTS, "hint"))
+            return
+        column.addWidget(_wrapping(GUI_DETAILS_PORTS, "hint"))
+        for entry in device.ports:
+            header = GUI_DETAILS_PORT_HEADER.format(
+                port=entry.get("port", ""),
+                board=entry.get("board_guess", ""),
+                name=entry.get("name", ""),
+            )
+            column.addWidget(_wrapping(header, "hint"))
+            for command in entry.get("commands", []):
+                name, description = _command_parts(command)
+                label = _wrapping(GUI_DETAILS_PORT_COMMAND.format(name=name), "hint")
+                label.setToolTip(description)
+                column.addWidget(label)
 
     def detail_lines(self, device: Device) -> list[str]:
         """The text of the details: one label per line."""

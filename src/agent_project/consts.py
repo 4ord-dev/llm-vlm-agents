@@ -1089,6 +1089,10 @@ GUI_DETAILS_NO_PATHS = "Paths: none."
 GUI_DETAILS_READ_ONLY = "(read-only)"
 GUI_DETAILS_LOCAL_TOOLS = "Local tools:"
 GUI_DETAILS_NO_LOCAL_TOOLS = "Local tools: none."
+GUI_DETAILS_PORTS = "Serial ports:"
+GUI_DETAILS_NO_PORTS = "No serial ports allowed on this device."
+GUI_DETAILS_PORT_HEADER = "{port} \u00b7 {board} \u00b7 {name}"
+GUI_DETAILS_PORT_COMMAND = "  {name}"
 GUI_DETAILS_MODE_UNKNOWN = "not known yet"
 GUI_DETAILS_MODE_TEXTS = {
     "home": "Home folder",
@@ -1161,6 +1165,11 @@ COMPANION_STEP_SHOW_CODE = "The service has no terminal; show the pairing code w
 COMPANION_STEP_LOCAL_NETWORK = (
     "On macOS also allow Local Network for the app that runs Agentic: System "
     "Settings \u2192 Privacy & Security \u2192 Local Network."
+)
+COMPANION_SERIAL_HELP = (
+    "Serial devices (Arduino): allow the port in companion_tui.py \u2192 Ports. "
+    "Re-run install-service after updating the script: the service uses its own "
+    "copy in ~/.agentic-companion/."
 )
 GUI_ADD_BY_ADDRESS_LABEL = "Add by address\u2026"
 GUI_ADD_BY_ADDRESS_TITLE = "Add a device by address"
