@@ -41,6 +41,7 @@ BASELINE_TOOLS = [
     "inspect_image",
     "image_facts",
     "create_file",
+    "write_text_file",
     "rename_file",
     "delete_file",
     "run_shell",

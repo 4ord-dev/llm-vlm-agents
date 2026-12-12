@@ -13,6 +13,7 @@ import agent_project.tools as tools_module
 from agent_project.agent import run_agent
 from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
+    BAK_SUFFIX,
     DESK_MCP_SUBJECT,
     MCP_CALL_SUBJECT,
     NOTE_KIND_LABELED,
@@ -38,6 +39,8 @@ from agent_project.consts import (
     TOOL_UPDATE_MCP_SERVER,
     TOOL_UPDATE_NOTE,
     TOOL_WRITE_CELLS,
+    TOOL_WRITE_TEXT_FILE,
+    WRITE_MODE_REPLACE,
 )
 from agent_project.llm import MockClient
 from agent_project.mounts import Store
@@ -69,6 +72,12 @@ def _make_note(store: Store) -> None:
 def _make_file(store: Store) -> None:
     host = Path(store.resolve("/data")[1])
     (host / "old-file.md").write_text("bye\n", encoding="utf-8")
+
+
+def _text_replaced(store: Store, _calls: list[str]) -> bool:
+    host = Path(store.resolve(FILE_PATH)[1])
+    backup = host.with_name(host.name + BAK_SUFFIX)
+    return host.read_text(encoding="utf-8") == "chapter\n" and backup.is_file()
 
 
 DOC_PATH = "/data/doc.docx"
@@ -115,6 +124,13 @@ CASES = [
         FILE_PATH,
         _make_file,
         lambda store, _calls: not Path(store.resolve(FILE_PATH)[1]).exists(),
+    ),
+    Case(
+        TOOL_WRITE_TEXT_FILE,
+        {"path": FILE_PATH, "content": "chapter", "mode": WRITE_MODE_REPLACE},
+        FILE_PATH,
+        _make_file,
+        _text_replaced,
     ),
     Case(
         TOOL_REMOVE_NOTE,
