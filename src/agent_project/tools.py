@@ -347,7 +347,7 @@ def specs_for(policy: PolicyState) -> list[dict[str, Any]]:
             spec for spec in specs if spec["function"]["name"] != TOOL_SHOW_INTERACTIVE
         ]
     if policy.devices is not None:
-        specs = [*specs, *device_specs()]
+        specs = [*specs, *device_specs(policy.devices.hub)]
     if policy.ports is not None:
         specs = [*specs, *port_specs()]
     if policy.bluetooth is not None:

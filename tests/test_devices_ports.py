@@ -16,6 +16,7 @@ from agent_project.consts import (
 )
 from agent_project.devices.backends.mock import PHONE_NAME, MockBackend
 from agent_project.devices.constants import (
+    HINT_MAX,
     LEVEL_ASK,
     LEVEL_FULL,
     LEVEL_TRUSTED,
@@ -24,7 +25,12 @@ from agent_project.devices.constants import (
 from agent_project.devices.context import DeviceContext
 from agent_project.devices.hub import DeviceHub
 from agent_project.devices.namespace import port_name
-from agent_project.devices.tools import DEVICE_TOOL_NAMES, run_device_tool
+from agent_project.devices.port_check import spec_key
+from agent_project.devices.tools import (
+    DEVICE_TOOL_NAMES,
+    device_specs,
+    run_device_tool,
+)
 from agent_project.llm import MockClient
 from agent_project.policy import PolicyState
 
@@ -451,6 +457,106 @@ def test_set_time_without_datetime_names_the_format(hub: DeviceHub) -> None:
     assert "datetime" in result.text
     assert "20[0-9]{2}" in result.text
     assert not any(item[1] == "port_call" for item in hub.backend.delivered)
+
+
+def _ports_blurb(hub: DeviceHub) -> str:
+    for spec in device_specs(hub):
+        if spec["function"]["name"] == "device_ports":
+            return spec["function"]["description"]
+    return ""
+
+
+def test_usage_hint_shows_the_countdown_signature(hub: DeviceHub) -> None:
+    _pair(hub)
+    assert "describe first" in _ports_blurb(hub)
+    _call(hub, LEVEL_FULL, {"device_id": PHONE, "op": "describe", "port": "COM3"})
+    blurb = _ports_blurb(hub)
+    assert "minutes:int 1-99" in blurb
+    assert "COM3 desk-clock:" in blurb
+    for line in blurb.splitlines():
+        if line.startswith("COM3"):
+            assert len(line) <= HINT_MAX
+
+
+def test_usage_hint_drops_until_it_fits(hub: DeviceHub) -> None:
+    _pair(hub)
+    doc = "d" * 80
+    commands = [
+        {
+            "name": f"cmd{index}",
+            "doc": doc,
+            "args": [
+                {"name": "n", "type": "int", "min": 1, "max": 9, "required": True},
+                {"name": "opt", "type": "int", "min": 1, "max": 9, "default": 1},
+            ],
+        }
+        for index in range(20)
+    ]
+    hub.port_specs[spec_key(PHONE, "COM3")] = commands
+    line = next(
+        item for item in _ports_blurb(hub).splitlines() if item.startswith("COM3")
+    )
+    assert len(line) <= HINT_MAX
+    assert "opt" not in line
+
+
+def test_first_call_describes_then_calls_without_a_card(
+    hub: DeviceHub, tmp_path: Path, store
+) -> None:
+    _pair(hub)
+    hub.port_specs.clear()
+    hub.backend.delivered.clear()
+
+    def fail(_tool: str, _subject: str) -> bool:
+        raise AssertionError("a read must not ask")
+
+    arguments = {
+        "device_id": PHONE,
+        "op": "call",
+        "port": "COM3",
+        "command": "get_time",
+    }
+    _agent(hub, LEVEL_ASK, [_tool_reply("a", arguments)], tmp_path, store, fail)
+    names = [item[1] for item in hub.backend.delivered]
+    assert names == ["describe_port", "port_call"]
+
+
+def test_reconnect_drops_the_describe_cache(hub: DeviceHub) -> None:
+    _pair(hub)
+    _call(hub, LEVEL_FULL, {"device_id": PHONE, "op": "describe", "port": "COM3"})
+    assert hub.port_specs
+    hub.connect(PHONE)
+    assert not hub.port_specs
+
+
+def test_a_model_following_the_signature_sets_the_timer(
+    hub: DeviceHub, tmp_path: Path, store
+) -> None:
+    _pair(hub)
+    _call(hub, LEVEL_FULL, {"device_id": PHONE, "op": "describe", "port": "COM3"})
+    assert "minutes:int 1-99" in _ports_blurb(hub)
+    hub.backend.delivered.clear()
+    asked: list[str] = []
+
+    def yes(tool: str, _subject: str) -> bool:
+        asked.append(tool)
+        return True
+
+    arguments = {
+        "device_id": PHONE,
+        "op": "call",
+        "port": "COM3",
+        "command": "countdown",
+        "args_json": '{"minutes": 1}',
+    }
+    trace = _agent(hub, LEVEL_ASK, [_tool_reply("a", arguments)], tmp_path, store, yes)
+    statuses = [
+        line["payload"]["status"] for line in trace if line["event"] == "tool"
+    ]
+    assert statuses == ["ok"]
+    assert asked == ["device_ports"]
+    sent = [item for item in hub.backend.delivered if item[1] == "port_call"]
+    assert len(sent) == 1 and sent[0][2]["args"] == {"minutes": 1}
 
 
 def test_device_tool_count_includes_ports() -> None:

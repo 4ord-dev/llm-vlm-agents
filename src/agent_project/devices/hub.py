@@ -27,6 +27,7 @@ from agent_project.devices.constants import (
     VIRTUAL_ID_PREFIX,
 )
 from agent_project.devices.models import Device, Found
+from agent_project.devices.port_check import spec_key
 from agent_project.keychain import read_secret, write_secret
 from agent_project.paths import global_home
 
@@ -241,6 +242,12 @@ class DeviceHub:
         with self._lock:
             device.path_mode = str(info.get("path_mode", ""))
             device.ports = ports
+            prefix = spec_key(device_id, "")
+            self.port_specs = {
+                key: value
+                for key, value in self.port_specs.items()
+                if not key.startswith(prefix)
+            }
             self._save()
         self._note(f"connected {device.name}")
         return device

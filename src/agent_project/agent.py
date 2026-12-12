@@ -143,7 +143,7 @@ first. /port and /bluetooth are reserved and empty. Serial hardware on a
 device: device_ports list, describe it once, then call its commands; use
 read_clock for the current time. To change an existing .md or .txt file,
 use write_text_file; create_document only makes new files.
-If a device command or argument is unclear, call device_ports man before calling it.
+Use the command signatures listed for device_ports; if unsure, call device_ports man.
 Cite every virtual
 path or image field you used. Stop when you can answer."""
 )

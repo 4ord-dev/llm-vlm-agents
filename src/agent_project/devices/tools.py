@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import openai
@@ -35,10 +36,13 @@ from agent_project.devices.constants import (
     CMD_READ_FILE,
     CMD_WRITE_FILE,
     COMMAND_CLASSES,
+    DATE_HINT,
+    DESCRIBE_FIRST,
     DEVICE_TOOL_ACTIONS,
     DEVICES_OFF_MESSAGE,
     DISCOVER_MAX_S,
     DOC_MAX,
+    HINT_MAX,
     MAN_MAX,
     MAN_UNAVAILABLE,
     PORT_OP_CALL,
@@ -143,12 +147,125 @@ _DESCRIPTIONS = {
 }
 
 
-def device_specs() -> list[dict[str, Any]]:
+def device_specs(hub: Any | None = None) -> list[dict[str, Any]]:
     """Tool specs shown to the model only while the Devices feature is on."""
+    descriptions = dict(_DESCRIPTIONS)
+    if hub is not None:
+        hints = _usage_hints(hub)
+        if hints:
+            descriptions[TOOL_DEVICE_PORTS] = (
+                f"{_DESCRIPTIONS[TOOL_DEVICE_PORTS]}\n{hints}"
+            )
     return [
-        openai.pydantic_function_tool(model, name=name, description=_DESCRIPTIONS[name])
+        openai.pydantic_function_tool(
+            model, name=name, description=descriptions[name]
+        )
         for name, model in _ARGS.items()
     ]
+
+
+_LENGTH = re.compile(r"\{(\d+),(\d+)\}")
+
+
+def _usage_hints(hub: Any) -> str:
+    """One compact signature line per port the device already listed."""
+    lines: list[str] = []
+    for device in hub.list_devices():
+        if not device.paired:
+            continue
+        for row in device.ports:
+            if not isinstance(row, dict):
+                continue
+            port = str(row.get("port") or "")
+            if not port:
+                continue
+            commands = hub.port_specs.get(spec_key(device.id, port))
+            if not isinstance(commands, list):
+                lines.append(f"{port} {DESCRIBE_FIRST}")
+                continue
+            lines.append(_signature_line(port, str(row.get("name") or ""), commands))
+    return "\n".join(lines)
+
+
+def _signature_line(port: str, device_name: str, commands: list[Any]) -> str:
+    head = f"{port} {device_name}".strip() + ": "
+    full = _join_signatures(commands, optionals=True, docs=True)
+    if len(head) + len(full) <= HINT_MAX:
+        return head + full
+    shorter = _join_signatures(commands, optionals=False, docs=True)
+    if len(head) + len(shorter) <= HINT_MAX:
+        return head + shorter
+    bare = _join_signatures(commands, optionals=False, docs=False)
+    return (head + bare)[:HINT_MAX]
+
+
+def _join_signatures(commands: list[Any], *, optionals: bool, docs: bool) -> str:
+    parts: list[str] = []
+    for item in commands:
+        if isinstance(item, dict) and isinstance(item.get("name"), str):
+            parts.append(_command_signature(item, optionals=optionals, docs=docs))
+    return " | ".join(parts)
+
+
+def _command_signature(item: dict[str, Any], *, optionals: bool, docs: bool) -> str:
+    name = item["name"]
+    raw = item.get("args")
+    args = []
+    if isinstance(raw, list):
+        args = [arg for arg in raw if isinstance(arg, dict)]
+    if _bare_enum(args):
+        text = f"{name} {args[0]['values'][0]}"
+    else:
+        pieces = [
+            _arg_piece(arg)
+            for arg in args
+            if optionals or arg.get("required")
+        ]
+        text = name if not pieces else f"{name} {' '.join(pieces)}"
+    if not docs:
+        return text
+    doc = item.get("doc")
+    if not isinstance(doc, str) or not doc.strip():
+        return text
+    return f"{text} — {' '.join(doc.split())[:DOC_MAX]}"
+
+
+def _bare_enum(args: list[dict[str, Any]]) -> bool:
+    if len(args) != 1 or args[0].get("type") != "enum":
+        return False
+    values = args[0].get("values")
+    return isinstance(values, list) and len(values) == 1
+
+
+def _arg_piece(arg: dict[str, Any]) -> str:
+    required = bool(arg.get("required"))
+    body = f"{arg.get('name', '')}:{_type_hint(arg, with_range=required)}"
+    return f"<{body}>" if required else f"[{body}]"
+
+
+def _type_hint(arg: dict[str, Any], *, with_range: bool) -> str:
+    kind = str(arg.get("type", "string"))
+    if kind == "int":
+        low, high = arg.get("min"), arg.get("max")
+        if (
+            with_range
+            and isinstance(low, int)
+            and isinstance(high, int)
+            and not isinstance(low, bool)
+            and not isinstance(high, bool)
+        ):
+            return f"int {low}-{high}"
+        return "int"
+    if kind == "enum" and isinstance(arg.get("values"), list):
+        return "|".join(str(item) for item in arg["values"])
+    pattern = arg.get("pattern")
+    if isinstance(pattern, str) and "T" in pattern and "{2}" in pattern:
+        return DATE_HINT
+    if isinstance(pattern, str):
+        found = _LENGTH.search(pattern)
+        if found is not None:
+            return f"str {found.group(1)}-{found.group(2)}"
+    return "str"
 
 
 _WRITE_OPS = frozenset({"write_file", "mkdir", "move", "delete"})
