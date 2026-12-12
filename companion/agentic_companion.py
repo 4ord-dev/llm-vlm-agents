@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["zeroconf>=0.132", "websockets>=13"]
+# dependencies = ["zeroconf>=0.132", "websockets>=13", "pyserial>=3.5"]
 # ///
 """Agentic companion: lets a desk agent on the same network send this machine a
 notification or a message, after the owner paired them with a six-digit code.
@@ -19,7 +19,8 @@ you opt in, clipboard_get / clipboard_set and the skills you list in skills.toml
 There is no way to run arbitrary shell from the desk.
 
 The pairing and signing code below mirrors agent_project/devices/protocol.py on
-purpose: this file must run alone, with only zeroconf and websockets installed.
+purpose: this file must run alone. pyserial is imported only when a serial
+command runs, so the file still imports without it.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 import uuid
@@ -134,13 +136,53 @@ TOOL_CLASS = {
     "clipboard_set": "act",
     "run_skill": "act",
     "call_tool": "act",
+    "list_ports": "read",
+    "describe_port": "act",
+    "port_call": "act",
 }
-_TOP_KEYS = {"server", "paths", "tools", "local_tool"}
+_TOP_KEYS = {"server", "paths", "tools", "local_tool", "ports"}
 _SERVER_KEYS = {"name", "port"}
 _PATH_KEYS = {"virtual", "deny", "mount"}
 _MOUNT_KEYS = {"name", "real", "read_only"}
 _TOOL_KEYS = {"allow"}
 _LOCAL_KEYS = {"description", "argv", "params"}
+_PORT_KEYS = {"idle_close_s", "allow"}
+_PORT_ENTRY_KEYS = {"port", "vid_pid", "commands"}
+PORT_CALL = "port_call"
+SERIAL_TOOLS = ("list_ports", "describe_port", "port_call")
+IDLE_CLOSE_S = 60
+PORT_RESET_S = 2.0
+SERIAL_TIMEOUT_S = 0.1
+WRITE_TIMEOUT_S = 1
+PORT_REPLY_S = 3
+PORT_POLL_S = 0.05
+BAUD = 115200
+PORT_TEXT_MAX = 8 * 1024
+PORT_LINE_MAX = 120
+PATTERN_MAX = 200
+VALUE_MAX = 64
+LINE_FEED = 10
+CTRL_LIMIT = 32
+DELETE_ORD = 127
+PORT_CACHE = "ports-cache.json"
+VID_PID = re.compile(r"^[0-9a-f]{4}:[0-9a-f]{4}$")
+VID_ARDUINO = 0x2341
+VID_ARDUINO_OTHER = 0x2A03
+VID_CH340 = 0x1A86
+VID_CP210X = 0x10C4
+VID_FTDI = 0x0403
+BOARD_ARDUINO = "Arduino"
+BOARD_CH340 = "CH340 (Arduino clone)"
+BOARD_CP210X = "CP210x"
+BOARD_FTDI = "FTDI"
+_BOARDS = {
+    VID_ARDUINO: BOARD_ARDUINO,
+    VID_ARDUINO_OTHER: BOARD_ARDUINO,
+    VID_CH340: BOARD_CH340,
+    VID_CP210X: BOARD_CP210X,
+    VID_FTDI: BOARD_FTDI,
+}
+QUERY = b"?\n"
 CONFIG_EXAMPLE = """\
 # Example companion.toml. Unknown keys refuse to start.
 [server]
@@ -157,6 +199,12 @@ deny = [".ssh", ".gnupg", ".aws", ".env", "Library/Keychains"]
 # read_only = true         # optional
 [tools]
 allow = ["ping", "info", "list_tools", "list_paths", "list_dir", "read_file"]
+# [ports]
+# idle_close_s = 60
+# [[ports.allow]]
+# port = "COM3"          # exactly one of port or vid_pid
+# vid_pid = "2341:0043"  # survives a changed COM number
+# commands = ["get_time", "show"]
 """
 
 
@@ -279,6 +327,7 @@ def load_config(text: str) -> dict[str, Any]:
     port = server.get("port")
     if port is not None and not isinstance(port, int):
         raise ConfigError("[server].port must be an integer.")
+    idle_close_s, ports = _load_ports(loaded.get("ports", {}))
     return {
         "name": server.get("name"),
         "port": port,
@@ -287,6 +336,56 @@ def load_config(text: str) -> dict[str, Any]:
         "mounts": mounts,
         "allow": tuple(allow),
         "local_tools": local,
+        "idle_close_s": idle_close_s,
+        "ports": ports,
+    }
+
+
+def _load_ports(raw: Any) -> tuple[int, list[dict[str, Any]]]:
+    """`[ports]` and `[[ports.allow]]`. Exactly one of port or vid_pid."""
+    _unexpected(raw, _PORT_KEYS, "[ports]")
+    idle = raw.get("idle_close_s", IDLE_CLOSE_S)
+    if isinstance(idle, bool) or not isinstance(idle, int) or idle < 0:
+        raise ConfigError("[ports].idle_close_s must be a non-negative integer.")
+    entries = raw.get("allow", [])
+    if not isinstance(entries, list):
+        raise ConfigError("[[ports.allow]] must be a list of tables.")
+    ports: list[dict[str, Any]] = []
+    for item in entries:
+        ports.append(_load_port_entry(item))
+    return idle, ports
+
+
+def _load_port_entry(item: Any) -> dict[str, Any]:
+    _unexpected(item, _PORT_ENTRY_KEYS, "[[ports.allow]]")
+    port = item.get("port")
+    vid = item.get("vid_pid")
+    has_port = isinstance(port, str) and bool(port)
+    has_vid = isinstance(vid, str) and bool(vid)
+    if "port" in item and not has_port:
+        raise ConfigError("[[ports.allow]].port must be a non-empty string.")
+    if "vid_pid" in item and not has_vid:
+        raise ConfigError("[[ports.allow]].vid_pid must be a non-empty string.")
+    if has_port == has_vid:
+        raise ConfigError("[[ports.allow]] needs exactly one of port or vid_pid.")
+    vid_text = ""
+    if has_vid:
+        vid_text = str(vid).lower()
+        if VID_PID.fullmatch(vid_text) is None:
+            raise ConfigError("[[ports.allow]].vid_pid must look like 2341:0043.")
+    commands = None
+    if "commands" in item:
+        raw_commands = item["commands"]
+        names_ok = isinstance(raw_commands, list) and all(
+            isinstance(name, str) and name for name in raw_commands
+        )
+        if not names_ok:
+            raise ConfigError("[[ports.allow]].commands must be a list of strings.")
+        commands = tuple(raw_commands)
+    return {
+        "port": str(port) if has_port else "",
+        "vid_pid": vid_text,
+        "commands": commands,
     }
 
 
@@ -329,7 +428,24 @@ def dump_config(config: dict[str, Any]) -> str:
             f"{key} = {_toml_str(pattern)}" for key, pattern in tool["params"].items()
         )
         lines.append("params = { " + params + " }")
+    lines.append("[ports]")
+    idle = int(config.get("idle_close_s", IDLE_CLOSE_S))
+    lines.append(f"idle_close_s = {idle}")
+    for entry in config.get("ports", []):
+        lines.extend(_dump_port(entry))
     return "\n".join(lines) + "\n"
+
+
+def _dump_port(entry: dict[str, Any]) -> list[str]:
+    lines = ["[[ports.allow]]"]
+    if entry.get("vid_pid"):
+        lines.append(f"vid_pid = {_toml_str(str(entry['vid_pid']))}")
+    else:
+        lines.append(f"port = {_toml_str(str(entry.get('port', '')))}")
+    commands = entry.get("commands")
+    if commands is not None:
+        lines.append(f"commands = {_toml_list(list(commands))}")
+    return lines
 
 
 def config_issues(config_text: str) -> list[str]:
@@ -351,6 +467,12 @@ def config_issues(config_text: str) -> list[str]:
         issues.append(
             "Write tools are on, but there is no folder the agent can change."
         )
+    if PORT_CALL not in config["allow"]:
+        for entry in config["ports"]:
+            label = entry["vid_pid"] or entry["port"]
+            issues.append(
+                f"Port {label} is allowed, but port_call is not in [tools].allow."
+            )
     return issues
 
 
@@ -658,6 +780,390 @@ def banner(lines: list[str]) -> None:
     print("+" + "-" * width + "+", flush=True)
 
 
+class PortError(ValueError):
+    """The serial device answered badly, or the port could not be used."""
+
+
+def _board_guess(vid: int | None) -> str:
+    if vid is None:
+        return ""
+    return _BOARDS.get(vid, "")
+
+
+def detect_ports() -> list[dict[str, str]]:
+    """Ports the OS can see. `pyserial` is imported only here."""
+    try:
+        from serial.tools import list_ports
+    except ImportError as error:
+        raise PortError("pyserial is not installed.") from error
+    found: list[dict[str, str]] = []
+    for info in list_ports.comports():
+        vid = getattr(info, "vid", None)
+        pid = getattr(info, "pid", None)
+        vid_pid = ""
+        if isinstance(vid, int) and not isinstance(vid, bool) and isinstance(pid, int):
+            if not isinstance(pid, bool):
+                vid_pid = f"{vid:04x}:{pid:04x}"
+        description = str(getattr(info, "description", "") or "")
+        found.append(
+            {
+                "port": str(getattr(info, "device", "")),
+                "vid_pid": vid_pid,
+                "description": description,
+                "board_guess": _board_guess(vid if isinstance(vid, int) else None),
+            }
+        )
+    return found
+
+
+def _bad_text(text: str) -> bool:
+    if " " in text or len(text) > VALUE_MAX:
+        return True
+    return any(ord(char) < CTRL_LIMIT or ord(char) == DELETE_ORD for char in text)
+
+
+def _parse_reply(buf: bytearray) -> dict[str, Any]:
+    if len(buf) > PORT_TEXT_MAX:
+        raise PortError("The reply is too large.")
+    try:
+        parsed = json.loads(bytes(buf).decode("utf-8"))
+    except (UnicodeError, ValueError) as error:
+        raise PortError("The device did not return JSON.") from error
+    if not isinstance(parsed, dict):
+        raise PortError("The device did not return a JSON object.")
+    return parsed
+
+
+def _validate_description(parsed: dict[str, Any]) -> None:
+    if not isinstance(parsed.get("name"), str) or not parsed["name"]:
+        raise PortError("The description has no name.")
+    commands = parsed.get("commands")
+    if not isinstance(commands, list):
+        raise PortError("The description has no commands.")
+    for item in commands:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            raise PortError("A command in the description has no name.")
+
+
+def _one_arg(spec: dict[str, Any], args: dict[str, Any]) -> str | None:
+    name = str(spec["name"])
+    if name not in args or args[name] is None:
+        if "default" in spec:
+            value = spec["default"]
+        elif spec.get("required"):
+            raise ParamRejected(name)
+        else:
+            return None
+    else:
+        value = args[name]
+    kind = spec.get("type", "string")
+    if kind == "int":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ParamRejected(name)
+        low, high = spec.get("min"), spec.get("max")
+        if isinstance(low, int) and not isinstance(low, bool) and value < low:
+            raise ParamRejected(name)
+        if isinstance(high, int) and not isinstance(high, bool) and value > high:
+            raise ParamRejected(name)
+        text = str(value)
+    elif kind == "enum":
+        choices = spec.get("values")
+        if not isinstance(choices, list) or value not in choices:
+            raise ParamRejected(name)
+        text = str(value)
+    else:
+        if not isinstance(value, str):
+            raise ParamRejected(name)
+        pattern = spec.get("pattern")
+        if isinstance(pattern, str):
+            if len(pattern) > PATTERN_MAX:
+                raise ParamRejected(name)
+            try:
+                matched = re.fullmatch(pattern, value) is not None
+            except re.error as error:
+                raise ParamRejected(name) from error
+            if not matched:
+                raise ParamRejected(name)
+        text = value
+    if _bad_text(text):
+        raise ParamRejected(name)
+    return text
+
+
+def _build_line(
+    spec: dict[str, Any], entry: dict[str, Any], command: str, args: dict
+) -> bytes:
+    if _bad_text(command):
+        raise ParamRejected("command")
+    described = {
+        item["name"]: item
+        for item in spec.get("commands", [])
+        if isinstance(item, dict) and isinstance(item.get("name"), str)
+    }
+    item = described.get(command)
+    if item is None:
+        raise PathDenied(f"{command} is not a command on this device.")
+    allowed = entry.get("commands")
+    if allowed is not None and command not in allowed:
+        raise PathDenied(f"{command} is not allowed on this port.")
+    spec_args = item.get("args") or []
+    if not isinstance(spec_args, list):
+        raise PortError("The command description is unusable.")
+    values: list[str] = []
+    for arg in spec_args:
+        if not isinstance(arg, dict) or not isinstance(arg.get("name"), str):
+            raise PortError("The command description is unusable.")
+        piece = _one_arg(arg, args)
+        if piece is not None:
+            values.append(piece)
+    line = command if not values else command + " " + " ".join(values)
+    raw = (line + "\n").encode("utf-8")
+    if len(raw) > PORT_LINE_MAX:
+        raise ParamRejected("line")
+    return raw
+
+
+class SerialHub:
+    """One open handle per allowed port. The device's `?` text is untrusted."""
+
+    def __init__(self, state_dir: Path, config: dict[str, Any] | None) -> None:
+        self.state_dir = state_dir
+        self.config = config or {}
+        idle = self.config.get("idle_close_s", IDLE_CLOSE_S)
+        self.idle_close_s = idle if isinstance(idle, int) else IDLE_CLOSE_S
+        self._guard = threading.Lock()
+        self._locks: dict[str, threading.Lock] = {}
+        self._handles: dict[str, Any] = {}
+        self._timers: dict[str, threading.Timer] = {}
+        self._generation: dict[str, int] = {}
+        self._cache = self._load_cache()
+
+    @staticmethod
+    def allowed(
+        config: dict[str, Any], port_info: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """The allow entry for this port, or None when serial access is denied."""
+        vid = str(port_info.get("vid_pid", "")).lower()
+        name = str(port_info.get("port", ""))
+        for entry in config.get("ports", []):
+            if entry.get("vid_pid"):
+                if entry["vid_pid"] == vid:
+                    return entry
+                continue
+            if entry.get("port") and entry["port"] == name:
+                return entry
+        return None
+
+    def list_allowed(self) -> dict[str, Any]:
+        """Allowed ports only. Names come from the cache, never a live open."""
+        rows = []
+        for info in detect_ports():
+            if self.allowed(self.config, info) is None:
+                continue
+            cached = self._cache.get(info["port"], {})
+            commands = cached.get("commands") if isinstance(cached, dict) else []
+            names = [
+                item["name"]
+                for item in commands or []
+                if isinstance(item, dict) and isinstance(item.get("name"), str)
+            ]
+            device_name = ""
+            if isinstance(cached, dict) and isinstance(cached.get("name"), str):
+                device_name = cached["name"]
+            rows.append(
+                {
+                    "port": info["port"],
+                    "vid_pid": info["vid_pid"],
+                    "description": info["description"],
+                    "board_guess": info["board_guess"],
+                    "name": device_name,
+                    "commands": names,
+                }
+            )
+        return {"ports": rows}
+
+    def describe(self, port: str, refresh: bool = False) -> dict[str, Any]:
+        """Ask `?`, cache the JSON, and reuse it until refresh."""
+        self._require(port)
+        with self._lock_for(port):
+            cached = self._cache.get(port)
+            if isinstance(cached, dict) and not refresh:
+                return cached
+            return self._query_locked(port)
+
+    def call(
+        self,
+        port: str,
+        command: str,
+        args: dict[str, Any],
+        timeout_s: float = PORT_REPLY_S,
+    ) -> dict[str, Any]:
+        """Send one command line. Bad args are rejected before any write."""
+        entry = self._require(port)
+        with self._lock_for(port):
+            spec = self._cache.get(port)
+            if not isinstance(spec, dict):
+                spec = self._query_locked(port)
+            payload = _build_line(spec, entry, command, args)
+            return self._retry_locked(
+                port, lambda: self._send_locked(port, payload, timeout_s)
+            )
+
+    def _require(self, port: str) -> dict[str, Any]:
+        info = self._info(port)
+        entry = self.allowed(self.config, info)
+        if entry is None:
+            raise PathDenied(f"Port {port} is not allowed.")
+        return entry
+
+    def _info(self, port: str) -> dict[str, str]:
+        for info in detect_ports():
+            if info["port"] == port:
+                return info
+        return {"port": port, "vid_pid": "", "description": "", "board_guess": ""}
+
+    def _query_locked(self, port: str) -> dict[str, Any]:
+        parsed = self._retry_locked(port, lambda: self._ask_locked(port))
+        _validate_description(parsed)
+        self._cache[port] = parsed
+        self._save_cache()
+        return parsed
+
+    def _ask_locked(self, port: str) -> dict[str, Any]:
+        return self._send_locked(port, QUERY, PORT_REPLY_S)
+
+    def _send_locked(
+        self, port: str, payload: bytes, timeout_s: float
+    ) -> dict[str, Any]:
+        handle, fresh = self._open_locked(port)
+        if fresh:
+            time.sleep(PORT_RESET_S)
+            handle.reset_input_buffer()
+        handle.write(payload)
+        flush = getattr(handle, "flush", None)
+        if callable(flush):
+            flush()
+        return self._read_json(handle, timeout_s)
+
+    def _retry_locked(self, port: str, action: Any) -> dict[str, Any]:
+        serial_error = self._serial_exception()
+        try:
+            return action()
+        except serial_error:
+            self._drop_locked(port)
+            try:
+                return action()
+            except serial_error as error:
+                raise PortError(str(error)) from None
+
+    def _open_locked(self, port: str) -> tuple[Any, bool]:
+        current = self._handles.get(port)
+        if current is not None and getattr(current, "is_open", True):
+            self._arm_idle(port)
+            return current, False
+        serial_mod = self._serial_module()
+        opened = serial_mod.Serial(
+            port=port,
+            baudrate=BAUD,
+            timeout=SERIAL_TIMEOUT_S,
+            write_timeout=WRITE_TIMEOUT_S,
+        )
+        self._handles[port] = opened
+        self._arm_idle(port)
+        return opened, True
+
+    def _read_json(self, handle: Any, timeout_s: float) -> dict[str, Any]:
+        deadline = time.monotonic() + timeout_s
+        buf = bytearray()
+        while time.monotonic() < deadline:
+            waiting = int(getattr(handle, "in_waiting", 0) or 0)
+            size = waiting if waiting > 0 else 1
+            room = PORT_TEXT_MAX + 1 - len(buf)
+            if room <= 0:
+                raise PortError("The reply is too large.")
+            chunk = handle.read(min(size, room))
+            if not chunk:
+                time.sleep(PORT_POLL_S)
+                continue
+            for byte in chunk:
+                if byte == LINE_FEED:
+                    return _parse_reply(buf)
+                buf.append(byte)
+                if len(buf) > PORT_TEXT_MAX:
+                    raise PortError("The reply is too large.")
+        raise PortError("The device did not answer in time.")
+
+    def _arm_idle(self, port: str) -> None:
+        generation = self._generation.get(port, 0) + 1
+        self._generation[port] = generation
+        previous = self._timers.pop(port, None)
+        if previous is not None:
+            previous.cancel()
+        timer = threading.Timer(
+            self.idle_close_s, self._on_idle, args=(port, generation)
+        )
+        timer.daemon = True
+        self._timers[port] = timer
+        timer.start()
+
+    def _on_idle(self, port: str, generation: int) -> None:
+        with self._lock_for(port):
+            if self._generation.get(port) != generation:
+                return
+            self._drop_locked(port)
+
+    def _drop_locked(self, port: str) -> None:
+        self._generation[port] = self._generation.get(port, 0) + 1
+        timer = self._timers.pop(port, None)
+        if timer is not None:
+            timer.cancel()
+        handle = self._handles.pop(port, None)
+        if handle is None:
+            return
+        close = getattr(handle, "close", None)
+        if not callable(close):
+            return
+        try:
+            close()
+        except OSError:
+            return
+
+    def _lock_for(self, port: str) -> threading.Lock:
+        with self._guard:
+            lock = self._locks.get(port)
+            if lock is None:
+                lock = threading.Lock()
+                self._locks[port] = lock
+            return lock
+
+    def _load_cache(self) -> dict[str, Any]:
+        path = self.state_dir / PORT_CACHE
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return loaded if isinstance(loaded, dict) else {}
+
+    def _save_cache(self) -> None:
+        path = self.state_dir / PORT_CACHE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(self._cache), encoding="utf-8")
+
+    def _serial_module(self) -> Any:
+        try:
+            import serial
+        except ImportError as error:
+            raise PortError("pyserial is not installed.") from error
+        return serial
+
+    def _serial_exception(self) -> type[BaseException]:
+        serial_mod = self._serial_module()
+        error = getattr(serial_mod, "SerialException", OSError)
+        if isinstance(error, type) and issubclass(error, BaseException):
+            return error
+        return OSError
+
+
 class Companion:
     """The device side: pairs with desks and answers whitelisted commands."""
 
@@ -695,6 +1201,7 @@ class Companion:
         self._pairs = self._load_pairs()
         self._pairs_mtime = self._pairs_stamp()
         write_pending_code(self.state_dir, self.code)
+        self.hub = SerialHub(state_dir, config)
 
     # ---- state ------------------------------------------------------------
 
@@ -936,6 +1443,26 @@ class Companion:
             return {"delivered": True}
         if command == "list_skills":
             return {"skills": sorted(self._skills)}
+        if command == "list_ports":
+            return await asyncio.to_thread(self.hub.list_allowed)
+        if command == "describe_port":
+            port_name = str(args.get("port", ""))
+            refresh = args.get("refresh") is True
+            found = await asyncio.to_thread(self.hub.describe, port_name, refresh)
+            return {
+                "port": port_name,
+                "name": found.get("name", ""),
+                "commands": found.get("commands", []),
+            }
+        if command == "port_call":
+            call_args = args.get("args") if isinstance(args.get("args"), dict) else {}
+            parsed = await asyncio.to_thread(
+                self.hub.call,
+                str(args.get("port", "")),
+                str(args.get("command", "")),
+                call_args,
+            )
+            return {"reply": parsed}
         raise ValueError(f"{command} is not available here.")
 
     def _space(self) -> PathSpace:
