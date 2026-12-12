@@ -88,8 +88,15 @@ PLIST_LABEL = "com.agentic.companion"
 UNIT_NAME = "agentic-companion"
 TASK_NAME = "AgenticCompanion"
 PENDING_CODE = "pending-code"
-PENDING_CODE_S = 300
 INSTALLED_SCRIPT = "agentic_companion.py"
+TUI_SCRIPT = "companion_tui.py"
+PAIR_ID_CHARS = 8
+PROBE_TIMEOUT_S = 0.3
+STATE_RUNNING = "running"
+STATE_INSTALLED = "installed"
+STATE_ABSENT = "absent"
+WRITE_TOOLS = ("write_file", "mkdir", "move", "delete")
+DUMP_HEADER = "# companion.toml. The companion reads this file when it starts.\n"
 LOG_NAME = "companion.log"
 HOME_PREFIX = "/home"
 RESERVED_MOUNTS = ("home", "device", "port", "bluetooth")
@@ -276,6 +283,70 @@ def load_config(text: str) -> dict[str, Any]:
         "allow": tuple(allow),
         "local_tools": local,
     }
+
+
+def _toml_str(value: str) -> str:
+    """A TOML string. Windows paths stay literal so backslashes are not escapes."""
+    if "\n" not in value and "'" not in value:
+        return "'" + value + "'"
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    return '"' + escaped + '"'
+
+
+def _toml_list(values: list[str]) -> str:
+    return "[" + ", ".join(_toml_str(item) for item in values) + "]"
+
+
+def dump_config(config: dict[str, Any]) -> str:
+    """TOML that load_config accepts and turns back into the same dict."""
+    lines = [DUMP_HEADER, "[server]"]
+    if config.get("name") is not None:
+        lines.append(f"name = {_toml_str(str(config['name']))}")
+    if config.get("port") is not None:
+        lines.append(f"port = {int(config['port'])}")
+    lines.append("[paths]")
+    lines.append(f"virtual = {'true' if config['virtual'] else 'false'}")
+    extra_deny = [item for item in config["deny"] if item not in BUILTIN_DENY]
+    lines.append(f"deny = {_toml_list(list(extra_deny))}")
+    for mount in config["mounts"]:
+        lines.append("[[paths.mount]]")
+        lines.append(f"name = {_toml_str(mount['name'])}")
+        lines.append(f"real = {_toml_str(mount['real'])}")
+        flag = "true" if mount["read_only"] else "false"
+        lines.append(f"read_only = {flag}")
+    lines.append("[tools]")
+    lines.append(f"allow = {_toml_list(list(config['allow']))}")
+    for name, tool in config["local_tools"].items():
+        lines.append(f"[local_tool.{name}]")
+        lines.append(f"description = {_toml_str(tool['description'])}")
+        lines.append(f"argv = {_toml_list(list(tool['argv']))}")
+        params = ", ".join(
+            f"{key} = {_toml_str(pattern)}" for key, pattern in tool["params"].items()
+        )
+        lines.append("params = { " + params + " }")
+    return "\n".join(lines) + "\n"
+
+
+def config_issues(config_text: str) -> list[str]:
+    """Errors that block a save, then warnings the owner can still accept."""
+    try:
+        config = load_config(config_text)
+    except ConfigError as error:
+        return [str(error)]
+    issues: list[str] = []
+    for mount in config["mounts"]:
+        if not Path(mount["real"]).is_dir():
+            issues.append(f"Folder {mount['real']} is missing.")
+    writes = [name for name in WRITE_TOOLS if name in config["allow"]]
+    writable = [
+        mount for mount in config["mounts"] if not mount["read_only"]
+    ]
+    no_folder = config["virtual"] and not writable
+    if writes and no_folder:
+        issues.append(
+            "Write tools are on, but there is no folder the agent can change."
+        )
+    return issues
 
 
 def path_mode_of(config: dict[str, Any]) -> str:
@@ -617,8 +688,34 @@ class Companion:
         if config is not None:
             self._local_tools.update(config["local_tools"])
         self._pairs = self._load_pairs()
+        self._pairs_mtime = self._pairs_stamp()
+        write_pending_code(self.state_dir, self.code)
 
     # ---- state ------------------------------------------------------------
+
+    def _pairs_stamp(self) -> float | None:
+        try:
+            return self._state.stat().st_mtime
+        except OSError:
+            return None
+
+    def _reload_pairs(self) -> None:
+        """Pick up a desk removed by the TUI without restarting."""
+        stamp = self._pairs_stamp()
+        if stamp is None or stamp == self._pairs_mtime:
+            return
+        self._pairs = self._load_pairs()
+        self._pairs_mtime = stamp
+
+    def _sync_code(self) -> None:
+        """Adopt a 6-digit code the TUI wrote into pending-code."""
+        path = self.state_dir / PENDING_CODE
+        try:
+            text = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            return
+        if len(text) == CODE_DIGITS and text.isdigit() and text != self.code:
+            self.code = text
 
     def _load_pairs(self) -> dict[str, str]:
         try:
@@ -631,6 +728,7 @@ class Companion:
         self._state.parent.mkdir(parents=True, exist_ok=True)
         self._state.write_text(json.dumps(self._pairs), encoding="utf-8")
         os.chmod(self._state, 0o600)
+        self._pairs_mtime = self._pairs_stamp()
 
     @staticmethod
     def _load_skills(path: Path | None) -> dict[str, dict[str, Any]]:
@@ -664,6 +762,7 @@ class Companion:
         if host and not peer_allowed(str(host)):
             await socket_.close()
             return
+        self._reload_pairs()
         try:
             first = json.loads(await socket_.recv())
         except (ValueError, OSError):
@@ -675,9 +774,9 @@ class Companion:
         server_nonce = secrets.token_hex(NONCE_BYTES)
         known = desk_id in self._pairs
         if not known:
+            self._sync_code()
             banner([f"Pairing request for {self.name}", f"Code: {self.code}"])
-            if self.service:
-                write_pending_code(self.state_dir, self.code)
+            write_pending_code(self.state_dir, self.code)
         await socket_.send(
             json.dumps(
                 {
@@ -721,6 +820,7 @@ class Companion:
         server_nonce: str,
         client_nonce: str,
     ) -> dict[str, Any]:
+        self._sync_code()
         key = derive_key(self.code, server_nonce, client_nonce)
         expected = pair_proof(key, PROOF_CLIENT, server_nonce, client_nonce)
         proof = message.get("proof")
@@ -728,6 +828,7 @@ class Companion:
             self.failed_attempts += 1
             if self.failed_attempts >= MAX_ATTEMPTS:
                 self.code, self.failed_attempts = new_code(), 0
+                write_pending_code(self.state_dir, self.code)
                 banner([f"Too many wrong codes. New code: {self.code}"])
             return {"type": "error", "reason": "The code was not accepted."}
         self._pairs[desk_id] = key.hex()
@@ -1164,15 +1265,100 @@ def write_pending_code(state_dir: Path, code: str) -> None:
     os.chmod(path, 0o600)
 
 
+def new_code_file(state_dir: Path) -> str:
+    """Write a fresh pairing code and return it. The running companion adopts it."""
+    code = new_code()
+    write_pending_code(state_dir, code)
+    return code
+
+
 def show_code(state_dir: Path) -> str:
-    """The waiting pairing code, or an error once it is older than five minutes."""
+    """The waiting pairing code. It stays until a desk pairs."""
     path = state_dir / PENDING_CODE
     if not path.is_file():
         raise ConfigError("No pairing code is waiting.")
-    if time.time() - path.stat().st_mtime > PENDING_CODE_S:
-        path.unlink()
-        raise ConfigError("The pairing code expired.")
     return path.read_text(encoding="utf-8").strip()
+
+
+def read_pairs(state_dir: Path) -> list[dict[str, str]]:
+    """Paired desks as short ids. The pairing keys stay in the file."""
+    path = state_dir / "pairs.json"
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(loaded, dict):
+        return []
+    return [{"id": str(desk_id)[:PAIR_ID_CHARS]} for desk_id in loaded]
+
+
+def forget_pair(state_dir: Path, short_id: str) -> None:
+    """Drop every desk whose id starts with this short id."""
+    path = state_dir / "pairs.json"
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(loaded, dict):
+        return
+    kept = {
+        desk_id: key
+        for desk_id, key in loaded.items()
+        if str(desk_id)[:PAIR_ID_CHARS] != short_id
+    }
+    path.write_text(json.dumps(kept), encoding="utf-8")
+    os.chmod(path, 0o600)
+
+
+def _probe(argv: list[str]) -> subprocess.CompletedProcess[bytes]:
+    """Run one status command and keep its output. Nothing is printed."""
+    return subprocess.run(argv, capture_output=True, check=False)
+
+
+def service_state(home: Path | None = None) -> str:
+    """running, installed, or absent. Tests pass home so the real home is untouched."""
+    root = home or Path.home()
+    system = platform.system()
+    if system == DARWIN:
+        plist = root / "Library" / "LaunchAgents" / f"{PLIST_LABEL}.plist"
+        if not plist.is_file():
+            return STATE_ABSENT
+        result = _probe(["launchctl", "print", f"gui/{os.getuid()}/{PLIST_LABEL}"])
+        return STATE_RUNNING if result.returncode == 0 else STATE_INSTALLED
+    if system == WINDOWS:
+        result = _probe(["schtasks", "/Query", "/TN", TASK_NAME, "/FO", "LIST"])
+        if result.returncode != 0:
+            return STATE_ABSENT
+        text = result.stdout.decode("utf-8", "replace")
+        return STATE_RUNNING if "Running" in text else STATE_INSTALLED
+    unit = root / ".config" / "systemd" / "user" / f"{UNIT_NAME}.service"
+    if not unit.is_file():
+        return STATE_ABSENT
+    result = _probe(["systemctl", "--user", "is-active", UNIT_NAME])
+    active = result.stdout.decode("utf-8", "replace").strip() == "active"
+    return STATE_RUNNING if active else STATE_INSTALLED
+
+
+def restart_service() -> None:
+    """Ask the OS to stop the companion service and start it again."""
+    system = platform.system()
+    if system == DARWIN:
+        _run(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{PLIST_LABEL}"])
+        return
+    if system == WINDOWS:
+        _run(["schtasks", "/End", "/TN", TASK_NAME])
+        _run(["schtasks", "/Run", "/TN", TASK_NAME])
+        return
+    _run(["systemctl", "--user", "restart", UNIT_NAME])
+
+
+def probe_running(port: int, host: str = "127.0.0.1") -> bool:
+    """True when something accepts TCP on the companion port."""
+    try:
+        with socket.create_connection((host, port), timeout=PROBE_TIMEOUT_S):
+            return True
+    except OSError:
+        return False
 
 
 def install_service(
@@ -1190,6 +1376,10 @@ def install_service(
     source = script_source or Path(__file__)
     target = state_dir / INSTALLED_SCRIPT
     shutil.copy2(source, target)
+    tui = source.with_name(TUI_SCRIPT)
+    installed_tui = state_dir / TUI_SCRIPT
+    if tui.is_file() and tui.resolve() != installed_tui.resolve():
+        shutil.copy2(tui, installed_tui)
     config = config_path or (state_dir / CONFIG_NAME)
     if not config.is_file():
         config.write_text(CONFIG_EXAMPLE, encoding="utf-8")

@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -717,6 +719,189 @@ def test_show_code_reads_the_file_and_ask_is_refused_for_the_service(
     companion_module.write_pending_code(tmp_path, "424242")
     path = tmp_path / "pending-code"
     assert oct(path.stat().st_mode & 0o777) == "0o600"
+    os.utime(path, (0, 0))
     assert companion_module.show_code(tmp_path) == "424242"
     with pytest.raises(SystemExit):
         companion_module.parse_args(["--ask", "--service"])
+
+
+def test_dump_config_round_trips_including_a_windows_path(tmp_path: Path) -> None:
+    folder = tmp_path / "docs"
+    folder.mkdir()
+    text = "\n".join(
+        [
+            "[server]",
+            'name = "PC"',
+            "port = 7788",
+            "[paths]",
+            "virtual = true",
+            'deny = [".extra"]',
+            "[[paths.mount]]",
+            'name = "docs"',
+            f"real = '{folder}'",
+            "read_only = true",
+            "[tools]",
+            'allow = ["ping", "write_file"]',
+            "[local_tool.echo]",
+            'description = "Echo"',
+            'argv = ["echo", "hi"]',
+            'params = { who = "^[A-Za-z]+$" }',
+        ]
+    )
+    loaded = companion_module.load_config(text + "\n")
+    assert companion_module.load_config(companion_module.dump_config(loaded)) == loaded
+    windows = dict(loaded)
+    windows["mounts"] = [
+        {"name": "docs", "real": "C:\\Users\\x", "read_only": True}
+    ]
+    dumped = companion_module.dump_config(windows)
+    assert "C:\\Users\\x" in dumped
+    assert "'C:\\Users\\x'" in dumped or '"C:\\\\Users\\\\x"' in dumped
+    again = companion_module.load_config(dumped)
+    assert again["mounts"][0]["real"] == "C:\\Users\\x"
+    assert again["mounts"][0]["read_only"] is True
+
+
+def test_config_issues_names_a_bad_file_and_a_missing_folder(tmp_path: Path) -> None:
+    broken = companion_module.config_issues("virtual = true\n")
+    assert broken and "Unknown config key" in broken[0]
+    missing = tmp_path / "gone"
+    text = "\n".join(
+        [
+            "[paths]",
+            "virtual = true",
+            "[[paths.mount]]",
+            'name = "docs"',
+            f"real = '{missing}'",
+            "read_only = true",
+            "[tools]",
+            'allow = ["write_file"]',
+        ]
+    )
+    issues = companion_module.config_issues(text + "\n")
+    assert any("missing" in item for item in issues)
+    assert any("no folder" in item for item in issues)
+
+
+def test_sync_code_adopts_the_file_and_pairing_removes_it(tmp_path: Path) -> None:
+    companion = _companion(tmp_path)
+    companion_module.write_pending_code(companion.state_dir, "111111")
+    companion._sync_code()
+    assert companion.code == "111111"
+    server, client = "aa" * 16, "bb" * 16
+    key = companion_module.derive_key("111111", server, client)
+    proof = companion_module.pair_proof(
+        key, companion_module.PROOF_CLIENT, server, client
+    )
+    reply = companion._pair({"proof": proof}, "ab" * 16, server, client)
+    assert reply["type"] == "paired"
+    assert not (companion.state_dir / "pending-code").is_file()
+
+
+def test_forget_pair_is_reloaded_from_the_file(tmp_path: Path) -> None:
+    companion = _companion(tmp_path)
+    desk = "abcdef01" + "ff" * 8
+    companion._pairs[desk] = "aa"
+    companion._save_pairs()
+    assert companion_module.read_pairs(companion.state_dir) == [{"id": "abcdef01"}]
+    assert "aa" not in json.dumps(companion_module.read_pairs(companion.state_dir))
+    companion_module.forget_pair(companion.state_dir, "abcdef01")
+    companion._pairs_mtime = None
+    companion._reload_pairs()
+    assert desk not in companion._pairs
+
+
+def test_service_state_and_restart_use_the_os_command(
+    tmp_path: Path, monkeypatch
+) -> None:
+    home = tmp_path / "home"
+    calls: list[list[str]] = []
+
+    def probe(argv: list[str]) -> subprocess.CompletedProcess[bytes]:
+        calls.append(list(argv))
+        code = 0 if calls else 1
+        stdout = b"Status: Running\n" if "schtasks" in argv else b"active\n"
+        return subprocess.CompletedProcess(argv, code, stdout, b"")
+
+    monkeypatch.setattr(companion_module, "_probe", probe)
+    monkeypatch.setattr(companion_module.os, "getuid", lambda: 7)
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Darwin")
+    assert companion_module.service_state(home) == "absent"
+    plist = home / "Library" / "LaunchAgents" / "com.agentic.companion.plist"
+    plist.parent.mkdir(parents=True)
+    plist.write_text("plist", encoding="utf-8")
+    assert companion_module.service_state(home) == "running"
+    calls.clear()
+
+    def stopped(argv: list[str]) -> subprocess.CompletedProcess[bytes]:
+        calls.append(list(argv))
+        return subprocess.CompletedProcess(argv, 1, b"Ready\n", b"")
+
+    monkeypatch.setattr(companion_module, "_probe", stopped)
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Windows")
+    assert companion_module.service_state(home) == "absent"
+    calls.clear()
+
+    def listed(argv: list[str]) -> subprocess.CompletedProcess[bytes]:
+        calls.append(list(argv))
+        return subprocess.CompletedProcess(argv, 0, b"Status: Ready\n", b"")
+
+    monkeypatch.setattr(companion_module, "_probe", listed)
+    assert companion_module.service_state(home) == "installed"
+    calls.clear()
+
+    def running(argv: list[str]) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.CompletedProcess(argv, 0, b"Status: Running\n", b"")
+
+    monkeypatch.setattr(companion_module, "_probe", running)
+    assert companion_module.service_state(home) == "running"
+
+    unit = home / ".config" / "systemd" / "user" / "agentic-companion.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text("unit", encoding="utf-8")
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(
+        companion_module,
+        "_probe",
+        lambda argv: subprocess.CompletedProcess(argv, 0, b"inactive\n", b""),
+    )
+    assert companion_module.service_state(home) == "installed"
+    monkeypatch.setattr(
+        companion_module,
+        "_probe",
+        lambda argv: subprocess.CompletedProcess(argv, 0, b"active\n", b""),
+    )
+    assert companion_module.service_state(home) == "running"
+
+    ran: list[list[str]] = []
+    monkeypatch.setattr(companion_module, "_run", lambda argv: ran.append(list(argv)))
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Darwin")
+    companion_module.restart_service()
+    assert ran == [["launchctl", "kickstart", "-k", "gui/7/com.agentic.companion"]]
+    ran.clear()
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Linux")
+    companion_module.restart_service()
+    assert ran == [["systemctl", "--user", "restart", "agentic-companion"]]
+    ran.clear()
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Windows")
+    companion_module.restart_service()
+    assert ran == [
+        ["schtasks", "/End", "/TN", "AgenticCompanion"],
+        ["schtasks", "/Run", "/TN", "AgenticCompanion"],
+    ]
+
+
+def test_install_service_copies_the_tui_beside_the_script(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(companion_module, "_run", lambda _argv: None)
+    monkeypatch.setattr(companion_module.shutil, "which", lambda _name: "/usr/bin/uv")
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Linux")
+    script = tmp_path / "agentic_companion.py"
+    script.write_text("print(1)\n", encoding="utf-8")
+    (tmp_path / "companion_tui.py").write_text("print(2)\n", encoding="utf-8")
+    state = tmp_path / "state"
+    companion_module.install_service(
+        state, None, home=tmp_path / "home", script_source=script
+    )
+    assert (state / "companion_tui.py").read_text(encoding="utf-8") == "print(2)\n"
