@@ -35,6 +35,7 @@ from agent_project.gui.motion import animate
 NATIVE_BECOME_KEY = "NSWindowDidBecomeKeyNotification"
 NATIVE_RESIGN_KEY = "NSWindowDidResignKeyNotification"
 NATIVE_OCCLUSION = "NSWindowDidChangeOcclusionStateNotification"
+NATIVE_RESIGN_ACTIVE = "NSApplicationDidResignActiveNotification"
 SLEEP_KEY = "glass-sleep"
 MINIMIZE_SHORTCUT = "Ctrl+M"
 STAGE_MANAGER_DOMAIN = "com.apple.WindowManager"
@@ -123,13 +124,26 @@ class GlassSleep(QObject):
         self._probe.start(GLASS_PARK_PROBE_MS)
         self._check_parked()
 
+    def on_resign_active(self) -> None:
+        """Stage Manager switches the app away with no occlusion: grey it now."""
+        self._bump()
+        if not self._stage_manager() or self._minimized_by_us or self._parked_by_sm:
+            return
+        self._stop_wake()
+        self._waking = False
+        self._parked_by_sm = True
+        self._log("glass: parked on app deactivate")
+        gen = self._gen
+        self._fade_to_grey(lambda: self._ignore_stale(gen))
+
     def on_occlusion_changed(self) -> None:
         """Parked windows turn occluded; coming back turns them visible again."""
         self._bump()
         if self._resigned_at is not None:
             self._saw_occlusion_since_resign = True
-        if self._parked_by_sm and not self._is_occluded() and not self._waking:
-            self._schedule_wake(GLASS_WAKE_DELAY_SM_MS, "occlusion")
+        if self._parked_by_sm and not self._is_occluded():
+            if self._is_key() and not self._waking:
+                self._schedule_wake(GLASS_WAKE_DELAY_SM_MS, "occlusion")
             return
         self._check_parked()
 
@@ -261,18 +275,22 @@ class GlassSleep(QObject):
         self.on_occlusion_changed()
 
     def observe(self, center, native) -> list[object]:
-        """Listen for the notifications that wake the glass."""
+        """Listen for the notifications that sleep and wake the glass.
+
+        Resign-active is posted by NSApp, so its object is nil, not the window.
+        """
         handlers = {
-            NATIVE_DID_DEMINIATURIZE: lambda _n: self.on_deminiaturize(),
-            NATIVE_BECOME_KEY: lambda _n: self.on_become_key(),
-            NATIVE_RESIGN_KEY: lambda _n: self._on_native("resignKey", native),
-            NATIVE_OCCLUSION: lambda _n: self._on_native("occlusion", native),
+            NATIVE_DID_DEMINIATURIZE: (native, lambda _n: self.on_deminiaturize()),
+            NATIVE_BECOME_KEY: (native, lambda _n: self.on_become_key()),
+            NATIVE_RESIGN_KEY: (native, lambda _n: self._on_native("resignKey", native)),
+            NATIVE_OCCLUSION: (native, lambda _n: self._on_native("occlusion", native)),
+            NATIVE_RESIGN_ACTIVE: (None, lambda _n: self.on_resign_active()),
         }
         return [
             center.addObserverForName_object_queue_usingBlock_(
-                name, native, None, handler
+                name, source, None, handler
             )
-            for name, handler in handlers.items()
+            for name, (source, handler) in handlers.items()
         ]
 
 
