@@ -81,6 +81,8 @@ PORT_OP_LIST = "list"
 PORT_OP_DESCRIBE = "describe"
 PORT_OP_CALL = "call"
 PORT_READ_PREFIX = "get_"
+STATUS_BAD_ARGS = "bad_args"
+STATUS_ALREADY_DONE = "already_done"
 WRITE_FILE_MAX = 32 * 1024
 COMMAND_CLASSES = {
     CMD_PING: CLASS_READ,

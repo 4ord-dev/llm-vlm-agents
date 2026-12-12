@@ -42,6 +42,8 @@ from agent_project.devices.constants import (
     PORT_OP_LIST,
     PORT_READ_PREFIX,
     PREVIEW_CHARS,
+    STATUS_ALREADY_DONE,
+    STATUS_BAD_ARGS,
     TOOL_CONNECT_DEVICE,
     TOOL_DEVICE_FILES,
     TOOL_DEVICE_INFO,
@@ -64,6 +66,13 @@ from agent_project.devices.namespace import (
     interpret_device_path,
     port_name,
     show_path,
+)
+from agent_project.devices.port_check import (
+    bad_args,
+    commands_of,
+    done_key,
+    lookup,
+    spec_key,
 )
 from agent_project.devices.tool_args import (
     ConnectDeviceArgs,
@@ -263,7 +272,7 @@ def _run(name: str, args: Any, device: Device | None, checks: PolicyState):
             },
         )
     if name == TOOL_DEVICE_PORTS:
-        return _ports(hub, args, device)
+        return _ports(hub, args, device, checks)
     if name == TOOL_DEVICE_FILES:
         return _files(hub, args, device)
     if name == TOOL_SEND_TO_DEVICE:
@@ -348,7 +357,58 @@ def _port_arguments(raw: str) -> dict[str, Any] | None:
     return loaded
 
 
-def _ports(hub: Any, args: DevicePortsArgs, device: Device | None) -> ToolObservation:
+def _remember_spec(hub: Any, device_id: str, port: str, reply: Any) -> list[Any] | None:
+    commands = commands_of(reply)
+    if commands is None:
+        return None
+    hub.port_specs[spec_key(device_id, port)] = commands
+    return commands
+
+
+def _spec_for(hub: Any, device_id: str, port: str) -> list[Any] | None:
+    key = spec_key(device_id, port)
+    cached = hub.port_specs.get(key)
+    if isinstance(cached, list):
+        return cached
+    reply = hub.send(device_id, CMD_DESCRIBE_PORT, {"port": port})
+    return _remember_spec(hub, device_id, port, reply)
+
+
+def _reject_port_call(
+    hub: Any, args: DevicePortsArgs, device: Device, checks: PolicyState
+):
+    """Bad or repeated calls never ask the owner and never send port_call."""
+    try:
+        port = port_name(args.port or "", device.id, device.name)
+    except ValueError as error:
+        return observation(STATUS_INVALID, str(error))
+    if not args.command:
+        return observation(STATUS_INVALID, "Name a command.")
+    parsed = _port_arguments(args.args_json)
+    if parsed is None:
+        return observation(STATUS_INVALID, BAD_ARGS_JSON)
+    commands = _spec_for(hub, device.id, port)
+    if commands is None:
+        return observation(STATUS_NOT_FOUND, "That port has no described commands.")
+    known, spec = lookup(commands, args.command)
+    if not known:
+        return observation(STATUS_NOT_FOUND, f"Unknown command {args.command}.")
+    if spec is not None:
+        line = bad_args(args.command, spec, parsed)
+        if line is not None:
+            return observation(STATUS_BAD_ARGS, line)
+    if not _port_needs_confirm(args):
+        return None
+    key = done_key(device.id, port, args.command, parsed)
+    earlier = checks.port_done.get(key)
+    if earlier is None:
+        return None
+    return observation(STATUS_ALREADY_DONE, earlier)
+
+
+def _ports(
+    hub: Any, args: DevicePortsArgs, device: Device | None, checks: PolicyState
+) -> ToolObservation:
     """List, describe or call. Device text stays in the observation."""
     device_id = device.id if device is not None else args.device_id
     device_name = device.name if device is not None else ""
@@ -362,6 +422,7 @@ def _ports(hub: Any, args: DevicePortsArgs, device: Device | None) -> ToolObserv
         return observation(STATUS_INVALID, str(error))
     if args.op == PORT_OP_DESCRIBE:
         reply = hub.send(device_id, CMD_DESCRIBE_PORT, {"port": port})
+        _remember_spec(hub, device_id, port, reply)
         lines = _command_lines(reply.get("commands"), detailed=True)
         text = "\n".join(lines) if lines else "No commands."
         return observation(STATUS_OK, text, reply=reply)
@@ -375,7 +436,10 @@ def _ports(hub: Any, args: DevicePortsArgs, device: Device | None) -> ToolObserv
         CMD_PORT_CALL,
         {"port": port, "command": args.command, "args": parsed},
     )
-    return observation(STATUS_OK, json.dumps(reply), reply=reply)
+    result = observation(STATUS_OK, json.dumps(reply), reply=reply)
+    if device is not None and _port_needs_confirm(args):
+        checks.port_done[done_key(device.id, port, args.command, parsed)] = result.text
+    return result
 
 
 def _prefix_paths(device_id: str, payload: Any) -> Any:
@@ -468,6 +532,14 @@ def run_device_tool(
     )
     try:
         device = _find(name, args, checks)
+        if (
+            name == TOOL_DEVICE_PORTS
+            and args.op == PORT_OP_CALL
+            and device is not None
+        ):
+            early = _reject_port_call(checks.devices.hub, args, device, checks)
+            if early is not None:
+                return early
         return run_gated(
             GatedCall(
                 tool=name,

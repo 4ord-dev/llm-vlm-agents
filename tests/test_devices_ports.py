@@ -121,7 +121,7 @@ def test_ask_runs_list_and_holds_describe_and_call(hub: DeviceHub) -> None:
     assert described.status == STATUS_CONFIRMATION_REQUIRED
     assert called.status == STATUS_OK
     commands = [item[1] for item in hub.backend.delivered]
-    assert "describe_port" not in commands
+    assert commands.count("describe_port") == 1
     assert commands.count("port_call") == 1
 
 
@@ -222,8 +222,12 @@ def test_ask_dialog_names_the_call_and_one_grant_sends_once(
         return next(answers)
 
     replies = [_tool_reply("a", SET_TIME), _tool_reply("b", SET_TIME)]
-    _agent(hub, LEVEL_ASK, replies, tmp_path, store, ask)
-    assert [tool for tool, _subject in asked] == ["device_ports", "device_ports"]
+    trace = _agent(hub, LEVEL_ASK, replies, tmp_path, store, ask)
+    assert [tool for tool, _subject in asked] == ["device_ports"]
+    statuses = [
+        line["payload"]["status"] for line in trace if line["event"] == "tool"
+    ]
+    assert statuses == ["ok", "already_done"]
     subject = asked[0][1]
     assert PHONE_NAME in subject
     assert "COM3" in subject and "set_time" in subject
@@ -280,6 +284,64 @@ def test_trusted_still_asks_and_full_does_not(
     _agent(hub, LEVEL_FULL, [_tool_reply("b", SET_TIME)], tmp_path, store, yes)
     assert asked == []
     assert any(item[1] == "port_call" for item in hub.backend.delivered)
+
+
+def test_bad_args_skip_the_prompt_and_a_repeat_is_already_done(
+    hub: DeviceHub, tmp_path: Path, store
+) -> None:
+    _pair(hub)
+    hub.backend.delivered.clear()
+    asked: list[str] = []
+
+    def yes(tool: str, _subject: str) -> bool:
+        asked.append(tool)
+        return True
+
+    base = {"device_id": PHONE, "op": "call", "port": "COM3"}
+    wrong = {**base, "command": "countdown", "args_json": '{"seconds": 60}'}
+    right = {**base, "command": "countdown", "args_json": '{"minutes": 1}'}
+    trace = _agent(
+        hub,
+        LEVEL_ASK,
+        [
+            _tool_reply("a", wrong),
+            _tool_reply("b", right),
+            _tool_reply("c", right),
+        ],
+        tmp_path,
+        store,
+        yes,
+    )
+    tools = [line for line in trace if line["event"] == "tool"]
+    statuses = [line["payload"]["status"] for line in tools]
+    assert statuses == ["bad_args", "ok", "already_done"]
+    assert "seconds" in tools[0]["payload"]["text"]
+    assert "minutes" in tools[0]["payload"]["text"]
+    assert asked == ["device_ports"]
+    sent = [item for item in hub.backend.delivered if item[1] == "port_call"]
+    assert len(sent) == 1
+    assert sent[0][2]["args"] == {"minutes": 1}
+    assert hub.backend.clock["countdown"] == 1
+
+
+def test_set_time_without_datetime_names_the_format(hub: DeviceHub) -> None:
+    _pair(hub)
+    hub.backend.delivered.clear()
+    result = _call(
+        hub,
+        LEVEL_ASK,
+        {
+            "device_id": PHONE,
+            "op": "call",
+            "port": "COM3",
+            "command": "set_time",
+            "args_json": "{}",
+        },
+    )
+    assert result.status == "bad_args"
+    assert "datetime" in result.text
+    assert "20[0-9]{2}" in result.text
+    assert not any(item[1] == "port_call" for item in hub.backend.delivered)
 
 
 def test_device_tool_count_includes_ports() -> None:

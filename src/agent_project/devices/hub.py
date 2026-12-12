@@ -61,6 +61,7 @@ class DeviceHub:
         self._activity: list[str] = []
         self._listeners: list[ActivityListener] = []
         self._desk_id, self._devices = self._load()
+        self.port_specs: dict[str, list[Any]] = {}
 
     # ---- registry ---------------------------------------------------------
 
