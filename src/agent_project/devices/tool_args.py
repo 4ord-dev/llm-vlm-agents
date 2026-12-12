@@ -80,6 +80,20 @@ class DeviceToolsArgs(BaseModel):
     device_id: str = DEVICE_ID
 
 
+class DevicePortsArgs(BaseModel):
+    """List, describe, or call a serial port on a paired device. Nothing is saved."""
+
+    device_id: str = DEVICE_ID
+    op: Literal["list", "describe", "call"]
+    port: str | None = Field(default=None, max_length=200)
+    command: str | None = Field(default=None, max_length=64)
+    args_json: str = Field(
+        default="{}",
+        max_length=MAX_ARGS_JSON_CHARS,
+        description='JSON object of command arguments, for example {"text": "_"}.',
+    )
+
+
 class DeviceFilesArgs(BaseModel):
     """List, read, or change one path the device already allows. Nothing is saved."""
 

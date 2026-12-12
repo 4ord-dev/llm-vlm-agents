@@ -30,6 +30,7 @@ class Device:
     capabilities: list[str] = field(default_factory=list)
     allowed_tools: list[str] = field(default_factory=list)
     path_mode: str = ""
+    ports: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def address_redacted(self) -> str:
@@ -56,12 +57,14 @@ class Device:
             "capabilities": list(self.capabilities),
             "allowed_tools": list(self.allowed_tools),
             "path_mode": self.path_mode,
+            "ports": [dict(item) for item in self.ports],
         }
 
     def to_record(self) -> dict[str, Any]:
         """The JSON saved in devices.json. Runtime flags and secrets are left out."""
         record = asdict(self)
         record.pop("online")
+        record.pop("ports")
         return record
 
     @classmethod

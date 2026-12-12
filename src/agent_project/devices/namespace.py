@@ -11,6 +11,9 @@ KIND_ERROR = "error"
 _RESERVED_HEADS = frozenset({"port", "bluetooth"})
 _DEVICE_HEAD = "device"
 _NEEDS_PREFIX = "Paths on a device start with /device/<id>/."
+_OTHER_DEVICE = "That path names another device."
+_NAME_A_PORT = "Name a port."
+_PORT_HEAD = "port"
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,28 @@ def interpret_device_path(path: str, device_id: str, device_name: str) -> Device
     rest = parts[2:]
     companion = "/" + "/".join(rest) if rest else "/"
     return DevicePath(KIND_COMPANION, companion=companion)
+
+
+def port_name(path_or_name: str, device_id: str, device_name: str) -> str:
+    """`COM3`, `/port/COM3`, or `/device/<id or name>/port/COM3`."""
+    text = str(path_or_name).strip()
+    if not text:
+        raise ValueError(_NAME_A_PORT)
+    if "/" not in text and "\\" not in text:
+        return text
+    parts = _parts(text)
+    if len(parts) == 2 and parts[0].casefold() == _PORT_HEAD:
+        return parts[1]
+    headed = (
+        len(parts) == 4
+        and parts[0].casefold() == _DEVICE_HEAD
+        and parts[2].casefold() == _PORT_HEAD
+    )
+    if not headed:
+        raise ValueError(_NAME_A_PORT)
+    if parts[1] != device_id and parts[1] != device_name:
+        raise ValueError(_OTHER_DEVICE)
+    return parts[3]
 
 
 def _parts(path: str) -> list[str]:

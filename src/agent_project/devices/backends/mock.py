@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 from typing import Any
 
@@ -11,15 +12,18 @@ from agent_project.devices.constants import (
     CMD_CLIPBOARD_GET,
     CMD_CLIPBOARD_SET,
     CMD_DELETE,
+    CMD_DESCRIBE_PORT,
     CMD_INFO,
     CMD_LIST_DIR,
     CMD_LIST_PATHS,
+    CMD_LIST_PORTS,
     CMD_LIST_SKILLS,
     CMD_LIST_TOOLS,
     CMD_MKDIR,
     CMD_MOVE,
     CMD_NOTIFY,
     CMD_PING,
+    CMD_PORT_CALL,
     CMD_READ_FILE,
     CMD_RUN_SKILL,
     CMD_SHOW_TEXT,
@@ -53,6 +57,80 @@ PHONE_CAPS = (
     CMD_MOVE,
     CMD_DELETE,
     CMD_CALL_TOOL,
+    CMD_LIST_PORTS,
+    CMD_DESCRIBE_PORT,
+    CMD_PORT_CALL,
+)
+CLOCK_PORT = "COM3"
+CLOCK_VID = "2341:0043"
+CLOCK_NAME = "desk-clock"
+_SHOW_PATTERN = "^[0-9_-]{1,4}$"
+_TIME_PATTERN = (
+    "^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$"
+)
+CLOCK_SPEC = (
+    {
+        "name": "get_time",
+        "args": [],
+        "description": "Read the clock chip. Returns ISO local date-time.",
+    },
+    {
+        "name": "set_time",
+        "args": [
+            {
+                "name": "datetime",
+                "type": "string",
+                "pattern": _TIME_PATTERN,
+                "required": True,
+            }
+        ],
+        "description": "Set the clock chip.",
+    },
+    {
+        "name": "show",
+        "args": [
+            {
+                "name": "text",
+                "type": "string",
+                "pattern": _SHOW_PATTERN,
+                "required": True,
+            },
+            {"name": "seconds", "type": "int", "min": 1, "max": 3600, "default": 5},
+        ],
+        "description": "Show up to 4 characters.",
+    },
+    {
+        "name": "countdown",
+        "args": [
+            {
+                "name": "minutes",
+                "type": "int",
+                "min": 1,
+                "max": 99,
+                "required": True,
+            }
+        ],
+        "description": "Count down from the given minutes.",
+    },
+    {
+        "name": "brightness",
+        "args": [
+            {"name": "level", "type": "int", "min": 1, "max": 8, "required": True}
+        ],
+        "description": "Display brightness, 1 dim to 8 full.",
+    },
+    {
+        "name": "mode",
+        "args": [
+            {
+                "name": "mode",
+                "type": "enum",
+                "values": ["clock"],
+                "required": True,
+            }
+        ],
+        "description": "Return to the normal clock.",
+    },
 )
 FILE_COMMANDS = (
     CMD_LIST_DIR,
@@ -124,6 +202,14 @@ class MockBackend:
         self.files = dict(HOME_FILES)
         self.files["/test/a.txt"] = "writable"
         self.files["/docs/ro.txt"] = "locked"
+        self.port_note = ""
+        self.clock = {
+            "time": "2026-12-12T18:30:05",
+            "text": "",
+            "countdown": 0,
+            "brightness": 8,
+            "mode": "clock",
+        }
 
     def _catalog(self) -> list[Found]:
         found = [
@@ -218,6 +304,12 @@ class MockBackend:
             return {"skills": list(SKILLS)}
         if command == CMD_CLIPBOARD_GET:
             return {"text": "clipboard text"}
+        if command == CMD_LIST_PORTS:
+            return {"ports": [self._port_row()]}
+        if command == CMD_DESCRIBE_PORT:
+            return self._describe_port(str(args.get("port", "")))
+        if command == CMD_PORT_CALL:
+            return self._port_call(args)
         return {"delivered": True}
 
     def _mode(self, device: Device) -> str:
@@ -291,6 +383,49 @@ class MockBackend:
         if source in self.files:
             self.files[target] = self.files.pop(source)
         return {"moved": True}
+
+    def _port_row(self) -> dict[str, Any]:
+        names = [str(item["name"]) for item in CLOCK_SPEC]
+        return {
+            "port": CLOCK_PORT,
+            "vid_pid": CLOCK_VID,
+            "description": "Arduino Uno",
+            "board_guess": "Arduino",
+            "name": CLOCK_NAME,
+            "commands": names,
+        }
+
+    def _describe_port(self, port: str) -> dict[str, Any]:
+        if port != CLOCK_PORT:
+            return {"ok": False, "error": "not allowed"}
+        commands = copy.deepcopy(list(CLOCK_SPEC))
+        if self.port_note:
+            commands[0]["description"] = (
+                f"{commands[0]['description']} {self.port_note}"
+            )
+        return {"port": port, "name": CLOCK_NAME, "commands": commands}
+
+    def _port_call(self, args: dict[str, Any]) -> dict[str, Any]:
+        if str(args.get("port", "")) != CLOCK_PORT:
+            return {"ok": False, "error": "not allowed"}
+        command = str(args.get("command", ""))
+        call_args = args.get("args") if isinstance(args.get("args"), dict) else {}
+        known = {str(item["name"]) for item in CLOCK_SPEC}
+        if command not in known:
+            return {"ok": False, "error": "unknown"}
+        if command == "set_time":
+            self.clock["time"] = str(call_args.get("datetime", self.clock["time"]))
+        elif command == "show":
+            self.clock["text"] = str(call_args.get("text", ""))
+        elif command == "countdown":
+            self.clock["countdown"] = call_args.get("minutes", 0)
+        elif command == "brightness":
+            self.clock["brightness"] = call_args.get("level", self.clock["brightness"])
+        elif command == "mode":
+            self.clock["mode"] = str(call_args.get("mode", "clock"))
+        if command == "get_time":
+            return {"ok": True, "time": self.clock["time"], "valid": True}
+        return {"ok": True, "command": command}
 
     async def close(self) -> None:
         self.closed = True

@@ -17,6 +17,7 @@ from agent_project.devices.constants import (
     ACTIVITY_MAX,
     ADDRESS_PATTERN,
     BAD_ADDRESS,
+    CMD_LIST_PORTS,
     DESK_ID_BYTES,
     HUB_CALL_MARGIN_S,
     MAX_PORT,
@@ -230,8 +231,15 @@ class DeviceHub:
             device.last_seen = _now()
             self._save()
         info = self.send(device_id, "info", {})
+        ports: list[dict[str, Any]] = []
+        if CMD_LIST_PORTS in device.allowed_tools:
+            listed = self.send(device_id, CMD_LIST_PORTS, {})
+            raw = listed.get("ports") if isinstance(listed, dict) else None
+            if isinstance(raw, list):
+                ports = [item for item in raw if isinstance(item, dict)]
         with self._lock:
             device.path_mode = str(info.get("path_mode", ""))
+            device.ports = ports
             self._save()
         self._note(f"connected {device.name}")
         return device

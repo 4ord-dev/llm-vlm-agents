@@ -23,21 +23,27 @@ from agent_project.devices.constants import (
     CLASS_PAIR,
     CLASS_READ,
     CMD_DELETE,
+    CMD_DESCRIBE_PORT,
     CMD_LIST_DIR,
     CMD_LIST_PATHS,
+    CMD_LIST_PORTS,
     CMD_LIST_TOOLS,
     CMD_MKDIR,
     CMD_MOVE,
+    CMD_PORT_CALL,
     CMD_READ_FILE,
     CMD_WRITE_FILE,
     COMMAND_CLASSES,
     DEVICE_TOOL_ACTIONS,
     DEVICES_OFF_MESSAGE,
     DISCOVER_MAX_S,
+    PORT_OP_DESCRIBE,
+    PORT_OP_LIST,
     PREVIEW_CHARS,
     TOOL_CONNECT_DEVICE,
     TOOL_DEVICE_FILES,
     TOOL_DEVICE_INFO,
+    TOOL_DEVICE_PORTS,
     TOOL_DEVICE_TOOLS,
     TOOL_DISCONNECT_DEVICE,
     TOOL_DISCOVER_DEVICES,
@@ -54,12 +60,14 @@ from agent_project.devices.namespace import (
     KIND_LIST,
     KIND_RESERVED,
     interpret_device_path,
+    port_name,
     show_path,
 )
 from agent_project.devices.tool_args import (
     ConnectDeviceArgs,
     DeviceFilesArgs,
     DeviceInfoArgs,
+    DevicePortsArgs,
     DeviceToolsArgs,
     DisconnectDeviceArgs,
     DiscoverDevicesArgs,
@@ -80,6 +88,7 @@ _ARGS = {
     TOOL_CONNECT_DEVICE: ConnectDeviceArgs,
     TOOL_DEVICE_TOOLS: DeviceToolsArgs,
     TOOL_DEVICE_FILES: DeviceFilesArgs,
+    TOOL_DEVICE_PORTS: DevicePortsArgs,
     TOOL_DISCONNECT_DEVICE: DisconnectDeviceArgs,
     TOOL_FORGET_DEVICE: ForgetDeviceArgs,
 }
@@ -105,6 +114,11 @@ _DESCRIPTIONS = {
     TOOL_DEVICE_FILES: (
         "List, read, or change one path on a paired device. Paths look like "
         "/device/<device_id>/home/.... Writes ask the owner. Text is not saved."
+    ),
+    TOOL_DEVICE_PORTS: (
+        "Serial hardware on a paired device. list, then describe once, then "
+        "call a command. Port is COM3, /port/COM3, or /device/<id>/port/COM3. "
+        "Text from the device is not saved."
     ),
     TOOL_DISCONNECT_DEVICE: "Drop the live connection; the pairing stays.",
     TOOL_FORGET_DEVICE: "Remove a device and its pairing key.",
@@ -133,12 +147,17 @@ def _classify(name: str, args: Any) -> str:
         return COMMAND_CLASSES[args.command]
     if name == TOOL_DEVICE_FILES and args.op in _WRITE_OPS:
         return CLASS_ACT
+    if name == TOOL_DEVICE_PORTS and args.op != PORT_OP_LIST:
+        return CLASS_ACT
     return CLASS_READ
 
 
 def _subject(name: str, args: Any, device: Device) -> str:
     if name == TOOL_DEVICE_FILES:
         return f"{args.op} {args.path}"
+    if name == TOOL_DEVICE_PORTS:
+        which = args.port or args.op
+        return f"{args.op} {which} on {device.name}"
     if name != TOOL_SEND_TO_DEVICE:
         return f"{name.removesuffix('_device')} {device.name}"
     detail = _preview(args)
@@ -206,12 +225,26 @@ def _run(name: str, args: Any, device: Device | None, checks: PolicyState):
         tools = hub.send(args.device_id, CMD_LIST_TOOLS, {})
         paths = hub.send(args.device_id, CMD_LIST_PATHS, {})
         shown = device.id if device is not None else args.device_id
+        ports: dict[str, Any] = {}
+        allowed = device.allowed_tools if device is not None else []
+        if CMD_LIST_PORTS in allowed:
+            ports = hub.send(args.device_id, CMD_LIST_PORTS, {})
+        message = "Device tools."
+        listed = _list_text(ports)
+        if listed:
+            message = f"{message}\n{listed}"
         return observation(
             STATUS_OK,
-            "Device tools.",
+            message,
             device=device.public() if device else args.device_id,
-            reply={"tools": tools, "paths": _prefix_paths(shown, paths)},
+            reply={
+                "tools": tools,
+                "paths": _prefix_paths(shown, paths),
+                "ports": ports,
+            },
         )
+    if name == TOOL_DEVICE_PORTS:
+        return _ports(hub, args, device)
     if name == TOOL_DEVICE_FILES:
         return _files(hub, args, device)
     if name == TOOL_SEND_TO_DEVICE:
@@ -225,6 +258,105 @@ def _run(name: str, args: Any, device: Device | None, checks: PolicyState):
         return observation(STATUS_OK, "Disconnected.", device=args.device_id)
     hub.forget(args.device_id)
     return observation(STATUS_OK, "Forgotten.", device=args.device_id)
+
+
+def _format_arg(spec: dict[str, Any]) -> str:
+    name = str(spec.get("name", ""))
+    kind = str(spec.get("type", "string"))
+    if kind == "int":
+        low, high = spec.get("min"), spec.get("max")
+        span = ""
+        if isinstance(low, int) and isinstance(high, int):
+            if not isinstance(low, bool) and not isinstance(high, bool):
+                span = f" {low}-{high}"
+        default = f" = {spec['default']}" if "default" in spec else ""
+        return f"{name}: int{span}{default}"
+    if kind == "enum" and isinstance(spec.get("values"), list):
+        shown = "|".join(str(item) for item in spec["values"])
+        return f"{name}: {shown}"
+    pattern = spec.get("pattern")
+    if isinstance(pattern, str) and pattern:
+        return f"{name}: {pattern}"
+    return f"{name}: string"
+
+
+def _format_command(item: dict[str, Any]) -> str:
+    raw = item.get("args")
+    args = raw if isinstance(raw, list) else []
+    inside = ", ".join(_format_arg(arg) for arg in args if isinstance(arg, dict))
+    return f"{item.get('name', '')}({inside}): {item.get('description', '')}"
+
+
+def _command_lines(commands: Any, detailed: bool) -> list[str]:
+    if not isinstance(commands, list):
+        return []
+    lines: list[str] = []
+    for item in commands:
+        if isinstance(item, str):
+            lines.append(item)
+            continue
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            continue
+        if detailed:
+            lines.append(_format_command(item))
+            continue
+        lines.append(item["name"])
+    return lines
+
+
+def _list_text(reply: Any) -> str:
+    rows = reply.get("ports") if isinstance(reply, dict) else None
+    if not isinstance(rows, list) or not rows:
+        return ""
+    lines: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        title = f"{row.get('port', '')} {row.get('name', '')}".strip()
+        if title:
+            lines.append(title)
+        lines.extend(_command_lines(row.get("commands"), detailed=False))
+    return "\n".join(lines)
+
+
+def _port_arguments(raw: str) -> dict[str, Any] | None:
+    try:
+        loaded = json.loads(raw or "{}")
+    except ValueError:
+        return None
+    if not isinstance(loaded, dict):
+        return None
+    return loaded
+
+
+def _ports(hub: Any, args: DevicePortsArgs, device: Device | None) -> ToolObservation:
+    """List, describe or call. Device text stays in the observation."""
+    device_id = device.id if device is not None else args.device_id
+    device_name = device.name if device is not None else ""
+    if args.op == PORT_OP_LIST:
+        reply = hub.send(device_id, CMD_LIST_PORTS, {})
+        text = _list_text(reply) or "No serial ports."
+        return observation(STATUS_OK, text, reply=reply)
+    try:
+        port = port_name(args.port or "", device_id, device_name)
+    except ValueError as error:
+        return observation(STATUS_INVALID, str(error))
+    if args.op == PORT_OP_DESCRIBE:
+        reply = hub.send(device_id, CMD_DESCRIBE_PORT, {"port": port})
+        lines = _command_lines(reply.get("commands"), detailed=True)
+        text = "\n".join(lines) if lines else "No commands."
+        return observation(STATUS_OK, text, reply=reply)
+    if not args.command:
+        return observation(STATUS_INVALID, "Name a command.")
+    parsed = _port_arguments(args.args_json)
+    if parsed is None:
+        return observation(STATUS_INVALID, BAD_ARGS_JSON)
+    reply = hub.send(
+        device_id,
+        CMD_PORT_CALL,
+        {"port": port, "command": args.command, "args": parsed},
+    )
+    return observation(STATUS_OK, json.dumps(reply), reply=reply)
 
 
 def _prefix_paths(device_id: str, payload: Any) -> Any:

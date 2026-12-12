@@ -72,6 +72,7 @@ DEVICE_TOOLS = [
     "connect_device",
     "device_tools",
     "device_files",
+    "device_ports",
     "disconnect_device",
     "forget_device",
 ]
@@ -91,7 +92,7 @@ def test_features_off_means_no_device_tools(hub) -> None:
 
 def test_features_on_adds_exactly_the_device_tools(hub) -> None:
     on = PolicyState(devices=DeviceContext(hub, LEVEL_ASK))
-    assert len(DEVICE_TOOLS) == 10
+    assert len(DEVICE_TOOLS) == 11
     assert _names(on) == BASELINE_TOOLS + DEVICE_TOOLS
 
 

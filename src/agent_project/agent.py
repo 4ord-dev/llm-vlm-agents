@@ -124,7 +124,9 @@ and cites its sources. Do not use it for the owner's own files.
 extract_frames saves a few stills from a video; inspect_image them afterwards.
 If one file is not enough, keep looking in the store. Device files are
 /device/<device_id>/<path>, e.g. /device/dev-1/home/...; ask device_tools
-first. /port and /bluetooth are reserved and empty. Cite every virtual
+first. /port and /bluetooth are reserved and empty. Serial hardware on a
+device: device_ports list, describe it once, then call its commands; use
+read_clock for the current time. Cite every virtual
 path or image field you used. Stop when you can answer."""
 )
 

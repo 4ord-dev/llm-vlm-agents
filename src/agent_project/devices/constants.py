@@ -74,6 +74,12 @@ CMD_MKDIR = "mkdir"
 CMD_MOVE = "move"
 CMD_DELETE = "delete"
 CMD_CALL_TOOL = "call_tool"
+CMD_LIST_PORTS = "list_ports"
+CMD_DESCRIBE_PORT = "describe_port"
+CMD_PORT_CALL = "port_call"
+PORT_OP_LIST = "list"
+PORT_OP_DESCRIBE = "describe"
+PORT_OP_CALL = "call"
 WRITE_FILE_MAX = 32 * 1024
 COMMAND_CLASSES = {
     CMD_PING: CLASS_READ,
@@ -93,6 +99,9 @@ COMMAND_CLASSES = {
     CMD_CLIPBOARD_SET: CLASS_ACT,
     CMD_RUN_SKILL: CLASS_ACT,
     CMD_CALL_TOOL: CLASS_ACT,
+    CMD_LIST_PORTS: CLASS_READ,
+    CMD_DESCRIBE_PORT: CLASS_ACT,
+    CMD_PORT_CALL: CLASS_ACT,
 }
 
 # Message types
@@ -112,6 +121,7 @@ TOOL_SEND_TO_DEVICE = "send_to_device"
 TOOL_CONNECT_DEVICE = "connect_device"
 TOOL_DEVICE_TOOLS = "device_tools"
 TOOL_DEVICE_FILES = "device_files"
+TOOL_DEVICE_PORTS = "device_ports"
 TOOL_DISCONNECT_DEVICE = "disconnect_device"
 TOOL_FORGET_DEVICE = "forget_device"
 ACTION_DEVICE_PAIR = "device_pair"
