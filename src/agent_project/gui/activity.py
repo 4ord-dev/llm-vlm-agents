@@ -17,6 +17,7 @@ from agent_project.consts import (
     GUI_STEPS_WORD,
     STATUS_OK,
 )
+from agent_project.policy import injection_text
 
 _SUMMARY_KEYS = ("path", "query", "command", "title", "name", "url")
 _RUNNING = "…"
@@ -38,6 +39,28 @@ def summarize_call(arguments: Any) -> str:
         if raw.get(key):
             return str(raw[key])
     return ""
+
+
+def step_record(
+    name: str, arguments: Any, observation: str, duration_s: float
+) -> dict[str, Any]:
+    """One saved step: name, short args, status, duration. No tool output."""
+    args = summarize_call(arguments)
+    if injection_text(args) is not None:
+        args = ""
+    return {
+        "name": name,
+        "args": args,
+        "status": observation_status(observation),
+        "duration_s": duration_s,
+    }
+
+
+def _row_text(name: str, args: str, status: str, duration_s: float) -> str:
+    icon = _DONE if status == STATUS_OK else _FAILED
+    detail = f" {args}" if args else ""
+    spent = f"{duration_s:.0f}s"
+    return f"{icon} {name}{detail} · {status} · {spent}"
 
 
 def observation_status(observation: str) -> str:
@@ -117,6 +140,27 @@ class ActivityPanel(QFrame):
         self._elapsed_s = elapsed_s
         self._header.setText(self._title(GUI_STEPS_DONE_TITLE))
         self._header.setChecked(False)
+
+    def show_saved(self, rows: list[dict], steps: int, elapsed_s: float) -> None:
+        """A finished run loaded from the chat store. No row means no header."""
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            text = _row_text(
+                str(row.get("name") or ""),
+                str(row.get("args") or ""),
+                str(row.get("status") or STATUS_OK),
+                float(row.get("duration_s") or 0),
+            )
+            label = QLabel(text)
+            label.setObjectName("activity-row")
+            self._rows.append((str(row.get("name") or ""), label))
+            self._body_layout.addWidget(label)
+        self._finished = True
+        self._step = steps
+        self._elapsed_s = elapsed_s
+        self._header.setChecked(False)
+        self._header.setText(self._title(GUI_STEPS_DONE_TITLE))
 
     def rows_visible(self) -> bool:
         return not self._body.isHidden()

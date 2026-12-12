@@ -67,6 +67,7 @@ from agent_project.consts import (
     GUI_ACTION_TOGGLE_CHATS,
     GUI_ACTION_USAGE_CSV,
     GUI_ACTION_USAGE_JSON,
+    GUI_ANSWER_ROW,
     GUI_BUSY_HINT,
     GUI_DRAFT_SAVE_MS,
     GUI_EMPTY_REPLY,
@@ -119,7 +120,7 @@ from agent_project.gui.actions import (
     make_actions,
     subset_menu,
 )
-from agent_project.gui.activity import ActivityPanel
+from agent_project.gui.activity import ActivityPanel, step_record
 from agent_project.gui.backdrop import BackdropBlur
 from agent_project.gui.bluetooth_panel import BluetoothPanel
 from agent_project.gui.chat_column import ChatColumn
@@ -234,6 +235,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._active_attachments: list[dict[str, str]] = []
         self._active_images: list[str] = []
         self._activity: ActivityPanel | None = None
+        self._step_rows: list[dict[str, Any]] = []
+        self._step_mark = 0.0
         self._run_started = 0.0
         self._run_step = 0
         self._run_tokens = 0
@@ -760,7 +763,9 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._turn_saved = False
         self._print_records = {}
         self._activity = self._log.add_activity()
+        self._step_rows = []
         self._run_started = time.monotonic()
+        self._step_mark = self._run_started
         self._run_step = 0
         self._run_tokens = 0
         self._run_cost = 0.0
@@ -803,6 +808,11 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def _elapsed(self) -> float:
         return time.monotonic() - self._run_started
+
+    def _remember_step(self, name: str, arguments: Any, observation: str) -> None:
+        duration = time.monotonic() - self._step_mark
+        self._step_mark = time.monotonic()
+        self._step_rows.append(step_record(name, arguments, observation, duration))
 
     def _tick(self) -> None:
         if self._activity is not None:
@@ -855,6 +865,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._show_file_card(observation)
         if self._activity is not None:
             self._activity.finish_call(name, arguments, observation)
+        self._remember_step(name, arguments, observation)
 
     def _show_print_result(self, arguments: Any, observation: str) -> None:
         """Tell the card what `lp` answered."""
@@ -896,6 +907,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         open_actions.open_host(target.host)
 
     def _finish_run(self, steps: int, answered: bool = False) -> None:
+        if answered:
+            self._remember_step(GUI_ANSWER_ROW, {}, "")
         if self._activity is not None:
             self._activity.finish(steps, self._elapsed(), answered)
             self._activity = None
@@ -983,16 +996,19 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         for card in self._print_cards.values():
             self._sync_print_record(card)
         turns = list(self._chat.session.get("turns") or [])
-        turns.append(
-            {
-                "goal": self._active_goal,
-                "answer": answer,
-                "cited": cited,
-                "image_fields": image_fields,
-                "attachments": self._active_attachments,
-                "interactive": list(self._turn_widgets),
-            }
-        )
+        turn = {
+            "goal": self._active_goal,
+            "answer": answer,
+            "cited": cited,
+            "image_fields": image_fields,
+            "attachments": self._active_attachments,
+            "interactive": list(self._turn_widgets),
+        }
+        if self._step_rows:
+            turn["steps"] = list(self._step_rows)
+            turn["step_count"] = self._run_step
+            turn["elapsed_s"] = self._elapsed()
+        turns.append(turn)
         self._chat.session["turns"] = turns
         self._chat.save()
 

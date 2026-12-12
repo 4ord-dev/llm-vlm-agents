@@ -404,6 +404,14 @@ class ChatTranscript(QScrollArea):
                     self.add_user(goal, _replay_attachments(attached))
                 for item in turn.get("interactive") or []:
                     self._replay_widget(item)
+                saved = turn.get("steps")
+                if isinstance(saved, list):
+                    panel = self.add_activity()
+                    panel.show_saved(
+                        saved,
+                        int(turn.get("step_count") or 0),
+                        float(turn.get("elapsed_s") or 0),
+                    )
                 if answer:
                     self.add_agent(
                         answer,
