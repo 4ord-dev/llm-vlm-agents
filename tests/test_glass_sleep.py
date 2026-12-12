@@ -5,7 +5,10 @@ from __future__ import annotations
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QWidget
 
-from agent_project.consts import GLASS_WAKE_DELAY_SM_MS
+from agent_project.consts import (
+    GLASS_PARK_PROBE_MS,
+    GLASS_WAKE_DELAY_SM_MS,
+)
 from agent_project.gui.glass_sleep import NATIVE_BECOME_KEY, GlassSleep
 
 WAKE_WAIT_MS = GLASS_WAKE_DELAY_SM_MS + 300
@@ -240,6 +243,127 @@ def test_resigning_key_while_still_visible_changes_nothing(qapp, still_motion) -
     sleep.on_resign_key()
     sleep.on_occlusion_changed()
     assert levels == []
+    window.deleteLater()
+
+
+def test_become_key_before_occlusion_stays_clear(qapp, still_motion) -> None:
+    state = {"key": False, "occluded": False}
+    window, sleep, levels, _minimized = _sleep(qapp, still_motion, state=state)
+    sleep.on_resign_key()
+    state["key"] = True
+    sleep.on_become_key()
+    state["occluded"] = True
+    sleep.on_occlusion_changed()
+    QTest.qWait(GLASS_WAKE_DELAY_SM_MS * 2)
+    assert levels == []
+    assert sleep.level == 0.0
+    window.deleteLater()
+
+
+def test_occlusion_between_resign_and_return_greys_at_once(qapp, still_motion) -> None:
+    from agent_project.gui import glass_sleep
+
+    state = {"key": False, "occluded": False}
+    window, sleep, levels, _minimized = _sleep(qapp, still_motion, state=state)
+    calls: list[float] = []
+    original = glass_sleep.animate
+
+    def spy(owner, start, end, *args, **kwargs):
+        calls.append(start)
+        return original(owner, start, end, *args, **kwargs)
+
+    glass_sleep.animate = spy
+    try:
+        sleep.on_resign_key()
+        sleep.on_occlusion_changed()
+        assert sleep.level == 0.0
+        state["key"] = True
+        sleep.on_become_key()
+        assert sleep.level == 1.0
+        assert calls == []
+        QTest.qWait(GLASS_WAKE_DELAY_SM_MS * 2)
+        assert levels[-1] == 0.0
+    finally:
+        glass_sleep.animate = original
+    window.deleteLater()
+
+
+def test_resign_and_return_without_occlusion_does_nothing(qapp, still_motion) -> None:
+    state = {"key": False, "occluded": False}
+    window, sleep, levels, _minimized = _sleep(qapp, still_motion, state=state)
+    sleep.on_resign_key()
+    state["key"] = True
+    sleep.on_become_key()
+    QTest.qWait(GLASS_PARK_PROBE_MS * 2)
+    assert levels == []
+    window.deleteLater()
+
+
+def test_a_second_park_inside_the_wake_wait_drops_the_stale_wake(
+    qapp, still_motion
+) -> None:
+    state = _parked_state()
+    window, sleep, levels, _minimized = _sleep(qapp, still_motion, state=state)
+    sleep.on_resign_key()
+    assert levels[-1] == 1.0
+    state["key"] = True
+    sleep.on_become_key()
+    state["key"] = False
+    state["occluded"] = True
+    sleep.on_resign_key()
+    QTest.qWait(GLASS_WAKE_DELAY_SM_MS * 2)
+    assert levels.count(0.0) == 0
+    state["key"] = True
+    sleep.on_become_key()
+    QTest.qWait(GLASS_WAKE_DELAY_SM_MS * 2)
+    assert levels.count(0.0) == 1
+    window.deleteLater()
+
+
+def test_parking_during_the_wake_starts_from_the_current_level(
+    qapp, still_motion, monkeypatch
+) -> None:
+    from agent_project.gui import glass_sleep
+
+    state = _parked_state()
+    window, sleep, _levels, _minimized = _sleep(qapp, still_motion, state=state)
+    sleep._level = 0.4
+    sleep._waking = True
+    sleep._parked_by_sm = True
+    starts: list[float] = []
+    original = glass_sleep.animate
+
+    def spy(owner, start, end, *args, **kwargs):
+        starts.append(start)
+        return original(owner, start, end, *args, **kwargs)
+
+    monkeypatch.setattr(glass_sleep, "animate", spy)
+    sleep.on_occlusion_changed()
+    assert starts[0] == 0.4
+    assert sleep.level == 1.0
+    window.deleteLater()
+
+
+def test_a_stale_generation_callback_does_not_minimise(qapp, still_motion) -> None:
+    window, sleep, levels, minimized = _sleep(qapp, still_motion)
+    sleep.request_minimize()
+    sleep._slept(sleep._gen - 1)
+    assert minimized == [len(levels)]
+    sleep._wake_gen = sleep._gen - 1
+    sleep._wake_from_timer()
+    assert sleep.level == 1.0
+    window.deleteLater()
+
+
+def test_the_probe_parks_once_occlusion_catches_up(qapp, still_motion) -> None:
+    state = {"key": False, "occluded": False}
+    window, sleep, levels, minimized = _sleep(qapp, still_motion, state=state)
+    sleep.on_resign_key()
+    assert levels == []
+    state["occluded"] = True
+    QTest.qWait(GLASS_PARK_PROBE_MS * 2)
+    assert levels[-1] == 1.0
+    assert minimized == []
     window.deleteLater()
 
 
