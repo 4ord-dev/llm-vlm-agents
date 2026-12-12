@@ -905,3 +905,38 @@ def test_install_service_copies_the_tui_beside_the_script(
         state, None, home=tmp_path / "home", script_source=script
     )
     assert (state / "companion_tui.py").read_text(encoding="utf-8") == "print(2)\n"
+
+
+def _install_on_windows(tmp_path: Path, monkeypatch, run) -> None:
+    monkeypatch.setattr(companion_module, "_run", run)
+    monkeypatch.setattr(companion_module.shutil, "which", lambda _name: "/usr/bin/uv")
+    monkeypatch.setattr(companion_module.platform, "system", lambda: "Windows")
+    script = tmp_path / "src.py"
+    script.write_text("print(1)\n", encoding="utf-8")
+    companion_module.install_service(
+        tmp_path / "state", None, home=tmp_path / "home", script_source=script
+    )
+
+
+def test_install_service_windows_starts_the_task_after_create(
+    tmp_path: Path, monkeypatch
+) -> None:
+    calls: list[list[str]] = []
+    _install_on_windows(tmp_path, monkeypatch, lambda argv: calls.append(list(argv)))
+    assert calls[0][0:2] == ["schtasks", "/Create"]
+    assert calls[1] == ["schtasks", "/Run", "/TN", "AgenticCompanion"]
+    assert len(calls) == 2
+
+
+def test_install_service_windows_create_failure_asks_for_administrator(
+    tmp_path: Path, monkeypatch
+) -> None:
+    calls: list[list[str]] = []
+
+    def refuse(argv: list[str]) -> None:
+        calls.append(list(argv))
+        raise subprocess.CalledProcessError(1, argv)
+
+    with pytest.raises(companion_module.ConfigError, match="Administrator"):
+        _install_on_windows(tmp_path, monkeypatch, refuse)
+    assert len(calls) == 1

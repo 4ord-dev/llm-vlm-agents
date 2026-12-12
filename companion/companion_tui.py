@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["textual>=8.2.8"]
+# dependencies = ["textual>=8.2.8", "pyserial>=3.5"]
 # ///
 """Edit the companion config and pair desks from a terminal UI.
 
@@ -259,6 +259,13 @@ class MountEditor(ModalScreen[dict[str, Any] | None]):
 class ToolsQuestion(ModalScreen[bool]):
     """Ask once whether to add the serial tool names to the allowed tools."""
 
+    BINDINGS = [Binding("ctrl+s", "save_with_tools", "Yes and save")]
+
+    def action_save_with_tools(self) -> None:
+        """Ctrl+S here means yes, then save, so the ports are never lost."""
+        self.dismiss(True)
+        self.app.call_later(self.app.run_action, "save")
+
     def compose(self) -> ComposeResult:
         with Vertical(id="tools-dialog"):
             yield Static(TOOLS_QUESTION, id="tools-question")
@@ -308,6 +315,7 @@ class CompanionTui(App[None]):
         self.pair_ids: list[str] = []
         self.ports: list[dict[str, str]] = []
         self.described: dict[str, str] | None = None
+        self.hub: Any = None
         self.device: dict[str, Any] = {}
         self.port_status = ""
         self.tools_agreed = False
@@ -422,7 +430,14 @@ class CompanionTui(App[None]):
         self.refresh_all()
         self.timer = self.set_interval(REFRESH_S, self.refresh_status)
 
+    def release_hub(self) -> None:
+        """Close the serial handle so the next describe can open the port."""
+        hub, self.hub = self.hub, None
+        if hub is not None:
+            hub.close()
+
     def on_unmount(self) -> None:
+        self.release_hub()
         if self.timer is not None:
             self.timer.stop()
 
@@ -611,15 +626,19 @@ class CompanionTui(App[None]):
             self.set_port_status(RUNNING_TEXT)
             self.fill_commands()
             return
-        hub = companion.SerialHub(self.state_dir, self.draft.as_config())
+        self.hub = companion.SerialHub(self.state_dir, self.draft.as_config())
         self.set_port_status(f"Asking {info['port']} what it can do...")
         try:
-            self.device = await asyncio.to_thread(hub.describe, info["port"], True)
+            self.device = await asyncio.to_thread(
+                self.hub.describe, info["port"], True
+            )
         except (companion.PortError, companion.PathDenied, OSError) as error:
             self.device = {}
             self.set_port_status(f"Could not describe {info['port']}: {error}")
             self.fill_commands()
             return
+        finally:
+            self.release_hub()
         name = self.device.get("name", "")
         self.set_port_status(f"{info['port']}: {name}. {SAVED_PORTS_NOTE}")
         self.fill_commands()

@@ -372,3 +372,95 @@ def test_check_lists_allowed_ports(tmp_path, capsys):
     tui.main(["--check", "--state-dir", str(tmp_path)])
     out = capsys.readouterr().out
     assert "Allowed ports: 2341:0043, COM9" in out
+
+
+FTDI = {
+    "port": "COM5",
+    "vid_pid": "0403:6001",
+    "description": "USB Serial Port",
+    "board_guess": "FTDI",
+}
+
+
+def test_tui_script_deps_include_pyserial():
+    head = (ROOT / "companion" / "companion_tui.py").read_text().splitlines()[:4]
+    deps = next(line for line in head if line.startswith("# dependencies"))
+    assert "pyserial>=3.5" in deps
+
+
+class FakeHub:
+    """Opens on describe and refuses a second open until close."""
+
+    allowed = staticmethod(tui.companion.SerialHub.allowed)
+    is_open = False
+    closes = 0
+
+    def __init__(self, state_dir, config):
+        pass
+
+    def describe(self, port, refresh=False):
+        if FakeHub.is_open:
+            raise PermissionError(13, "Access is denied.")
+        FakeHub.is_open = True
+        return DEVICE
+
+    def close(self):
+        FakeHub.is_open = False
+        FakeHub.closes += 1
+
+
+def test_describe_twice_closes_the_port_between_calls(tmp_path, monkeypatch):
+    _fake_ports(monkeypatch, FTDI)
+    monkeypatch.setattr(tui.companion, "SerialHub", FakeHub)
+    FakeHub.is_open = False
+    FakeHub.closes = 0
+
+    async def script(app, pilot):
+        await _open_ports(app, pilot)
+        await _toggle(app, pilot, tui.TOOLS_NO)
+        await app.action_describe_port()
+        assert FakeHub.is_open is False
+        await app.action_describe_port()
+        assert FakeHub.is_open is False
+        assert app.device == DEVICE
+
+    _run(tmp_path, script)
+    assert FakeHub.closes == 2
+
+
+def test_save_keeps_allowed_port_and_serial_tools(tmp_path, monkeypatch):
+    _fake_ports(monkeypatch, FTDI)
+    config = tmp_path / tui.companion.CONFIG_NAME
+    config.write_text(tui.companion.CONFIG_EXAMPLE, encoding="utf-8")
+
+    async def script(app, pilot):
+        await _open_ports(app, pilot)
+        await _toggle(app, pilot, tui.TOOLS_YES)
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+
+    _run(tmp_path, script)
+    text = config.read_text()
+    assert "[[ports.allow]]\nvid_pid = '0403:6001'" in text
+    assert "# [[ports.allow]]" not in text
+    saved = _saved(config)
+    assert saved["ports"][0]["vid_pid"] == "0403:6001"
+    assert set(tui.companion.SERIAL_TOOLS) <= set(saved["allow"])
+
+
+def test_save_while_tools_question_is_open_still_writes_ports(tmp_path, monkeypatch):
+    _fake_ports(monkeypatch, FTDI)
+    config = tmp_path / tui.companion.CONFIG_NAME
+    config.write_text(tui.companion.CONFIG_EXAMPLE, encoding="utf-8")
+
+    async def script(app, pilot):
+        await _open_ports(app, pilot)
+        await _toggle(app, pilot)
+        assert isinstance(app.screen, tui.ToolsQuestion)
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+
+    _run(tmp_path, script)
+    saved = _saved(config)
+    assert saved["ports"][0]["vid_pid"] == "0403:6001"
+    assert set(tui.companion.SERIAL_TOOLS) <= set(saved["allow"])

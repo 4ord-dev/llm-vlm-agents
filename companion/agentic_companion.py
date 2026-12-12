@@ -94,6 +94,11 @@ CONFIG_NAME = "companion.toml"
 PLIST_LABEL = "com.agentic.companion"
 UNIT_NAME = "agentic-companion"
 TASK_NAME = "AgenticCompanion"
+WINDOWS_ADMIN_HINT = (
+    "Windows refused to create the startup task. Close this window, open "
+    "PowerShell as Administrator (right-click, Run as administrator), and run "
+    "install-service again."
+)
 PENDING_CODE = "pending-code"
 INSTALLED_SCRIPT = "agentic_companion.py"
 TUI_SCRIPT = "companion_tui.py"
@@ -1128,6 +1133,14 @@ class SerialHub:
         except OSError:
             return
 
+    def close(self) -> None:
+        """Close every open handle so the OS releases the ports."""
+        with self._guard:
+            ports = list(self._handles)
+        for port in ports:
+            with self._lock_for(port):
+                self._drop_locked(port)
+
     def _lock_for(self, port: str) -> threading.Lock:
         with self._guard:
             lock = self._locks.get(port)
@@ -1925,7 +1938,11 @@ def install_service(
         _run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(plist)])
         return
     if system == WINDOWS:
-        _run(render_task_args(windows_command(program)))
+        try:
+            _run(render_task_args(windows_command(program)))
+        except subprocess.CalledProcessError:
+            raise ConfigError(WINDOWS_ADMIN_HINT) from None
+        _run(["schtasks", "/Run", "/TN", TASK_NAME])
         return
     unit_dir = root / ".config" / "systemd" / "user"
     unit_dir.mkdir(parents=True, exist_ok=True)
