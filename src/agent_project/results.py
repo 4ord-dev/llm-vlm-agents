@@ -21,6 +21,7 @@ class ToolObservation:
     sources: tuple[str, ...] = ()
     model_calls: tuple[dict[str, Any], ...] = ()
     auto_policy: str | None = None
+    owner_note: str = ""
 
 
 def observation(
@@ -32,6 +33,7 @@ def observation(
     sources: tuple[str, ...] = (),
     model_calls: tuple[dict[str, Any], ...] = (),
     auto_policy: str | None = None,
+    owner_note: str = "",
     **fields: Any,
 ) -> ToolObservation:
     """JSON the model sees: status plus a short message."""
@@ -47,4 +49,5 @@ def observation(
         sources=sources,
         model_calls=model_calls,
         auto_policy=auto_policy,
+        owner_note=owner_note,
     )

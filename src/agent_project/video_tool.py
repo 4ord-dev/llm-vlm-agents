@@ -1,11 +1,14 @@
 """extract_frames: sample stills from a video with ffmpeg, then use inspect_image."""
 
-import shutil
 import subprocess
 from pathlib import Path
 
 from agent_project.consts import (
-    FFMPEG_MISSING_MESSAGE,
+    DEFAULT_FRAME_RATE,
+    FRAMES_DETAIL_EMPTY,
+    FRAMES_DETAIL_MISSING,
+    FRAMES_OWNER,
+    FRAMES_UNAVAILABLE,
     SHELL_LOCALE,
     SHELL_PATH,
     STATUS_INVALID,
@@ -18,10 +21,20 @@ from agent_project.consts import (
     VIDEO_SUFFIXES,
     VIDEO_TOOL_TIMEOUT_S,
 )
+from agent_project.ffmpeg_path import ffmpeg_exe
 from agent_project.mounts import Store, StorePathError
 from agent_project.results import ToolObservation, observation
 
 _FRAME_GLOB = "frame-*.jpg"
+
+
+def _unavailable(detail: str) -> ToolObservation:
+    """The model hears one phrase. The owner hears which failure it was."""
+    return observation(
+        STATUS_UNSUPPORTED,
+        FRAMES_UNAVAILABLE,
+        owner_note=FRAMES_OWNER.format(detail=detail),
+    )
 
 
 def _run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[bytes]:
@@ -37,32 +50,6 @@ def _run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[bytes]:
     )
 
 
-def _frame_rate(ffprobe: str | None, video: Path, count: int) -> str:
-    """Frames per second that spreads `count` frames over the clip."""
-    if ffprobe is None:
-        return "1"
-    probe = _run(
-        [
-            ffprobe,
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "csv=p=0",
-            str(video),
-        ],
-        video.parent,
-    )
-    try:
-        duration = float(probe.stdout.decode().strip())
-    except ValueError:
-        return "1"
-    if duration <= 0:
-        return "1"
-    return f"{count / duration:.6f}"
-
-
 def extract_frames(store: Store, path: str, count: int) -> ToolObservation:
     """Save up to `count` frames next to the video and list their virtual paths."""
     virtual, video = store.resolve(path)
@@ -70,9 +57,10 @@ def extract_frames(store: Store, path: str, count: int) -> ToolObservation:
         return observation(STATUS_NOT_FOUND, f"{virtual} is not a file.")
     if video.suffix.lower() not in VIDEO_SUFFIXES:
         return observation(STATUS_INVALID, f"{virtual} is not a video file.")
-    ffmpeg = shutil.which("ffmpeg", path=SHELL_PATH)
-    if ffmpeg is None:
-        return observation(STATUS_UNSUPPORTED, FFMPEG_MISSING_MESSAGE)
+    try:
+        ffmpeg = ffmpeg_exe()
+    except FileNotFoundError:
+        return _unavailable(FRAMES_DETAIL_MISSING)
 
     parent, _slash, name = virtual.rpartition("/")
     folder_virtual = f"{parent}/{Path(name).stem}{VIDEO_FRAMES_SUFFIX}"
@@ -84,7 +72,7 @@ def extract_frames(store: Store, path: str, count: int) -> ToolObservation:
     for old in folder.glob(_FRAME_GLOB):
         old.unlink()
 
-    rate = _frame_rate(shutil.which("ffprobe", path=SHELL_PATH), video, count)
+    rate = DEFAULT_FRAME_RATE
     argv = [
         ffmpeg,
         "-nostdin",
@@ -105,10 +93,11 @@ def extract_frames(store: Store, path: str, count: int) -> ToolObservation:
             STATUS_TIMEOUT, f"ffmpeg ran longer than {VIDEO_TOOL_TIMEOUT_S} s."
         )
     except OSError as error:
-        return observation(STATUS_INVALID, f"Could not start ffmpeg: {error.strerror}.")
+        detail = error.strerror or FRAMES_DETAIL_EMPTY
+        return _unavailable(detail)
     frames = sorted(folder.glob(_FRAME_GLOB))
     if not frames:
-        return observation(STATUS_INVALID, f"No frames could be read from {virtual}.")
+        return _unavailable(FRAMES_DETAIL_EMPTY)
     listed = [f"{folder_virtual}/{frame.name}" for frame in frames[:count]]
     return observation(
         STATUS_OK,

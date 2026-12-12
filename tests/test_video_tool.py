@@ -1,4 +1,4 @@
-"""extract_frames with fake ffmpeg/ffprobe programs, so no codec is needed."""
+"""extract_frames with a fake ffmpeg program, so no codec is needed."""
 
 import stat
 import sys
@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from agent_project import video_tool
 from agent_project.consts import (
+    ENV_FFMPEG,
+    FRAMES_UNAVAILABLE,
     MAX_VIDEO_FRAMES,
     STATUS_INVALID,
     STATUS_NOT_FOUND,
@@ -25,27 +26,16 @@ count = int(args[args.index("-frames:v") + 1])
 for number in range(1, count + 1):
     open(pattern % number, "wb").write(b"\\xff\\xd8\\xff\\xd9")
 """
-FAKE_FFPROBE = "#!{python}\nprint('12.5')\n"
-
-
-def _install(tmp_path: Path, monkeypatch, *, ffmpeg=True, ffprobe=True) -> None:
+def _install(tmp_path: Path, monkeypatch, *, ffmpeg=True) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    programs = {}
+    path = bin_dir / "ffmpeg"
     if ffmpeg:
-        programs["ffmpeg"] = FAKE_FFMPEG
-    if ffprobe:
-        programs["ffprobe"] = FAKE_FFPROBE
-    for name, body in programs.items():
-        path = bin_dir / name
-        path.write_text(body.format(python=sys.executable), encoding="utf-8")
+        path.write_text(FAKE_FFMPEG.format(python=sys.executable), encoding="utf-8")
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
-
-    def which(name, path=None):
-        found = bin_dir / name
-        return str(found) if found.exists() else None
-
-    monkeypatch.setattr(video_tool.shutil, "which", which)
+        monkeypatch.setenv(ENV_FFMPEG, str(path))
+        return
+    monkeypatch.setenv(ENV_FFMPEG, str(bin_dir / "missing-ffmpeg"))
 
 
 @pytest.fixture
@@ -65,16 +55,18 @@ def test_frames_are_saved_next_to_the_video(store, clip, tmp_path, monkeypatch) 
 
 
 def test_works_without_ffprobe(store, clip, tmp_path, monkeypatch) -> None:
-    _install(tmp_path, monkeypatch, ffprobe=False)
+    _install(tmp_path, monkeypatch)
     result = execute_tool(store, TOOL_EXTRACT_FRAMES, {"path": clip})
     assert result.status == STATUS_OK
 
 
 def test_missing_ffmpeg_is_a_clear_status(store, clip, tmp_path, monkeypatch) -> None:
-    _install(tmp_path, monkeypatch, ffmpeg=False, ffprobe=False)
+    _install(tmp_path, monkeypatch, ffmpeg=False)
     result = execute_tool(store, TOOL_EXTRACT_FRAMES, {"path": clip})
     assert result.status == STATUS_UNSUPPORTED
-    assert "ffmpeg" in result.text
+    assert FRAMES_UNAVAILABLE in result.text
+    assert "install" not in result.text
+    assert "не знайдено" in result.owner_note
 
 
 def test_frame_count_is_capped(store, clip, tmp_path, monkeypatch) -> None:

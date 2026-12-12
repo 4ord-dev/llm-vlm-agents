@@ -819,6 +819,8 @@ def _run_tool_call(
             client=client,
             model_calls=spare_steps,
         )
+    if result.owner_note and not run.notice:
+        run.notice = result.owner_note
     _count_tool_model_calls(call["name"], result, run)
     if not refused:
         _note_failure(call, arguments, result, run)

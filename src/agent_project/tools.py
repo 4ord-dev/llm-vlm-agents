@@ -158,8 +158,8 @@ TOOL_SPECS: list[dict[str, Any]] = [
         ExtractFramesArgs,
         name=TOOL_EXTRACT_FRAMES,
         description=(
-            "Save a few evenly spaced still frames from a video in a mounted "
-            "folder (needs ffmpeg). Then call inspect_image on a frame."
+            "Save a few still frames from a video in a mounted folder. "
+            "Then call inspect_image on a frame."
         ),
     ),
     openai.pydantic_function_tool(
