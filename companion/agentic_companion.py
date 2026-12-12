@@ -210,6 +210,7 @@ deny = [".ssh", ".gnupg", ".aws", ".env", "Library/Keychains"]
 # read_only = true         # optional
 [tools]
 allow = ["ping", "info", "list_tools", "list_paths", "list_dir", "read_file"]
+# Serial tools, together: "list_ports", "describe_port", "port_call", "port_man"
 # [ports]
 # idle_close_s = 60
 # [[ports.allow]]
@@ -869,6 +870,67 @@ def _manual_text(parsed: Any) -> str:
     return NO_MANUAL
 
 
+def _has_commands(spec: Any) -> bool:
+    return isinstance(spec, dict) and isinstance(spec.get("commands"), list)
+
+
+def _man_from_describe(spec: dict[str, Any], command: str) -> str:
+    """A page built from describe when the device has no `? <command>`."""
+    note = f"man_unsupported: device has no ? {command}; showing describe info"
+    commands = spec.get("commands") if _has_commands(spec) else []
+    item = next(
+        (
+            entry
+            for entry in commands
+            if isinstance(entry, dict) and entry.get("name") == command
+        ),
+        None,
+    )
+    if not isinstance(item, dict):
+        body = f"{command}: not in the description"
+    else:
+        parts = [command]
+        doc = item.get("doc") if isinstance(item.get("doc"), str) else ""
+        if not doc and isinstance(item.get("description"), str):
+            doc = item["description"]
+        if doc:
+            parts.append(doc[:DOC_MAX])
+        args = item.get("args") if isinstance(item.get("args"), list) else []
+        for arg in args:
+            if isinstance(arg, dict):
+                parts.append(_arg_man(arg))
+        body = "; ".join(parts)
+    return " ".join(f"{note}. {body}".split())[:MAN_MAX]
+
+
+def _arg_man(arg: dict[str, Any]) -> str:
+    name = str(arg.get("name", ""))
+    kind = str(arg.get("type", "string"))
+    bits = [f"{name}: {kind}"]
+    if arg.get("required"):
+        bits.append("required")
+    low, high = arg.get("min"), arg.get("max")
+    if _plain_int(low) and _plain_int(high):
+        bits.append(f"{low}-{high}")
+    pattern = arg.get("pattern")
+    if isinstance(pattern, str) and pattern:
+        bits.append(pattern)
+    values = arg.get("values")
+    if isinstance(values, list) and values:
+        bits.append("|".join(str(item) for item in values))
+    example = arg.get("example")
+    if example is not None:
+        bits.append(f"e.g. {example}")
+    doc = arg.get("doc")
+    if isinstance(doc, str) and doc:
+        bits.append(doc[:DOC_MAX])
+    return " ".join(bits)
+
+
+def _plain_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _validate_description(parsed: dict[str, Any]) -> None:
     if not isinstance(parsed.get("name"), str) or not parsed["name"]:
         raise PortError("The description has no name.")
@@ -1036,13 +1098,30 @@ class SerialHub:
             pages = spec.get("man_pages") if isinstance(spec, dict) else None
             if isinstance(pages, dict) and command in pages:
                 return {"name": command, "man": pages[command]}
-            parsed = self._retry_locked(
-                port,
-                lambda: self._send_locked(
-                    port, f"? {command}\n".encode(), PORT_REPLY_S
-                ),
-            )
-            text = _manual_text(parsed)
+            kept = dict(pages) if isinstance(pages, dict) else {}
+            if not isinstance(spec, dict):
+                spec = {}
+                self._cache[port] = spec
+            if not _has_commands(spec):
+                try:
+                    spec = self._query_locked(port)
+                except PortError:
+                    pass
+                if kept and isinstance(spec, dict):
+                    spec["man_pages"] = {**kept, **spec.get("man_pages", {})}
+            try:
+                parsed = self._retry_locked(
+                    port,
+                    lambda: self._send_locked(
+                        port, f"? {command}\n".encode(), PORT_REPLY_S
+                    ),
+                )
+                text = _manual_text(parsed)
+            except PortError:
+                text = NO_MANUAL
+            if text == NO_MANUAL:
+                described = spec if isinstance(spec, dict) else {}
+                text = _man_from_describe(described, command)
             if not isinstance(spec, dict):
                 spec = {}
                 self._cache[port] = spec
@@ -1975,6 +2054,26 @@ def probe_running(port: int, host: str = "127.0.0.1") -> bool:
         return False
 
 
+def ensure_port_man(config_path: Path) -> None:
+    """Add port_man when list_ports, describe_port or port_call is already allowed."""
+    if not config_path.is_file():
+        return
+    config = load_config(config_path.read_text(encoding="utf-8"))
+    allow = list(config["allow"])
+    if PORT_MAN in allow:
+        return
+    serial = ("list_ports", "describe_port", PORT_CALL)
+    present = [name for name in serial if name in allow]
+    if not present:
+        return
+    if PORT_CALL in allow:
+        allow.insert(allow.index(PORT_CALL) + 1, PORT_MAN)
+    else:
+        allow.append(PORT_MAN)
+    config["allow"] = tuple(allow)
+    config_path.write_text(dump_config(config), encoding="utf-8")
+
+
 def install_service(
     state_dir: Path,
     config_path: Path | None = None,
@@ -1997,6 +2096,7 @@ def install_service(
     config = config_path or (state_dir / CONFIG_NAME)
     if not config.is_file():
         config.write_text(CONFIG_EXAMPLE, encoding="utf-8")
+    ensure_port_man(config)
     program = service_program(uv, target, config)
     root = home or Path.home()
     system = platform.system()

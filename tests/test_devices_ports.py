@@ -379,6 +379,30 @@ def test_reads_are_sent_and_only_an_act_call_asks(
     assert [item[2]["command"] for item in calls] == ["get_time", "countdown"]
 
 
+def test_man_without_port_man_allowed_is_not_not_found(hub: DeviceHub) -> None:
+    _pair(hub)
+    device = hub.device(PHONE)
+    device.capabilities = [
+        name for name in device.capabilities if name != "port_man"
+    ]
+    hub.backend.delivered.clear()
+    result = _call(
+        hub,
+        LEVEL_ASK,
+        {
+            "device_id": PHONE,
+            "op": "man",
+            "port": "COM3",
+            "command": "countdown",
+        },
+    )
+    assert result.status != "not_found"
+    assert "man_unavailable:" in result.text
+    assert "port_man is not in [tools].allow" in result.text
+    assert PHONE_NAME in result.text
+    assert not any(item[1] == "port_man" for item in hub.backend.delivered)
+
+
 def test_man_is_a_read_and_an_unknown_command_has_no_manual(hub: DeviceHub) -> None:
     _pair(hub)
     hub.backend.delivered.clear()

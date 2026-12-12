@@ -429,6 +429,41 @@ def test_config_round_trip_and_both_keys_refused() -> None:
         companion.load_config(both)
 
 
+def test_ensure_port_man_joins_the_other_serial_tools(tmp_path: Path) -> None:
+    path = tmp_path / "companion.toml"
+    path.write_text(_allow_com3(), encoding="utf-8")
+    companion.ensure_port_man(path)
+    allow = list(companion.load_config(path.read_text(encoding="utf-8"))["allow"])
+    assert allow[allow.index("port_call") + 1] == "port_man"
+    companion.ensure_port_man(path)
+    again = list(companion.load_config(path.read_text(encoding="utf-8"))["allow"])
+    assert again.count("port_man") == 1
+
+
+def test_man_timeout_uses_the_cached_description(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _install(monkeypatch, _ports())
+    hub = _hub(tmp_path, _allow_com3())
+    hub.describe("COM3")
+    calls = {"n": 0}
+
+    def fail(self, port: str, payload: bytes, timeout_s: float) -> dict:
+        del self, port, payload, timeout_s
+        calls["n"] += 1
+        raise companion.PortError("The device did not answer in time.")
+
+    monkeypatch.setattr(companion.SerialHub, "_send_locked", fail)
+    page = hub.man("COM3", "countdown")
+    assert "man_unsupported" in page["man"]
+    assert "minutes: int" in page["man"]
+    assert "required" in page["man"]
+    assert "1-99" in page["man"]
+    assert "not_found" not in page["man"]
+    assert hub.man("COM3", "countdown")["man"] == page["man"]
+    assert calls["n"] == 1
+
+
 def test_config_issues_warns_when_port_call_is_missing() -> None:
     body = "[[ports.allow]]\nport = 'COM3'\n[tools]\nallow = [\"ping\"]\n"
     issues = companion.config_issues(body)
@@ -470,6 +505,7 @@ def test_man_caches_and_a_v1_device_has_no_manual(
     first = hub.man("COM3", "countdown")
     assert first["man"] == "timer length in minutes, 1-99, e.g. 25"
     writes = FakeSerial.opened[0].writes
+    assert writes.count(b"?\n") == 1
     assert writes.count(b"? countdown\n") == 1
     second = hub.man("COM3", "countdown")
     assert second == first
@@ -477,5 +513,12 @@ def test_man_caches_and_a_v1_device_has_no_manual(
     stored = json.loads((tmp_path / "state" / "ports-cache.json").read_text())
     assert stored["COM3"]["man_pages"]["countdown"] == first["man"]
     FakeSerial.mode = "v1"
+    before = len(writes)
     missing = hub.man("COM3", "brightness")
-    assert missing["man"] == "no manual"
+    assert "man_unsupported" in missing["man"]
+    assert "level: int" in missing["man"]
+    assert "1-8" in missing["man"]
+    assert "not_found" not in missing["man"]
+    again = hub.man("COM3", "brightness")
+    assert again["man"] == missing["man"]
+    assert len(writes) == before + 1

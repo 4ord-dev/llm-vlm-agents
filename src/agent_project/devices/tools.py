@@ -40,6 +40,7 @@ from agent_project.devices.constants import (
     DISCOVER_MAX_S,
     DOC_MAX,
     MAN_MAX,
+    MAN_UNAVAILABLE,
     PORT_OP_CALL,
     PORT_OP_DESCRIBE,
     PORT_OP_LIST,
@@ -48,6 +49,7 @@ from agent_project.devices.constants import (
     PREVIEW_CHARS,
     STATUS_ALREADY_DONE,
     STATUS_BAD_ARGS,
+    STATUS_MAN_UNAVAILABLE,
     TOOL_CONNECT_DEVICE,
     TOOL_DEVICE_FILES,
     TOOL_DEVICE_INFO,
@@ -422,6 +424,15 @@ def _reject_port_call(
     return observation(STATUS_ALREADY_DONE, earlier)
 
 
+def _man_unavailable(
+    device: Device | None, name: str, *, force: bool = False
+) -> ToolObservation | None:
+    """port_man missing from allow is never reported as not_found."""
+    if not force and (device is None or CMD_PORT_MAN in device.capabilities):
+        return None
+    return observation(STATUS_MAN_UNAVAILABLE, MAN_UNAVAILABLE.format(name=name))
+
+
 def _ports(
     hub: Any, args: DevicePortsArgs, device: Device | None, checks: PolicyState
 ) -> ToolObservation:
@@ -445,9 +456,17 @@ def _ports(
     if args.op == PORT_OP_MAN:
         if not args.command:
             return observation(STATUS_INVALID, "Name a command.")
-        reply = hub.send(
-            device_id, CMD_PORT_MAN, {"port": port, "command": args.command}
-        )
+        refused = _man_unavailable(device, device_name or device_id)
+        if refused is not None:
+            return refused
+        try:
+            reply = hub.send(
+                device_id, CMD_PORT_MAN, {"port": port, "command": args.command}
+            )
+        except BackendError as error:
+            if CMD_PORT_MAN in str(error):
+                return _man_unavailable(device, device_name or device_id, force=True)
+            raise
         manual = str(reply.get("man") or "")
         manual = " ".join(manual.split())[:MAN_MAX]
         return observation(

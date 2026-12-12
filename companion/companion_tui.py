@@ -90,7 +90,7 @@ PORT_WARNINGS = (
     "COM numbers can change; prefer VID:PID"
 )
 TOOLS_QUESTION = (
-    "Also let the agent use list_ports, describe_port and port_call? "
+    "Also let the agent use list_ports, describe_port, port_call and port_man? "
     "Without them it cannot reach any port."
 )
 

@@ -88,6 +88,10 @@ NO_MANUAL = "no manual"
 PORT_READ_PREFIX = "get_"
 STATUS_BAD_ARGS = "bad_args"
 STATUS_ALREADY_DONE = "already_done"
+STATUS_MAN_UNAVAILABLE = "man_unavailable"
+MAN_UNAVAILABLE = (
+    "man_unavailable: port_man is not in [tools].allow on {name}"
+)
 WRITE_FILE_MAX = 32 * 1024
 COMMAND_CLASSES = {
     CMD_PING: CLASS_READ,
