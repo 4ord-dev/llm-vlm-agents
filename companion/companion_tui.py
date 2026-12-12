@@ -11,13 +11,15 @@ service and pairing functions, so the server script needs no textual.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import copy
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +68,31 @@ PRESET_ALL = "preset-all"
 PAIR_TABLE = "pairs-table"
 MOUNT_TABLE = "mount-table"
 CODE_GROUP_SEPARATOR = " "
+PORT_TABLE = "ports-table"
+COMMAND_LIST = "command-list"
+PRESET_CMD_ALL = "cmd-all"
+PRESET_CMD_READ = "cmd-read"
+TOOLS_YES = "tools-yes"
+TOOLS_NO = "tools-no"
+READ_COMMAND_PREFIX = "get_"
+PORT_ACTIONS = ("toggle_port", "describe_port", "rescan_ports")
+PORTS_TAB = "ports"
+SAVED_PORTS_NOTE = "Allowed ports are saved with Save (Ctrl+S)."
+IDENTITY_NOTE = (
+    "VID:PID survives a changed COM number; a port name does not. A row with a "
+    "VID:PID is allowed by VID:PID, any other row by its port name."
+)
+RUNNING_TEXT = (
+    "Stop the companion, or describe from Agentic (`device_ports describe`)."
+)
+PORT_WARNINGS = (
+    "Close the Arduino IDE Serial Monitor: it holds the port\n"
+    "COM numbers can change; prefer VID:PID"
+)
+TOOLS_QUESTION = (
+    "Also let the agent use list_ports, describe_port and port_call? "
+    "Without them it cannot reach any port."
+)
 
 
 def load_companion() -> Any:
@@ -94,6 +121,8 @@ class Draft:
     mounts: list[dict[str, Any]]
     allow: list[str]
     local_tools: dict[str, dict[str, Any]]
+    idle_close_s: int = companion.IDLE_CLOSE_S
+    ports: list[dict[str, Any]] = field(default_factory=list)
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> Draft:
@@ -105,6 +134,8 @@ class Draft:
             mounts=[dict(mount) for mount in config["mounts"]],
             allow=list(config["allow"]),
             local_tools=copy.deepcopy(config["local_tools"]),
+            idle_close_s=config.get("idle_close_s", companion.IDLE_CLOSE_S),
+            ports=[dict(entry) for entry in config.get("ports", [])],
         )
 
     @classmethod
@@ -125,6 +156,8 @@ class Draft:
             "mounts": [dict(m) for m in self.mounts] if self.virtual else [],
             "allow": tuple(self.allow),
             "local_tools": self.local_tools,
+            "idle_close_s": self.idle_close_s,
+            "ports": [dict(entry) for entry in self.ports],
         }
 
     def has_writable_folder(self) -> bool:
@@ -223,6 +256,21 @@ class MountEditor(ModalScreen[dict[str, Any] | None]):
         )
 
 
+class ToolsQuestion(ModalScreen[bool]):
+    """Ask once whether to add the serial tool names to the allowed tools."""
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="tools-dialog"):
+            yield Static(TOOLS_QUESTION, id="tools-question")
+            with Horizontal():
+                yield Button("Yes", id=TOOLS_YES, variant="primary")
+                yield Button("No", id=TOOLS_NO)
+
+    @on(Button.Pressed)
+    def pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == TOOLS_YES)
+
+
 class CompanionTui(App[None]):
     """Status, folders, tools and pairing for one companion."""
 
@@ -233,7 +281,11 @@ class CompanionTui(App[None]):
     #code { text-style: bold; height: 3; content-align: center middle; }
     #mount-dialog { width: 70; height: auto; padding: 1 2; background: $surface;
         border: thick $primary; }
-    MountEditor { align: center middle; }
+    MountEditor, ToolsQuestion { align: center middle; }
+    #tools-dialog { width: 70; height: auto; padding: 1 2; background: $surface;
+        border: thick $primary; }
+    #ports-table { height: 8; }
+    #port-warnings { dock: bottom; height: 2; padding: 0 1; color: $warning; }
     .warn { color: $warning; }
     .bad { color: $error; }
     """
@@ -241,6 +293,9 @@ class CompanionTui(App[None]):
         Binding("ctrl+s", "save", "Save"),
         Binding("ctrl+r", "revert", "Revert"),
         Binding("u", "unpair", "Unpair"),
+        Binding("space", "toggle_port", "Allow port"),
+        Binding("d", "describe_port", "Describe"),
+        Binding("r", "rescan_ports", "Rescan"),
     ]
 
     def __init__(self, state_dir: Path, config_path: Path) -> None:
@@ -251,6 +306,11 @@ class CompanionTui(App[None]):
         self.saved = copy.deepcopy(self.draft)
         self.timer: Timer | None = None
         self.pair_ids: list[str] = []
+        self.ports: list[dict[str, str]] = []
+        self.described: dict[str, str] | None = None
+        self.device: dict[str, Any] = {}
+        self.port_status = ""
+        self.tools_agreed = False
 
     @property
     def port(self) -> int:
@@ -269,6 +329,8 @@ class CompanionTui(App[None]):
                 yield from self.compose_tools()
             with TabPane("Pairing", id="pairing"):
                 yield from self.compose_pairing()
+            with TabPane("Ports", id=PORTS_TAB):
+                yield from self.compose_ports()
         with Vertical(id="bar"):
             with Horizontal():
                 yield Button("Save (Ctrl+S)", id="save", variant="primary")
@@ -322,6 +384,18 @@ class CompanionTui(App[None]):
             yield Static("", id="tool-warning", classes="warn")
             yield Static("", id="local-note")
 
+    def compose_ports(self) -> ComposeResult:
+        yield Static(PORT_WARNINGS, id="port-warnings", markup=False)
+        with VerticalScroll():
+            yield Label("Serial ports (Space allow, D describe, R rescan)")
+            yield DataTable(id=PORT_TABLE, cursor_type="row")
+            yield Static(IDENTITY_NOTE, id="port-note", markup=False)
+            yield Static("", id="port-status", markup=False)
+            yield SelectionList[str](id=COMMAND_LIST)
+            with Horizontal():
+                yield Button("All commands", id=PRESET_CMD_ALL)
+                yield Button("Read only (get_*)", id=PRESET_CMD_READ)
+
     def compose_pairing(self) -> ComposeResult:
         with VerticalScroll():
             yield Static("", id="code")
@@ -340,6 +414,11 @@ class CompanionTui(App[None]):
         pairs.add_column("Paired device")
         mounts = self.query_one(f"#{MOUNT_TABLE}", DataTable)
         mounts.add_columns("Name", "Folder", "Read-only")
+        self.query_one(f"#{PORT_TABLE}", DataTable).add_columns(
+            "Port", "VID:PID", "Description", "Board", "Allowed"
+        )
+        self.query_one(f"#{COMMAND_LIST}").display = False
+        self.scan_ports()
         self.refresh_all()
         self.timer = self.set_interval(REFRESH_S, self.refresh_status)
 
@@ -352,6 +431,7 @@ class CompanionTui(App[None]):
         self.refresh_files()
         self.refresh_tools()
         self.refresh_pairing()
+        self.refresh_ports()
         self.refresh_bar()
 
     def refresh_status(self) -> None:
@@ -400,6 +480,172 @@ class CompanionTui(App[None]):
         if writes and stuck:
             text = "Write tools are on, but no folder can be changed."
         self.query_one("#tool-warning", Static).update(text)
+
+    def scan_ports(self) -> None:
+        try:
+            self.ports = companion.detect_ports()
+        except companion.PortError as error:
+            self.ports = []
+            self.set_port_status(str(error))
+
+    def set_port_status(self, text: str) -> None:
+        self.port_status = text
+        self.query_one("#port-status", Static).update(text)
+
+    def port_entry(self, info: dict[str, str]) -> dict[str, Any] | None:
+        """The draft's own allow entry for a detected port, or None."""
+        return companion.SerialHub.allowed({"ports": self.draft.ports}, info)
+
+    def refresh_ports(self) -> None:
+        table = self.query_one(f"#{PORT_TABLE}", DataTable)
+        row = table.cursor_row
+        table.clear()
+        for index, info in enumerate(self.ports):
+            allowed = "yes" if self.port_entry(info) else "no"
+            table.add_row(
+                info["port"],
+                info["vid_pid"],
+                info["description"],
+                info["board_guess"],
+                allowed,
+                key=str(index),
+            )
+        if self.ports:
+            table.move_cursor(row=min(row, len(self.ports) - 1))
+        self.fill_commands()
+
+    def fill_commands(self) -> None:
+        """Show the described device's commands as a checklist for its entry."""
+        commands = self.query_one(f"#{COMMAND_LIST}", SelectionList)
+        entry = self.port_entry(self.described) if self.described else None
+        commands.display = entry is not None and bool(self.device.get("commands"))
+        commands.clear_options()
+        if entry is None:
+            return
+        chosen = entry["commands"]
+        for item in self.device.get("commands", []):
+            name = item["name"]
+            picked = chosen is None or name in chosen
+            commands.add_option(
+                Selection(f"{name}: {item.get('description', '')}", name, picked)
+            )
+
+    def selected_port(self) -> dict[str, str] | None:
+        table = self.query_one(f"#{PORT_TABLE}", DataTable)
+        if not self.ports:
+            return None
+        return self.ports[table.cursor_row]
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool:
+        if action not in PORT_ACTIONS:
+            return True
+        return self.query_one(TabbedContent).active == PORTS_TAB
+
+    def action_rescan_ports(self) -> None:
+        self.scan_ports()
+        self.refresh_ports()
+
+    def action_toggle_port(self) -> None:
+        info = self.selected_port()
+        if info is None:
+            return
+        entry = self.port_entry(info)
+        if entry is not None:
+            self.draft.ports.remove(entry)
+            self.refresh_ports()
+            self.refresh_bar()
+            return
+        vid_pid = info["vid_pid"].lower()
+        self.draft.ports.append(
+            {
+                "port": "" if vid_pid else info["port"],
+                "vid_pid": vid_pid,
+                "commands": None,
+            }
+        )
+        self.refresh_ports()
+        self.refresh_bar()
+        self.ensure_serial_tools()
+
+    def add_serial_tools(self) -> None:
+        for name in companion.SERIAL_TOOLS:
+            if name not in self.draft.allow:
+                self.draft.allow.append(name)
+        self.refresh_tools()
+        self.refresh_bar()
+
+    def ensure_serial_tools(self) -> None:
+        missing = [t for t in companion.SERIAL_TOOLS if t not in self.draft.allow]
+        if not missing:
+            return
+        if self.tools_agreed:
+            self.add_serial_tools()
+            return
+
+        def answered(agreed: bool | None) -> None:
+            if not agreed:
+                return
+            self.tools_agreed = True
+            self.add_serial_tools()
+
+        self.push_screen(ToolsQuestion(), answered)
+
+    def cached_description(self, port: str) -> dict[str, Any]:
+        try:
+            text = (self.state_dir / companion.PORT_CACHE).read_text(encoding="utf-8")
+            cached = json.loads(text).get(port)
+        except (OSError, ValueError, AttributeError):
+            return {}
+        return cached if isinstance(cached, dict) else {}
+
+    async def action_describe_port(self) -> None:
+        info = self.selected_port()
+        if info is None:
+            return
+        if self.port_entry(info) is None:
+            self.set_port_status("Allow the port first (Space), then describe it.")
+            return
+        self.described = info
+        if companion.probe_running(self.port, LOOPBACK):
+            self.device = self.cached_description(info["port"])
+            self.set_port_status(RUNNING_TEXT)
+            self.fill_commands()
+            return
+        hub = companion.SerialHub(self.state_dir, self.draft.as_config())
+        self.set_port_status(f"Asking {info['port']} what it can do...")
+        try:
+            self.device = await asyncio.to_thread(hub.describe, info["port"], True)
+        except (companion.PortError, companion.PathDenied, OSError) as error:
+            self.device = {}
+            self.set_port_status(f"Could not describe {info['port']}: {error}")
+            self.fill_commands()
+            return
+        name = self.device.get("name", "")
+        self.set_port_status(f"{info['port']}: {name}. {SAVED_PORTS_NOTE}")
+        self.fill_commands()
+
+    @on(SelectionList.SelectedChanged, f"#{COMMAND_LIST}")
+    def commands_changed(self, event: SelectionList.SelectedChanged) -> None:
+        entry = self.port_entry(self.described) if self.described else None
+        if entry is None:
+            return
+        names = [item["name"] for item in self.device.get("commands", [])]
+        chosen = set(event.selection_list.selected)
+        if not chosen.issubset(names):
+            return
+        picked = tuple(name for name in names if name in chosen)
+        entry["commands"] = None if len(picked) == len(names) else picked
+        self.refresh_bar()
+
+    def apply_command_preset(self, read_only: bool) -> None:
+        entry = self.port_entry(self.described) if self.described else None
+        if entry is None:
+            return
+        names = [item["name"] for item in self.device.get("commands", [])]
+        picked = [n for n in names if n.startswith(READ_COMMAND_PREFIX)]
+        entry["commands"] = tuple(picked) if read_only else None
+        self.fill_commands()
+        self.refresh_bar()
 
     def refresh_pairing(self) -> None:
         try:
@@ -512,6 +758,10 @@ class CompanionTui(App[None]):
             self.run_service(companion.restart_service)
         elif button == "new-code":
             self.new_code()
+        elif button == PRESET_CMD_ALL:
+            self.apply_command_preset(False)
+        elif button == PRESET_CMD_READ:
+            self.apply_command_preset(True)
 
     def remove_mount(self) -> None:
         index = self.selected_mount()
@@ -571,12 +821,14 @@ def check_report(state_dir: Path, config_path: Path) -> str:
     """The text printed by --check: status, address and config issues."""
     draft, startup_error = read_draft(config_path)
     port = draft.port or companion.DEFAULT_PORT
+    allowed = ", ".join(e["vid_pid"] or e["port"] for e in draft.ports)
     lines = [
         f"Device: {draft.name}",
         f"Status: {status_label(port)}",
         f"Address: {companion.local_ip()}:{port}",
         f"Config: {config_path}",
         f"Paired devices: {len(companion.read_pairs(state_dir))}",
+        f"Allowed ports: {allowed or 'none'}",
     ]
     _, error, warnings = check_draft(draft)
     problems = [startup_error, error, *warnings]

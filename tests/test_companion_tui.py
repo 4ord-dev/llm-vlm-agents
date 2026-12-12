@@ -9,7 +9,14 @@ import sys
 from pathlib import Path
 
 import pytest
-from textual.widgets import Button, DataTable, Input, RadioButton, TabbedContent
+from textual.widgets import (
+    Button,
+    DataTable,
+    Input,
+    RadioButton,
+    SelectionList,
+    TabbedContent,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 TERMINAL = (120, 40)
@@ -35,6 +42,7 @@ def fake_os(monkeypatch):
     """Nothing here may call launchctl, systemctl or schtasks."""
     monkeypatch.setattr(tui.companion, "service_state", lambda home=None: "absent")
     monkeypatch.setattr(tui.companion, "probe_running", lambda *a, **k: False)
+    monkeypatch.setattr(tui.companion, "detect_ports", lambda: [])
 
 
 def _app(tmp_path: Path):
@@ -159,3 +167,208 @@ def test_check_prints_status(tmp_path, capsys):
     assert code == 0
     assert "Status: Not running" in out
     assert "no issues" in out
+
+
+UNO = {
+    "port": "COM3",
+    "vid_pid": "2341:0043",
+    "description": "Arduino Uno",
+    "board_guess": "Arduino Uno",
+}
+BARE = {"port": "/dev/ttyX", "vid_pid": "", "description": "", "board_guess": ""}
+DEVICE = {
+    "name": "blinker",
+    "commands": [
+        {"name": "get_temp", "args": [], "description": "Read temperature"},
+        {"name": "set_led", "args": [], "description": "Switch the LED"},
+    ],
+}
+
+
+def _fake_ports(monkeypatch, *ports):
+    monkeypatch.setattr(tui.companion, "detect_ports", lambda: list(ports))
+
+
+async def _open_ports(app, pilot):
+    app.query_one(TabbedContent).active = "ports"
+    await pilot.pause()
+    app.query_one("#ports-table", DataTable).focus()
+    await pilot.pause()
+
+
+async def _toggle(app, pilot, answer=None):
+    await pilot.press("space")
+    await pilot.pause()
+    if answer is not None:
+        await pilot.click(f"#{answer}")
+        await pilot.pause()
+
+
+def _saved(config):
+    return tui.companion.load_config(config.read_text())
+
+
+def test_toggle_allow_writes_vid_pid_entry(tmp_path, monkeypatch):
+    _fake_ports(monkeypatch, UNO)
+
+    async def script(app, pilot):
+        await _open_ports(app, pilot)
+        await _toggle(app, pilot, tui.TOOLS_NO)
+        app.action_save()
+        await pilot.pause()
+
+    config = _run(tmp_path, script)
+    assert "[[ports.allow]]" in config.read_text()
+    assert _saved(config)["ports"] == [
+        {"port": "", "vid_pid": "2341:0043", "commands": None}
+    ]
+
+
+def test_toggle_allow_uses_port_name_without_vid_pid(tmp_path, monkeypatch):
+    _fake_ports(monkeypatch, BARE)
+
+    async def script(app, pilot):
+        await _open_ports(app, pilot)
+        await _toggle(app, pilot, tui.TOOLS_NO)
+        assert app.query_one("#ports-table", DataTable).get_row_at(0)[4] == "yes"
+        app.action_save()
+        await pilot.pause()
+
+    config = _run(tmp_path, script)
+    assert _saved(config)["ports"] == [
+        {"port": "/dev/ttyX", "vid_pid": "", "commands": None}
+    ]
+
+
+def test_tool_names_added_after_confirmation_once(tmp_path, monkeypatch):
+    _fake_ports(monkeypatch, UNO, BARE)
+
+    async def script(app, pilot):
+        await _open_ports(app, pilot)
+        await _toggle(app, pilot, tui.TOOLS_YES)
+        await pilot.press("down")
+        await _toggle(app, pilot)
+        assert not isinstance(app.screen, tui.ToolsQuestion)
+        app.action_save()
+        await pilot.pause()
+
+    config = _run(tmp_path, script)
+    saved = _saved(config)
+    for name in tui.companion.SERIAL_TOOLS:
+        assert saved["allow"].count(name) == 1
+    assert len(saved["ports"]) == 2
+
+
+def test_tool_names_not_added_when_owner_says_no(tmp_path, monkeypatch):
+    _fake_ports(monkeypatch, UNO)
+
+    async def script(app, pilot):
+        await _open_ports(app, pilot)
+        await _toggle(app, pilot, tui.TOOLS_NO)
+        app.action_save()
+        await pilot.pause()
+
+    saved = _saved(_run(tmp_path, script))
+    assert len(saved["ports"]) == 1
+    assert not set(tui.companion.SERIAL_TOOLS) & set(saved["allow"])
+
+
+def test_describe_fills_checklist(tmp_path, monkeypatch):
+    _fake_ports(monkeypatch, UNO)
+    monkeypatch.setattr(
+        tui.companion.SerialHub, "describe", lambda self, port, refresh=False: DEVICE
+    )
+
+    async def script(app, pilot):
+        await _open_ports(app, pilot)
+        await _toggle(app, pilot, tui.TOOLS_NO)
+        await app.action_describe_port()
+        await pilot.pause()
+        commands = app.query_one("#command-list", SelectionList)
+        assert commands.option_count == 2
+        assert set(commands.selected) == {"get_temp", "set_led"}
+        await pilot.click("#cmd-read")
+        await pilot.pause()
+        assert commands.selected == ["get_temp"]
+        app.action_save()
+        await pilot.pause()
+
+    config = _run(tmp_path, script)
+    assert _saved(config)["ports"][0]["commands"] == ("get_temp",)
+
+
+def test_describe_refused_while_companion_runs(tmp_path, monkeypatch):
+    _fake_ports(monkeypatch, UNO)
+    monkeypatch.setattr(tui.companion, "probe_running", lambda *a, **k: True)
+    calls = []
+    monkeypatch.setattr(
+        tui.companion.SerialHub,
+        "describe",
+        lambda self, port, refresh=False: calls.append(port) or DEVICE,
+    )
+
+    async def script(app, pilot):
+        await _open_ports(app, pilot)
+        await _toggle(app, pilot, tui.TOOLS_NO)
+        await app.action_describe_port()
+        await pilot.pause()
+        assert app.port_status == tui.RUNNING_TEXT
+        assert app.port_status == (
+            "Stop the companion, or describe from Agentic "
+            "(`device_ports describe`)."
+        )
+
+    _run(tmp_path, script)
+    assert calls == []
+
+
+def test_running_describe_shows_cached_commands(tmp_path, monkeypatch):
+    _fake_ports(monkeypatch, UNO)
+    monkeypatch.setattr(tui.companion, "probe_running", lambda *a, **k: True)
+    cache = tmp_path / tui.companion.PORT_CACHE
+    cache.write_text(json.dumps({"COM3": DEVICE}))
+
+    async def script(app, pilot):
+        await _open_ports(app, pilot)
+        await _toggle(app, pilot, tui.TOOLS_NO)
+        await app.action_describe_port()
+        await pilot.pause()
+        assert app.query_one("#command-list", SelectionList).option_count == 2
+
+    _run(tmp_path, script)
+
+
+def test_save_round_trips_ports_and_idle(tmp_path):
+    config = tmp_path / tui.companion.CONFIG_NAME
+    config.write_text(
+        '[server]\nname = "Desk"\nport = 8765\n[paths]\nvirtual = false\n'
+        'deny = []\n[tools]\nallow = ["list_ports"]\n[ports]\n'
+        "idle_close_s = 30\n[[ports.allow]]\nvid_pid = '2341:0043'\n"
+        "commands = ['get_temp']\n[[ports.allow]]\nport = 'COM9'\n"
+    )
+
+    async def script(app, pilot):
+        app.query_one("#name", Input).value = "Desk two"
+        await pilot.pause()
+        app.action_save()
+        await pilot.pause()
+
+    _run(tmp_path, script)
+    saved = _saved(config)
+    assert saved["idle_close_s"] == 30
+    assert saved["ports"] == [
+        {"port": "", "vid_pid": "2341:0043", "commands": ("get_temp",)},
+        {"port": "COM9", "vid_pid": "", "commands": None},
+    ]
+
+
+def test_check_lists_allowed_ports(tmp_path, capsys):
+    config = tmp_path / tui.companion.CONFIG_NAME
+    config.write_text(
+        '[server]\nname = "Desk"\nport = 8765\n[paths]\nvirtual = false\n'
+        "deny = []\n[tools]\nallow = []\n[ports]\n"
+        "[[ports.allow]]\nvid_pid = '2341:0043'\n[[ports.allow]]\nport = 'COM9'\n"
+    )
+    tui.main(["--check", "--state-dir", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert "Allowed ports: 2341:0043, COM9" in out
