@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any
 
-from agent_project.devices.constants import STATUS_BAD_ARGS
+from agent_project.devices.constants import DOC_MAX, STATUS_BAD_ARGS
 
 _SPEC_SEP = "\n"
 
@@ -80,7 +80,11 @@ def _phrase(spec: dict[str, Any]) -> str:
         detail = f"{detail}, required"
     elif "default" in spec:
         detail = f"{detail}, default {spec['default']}"
-    return f"{name} ({detail})"
+    phrase = f"{name} ({detail})"
+    doc = spec.get("doc")
+    if isinstance(doc, str) and doc.strip():
+        phrase = f"{phrase}: {' '.join(doc.split())[:DOC_MAX]}"
+    return phrase
 
 
 def _detail(spec: dict[str, Any], kind: str) -> str:

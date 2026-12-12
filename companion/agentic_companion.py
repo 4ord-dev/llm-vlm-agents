@@ -144,6 +144,7 @@ TOOL_CLASS = {
     "list_ports": "read",
     "describe_port": "act",
     "port_call": "act",
+    "port_man": "read",
 }
 _TOP_KEYS = {"server", "paths", "tools", "local_tool", "ports"}
 _SERVER_KEYS = {"name", "port"}
@@ -154,7 +155,11 @@ _LOCAL_KEYS = {"description", "argv", "params"}
 _PORT_KEYS = {"idle_close_s", "allow"}
 _PORT_ENTRY_KEYS = {"port", "vid_pid", "commands"}
 PORT_CALL = "port_call"
-SERIAL_TOOLS = ("list_ports", "describe_port", "port_call")
+PORT_MAN = "port_man"
+SERIAL_TOOLS = ("list_ports", "describe_port", "port_call", "port_man")
+DOC_MAX = 80
+MAN_MAX = 400
+NO_MANUAL = "no manual"
 IDLE_CLOSE_S = 60
 PORT_RESET_S = 2.0
 SERIAL_TIMEOUT_S = 0.1
@@ -839,6 +844,18 @@ def _parse_reply(buf: bytearray) -> dict[str, Any]:
     return parsed
 
 
+def _public_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in spec.items() if key != "man_pages"}
+
+
+def _manual_text(parsed: Any) -> str:
+    if isinstance(parsed, dict) and isinstance(parsed.get("man"), str):
+        text = " ".join(parsed["man"].split())
+        if text:
+            return text[:MAN_MAX]
+    return NO_MANUAL
+
+
 def _validate_description(parsed: dict[str, Any]) -> None:
     if not isinstance(parsed.get("name"), str) or not parsed["name"]:
         raise PortError("The description has no name.")
@@ -993,8 +1010,36 @@ class SerialHub:
         with self._lock_for(port):
             cached = self._cache.get(port)
             if isinstance(cached, dict) and not refresh:
-                return cached
+                return _public_spec(cached)
             return self._query_locked(port)
+
+    def man(self, port: str, command: str) -> dict[str, Any]:
+        """Ask `? <command>` once and reuse the page from the port cache."""
+        self._require(port)
+        if _bad_text(command):
+            raise ParamRejected("command")
+        with self._lock_for(port):
+            spec = self._cache.get(port)
+            pages = spec.get("man_pages") if isinstance(spec, dict) else None
+            if isinstance(pages, dict) and command in pages:
+                return {"name": command, "man": pages[command]}
+            parsed = self._retry_locked(
+                port,
+                lambda: self._send_locked(
+                    port, f"? {command}\n".encode(), PORT_REPLY_S
+                ),
+            )
+            text = _manual_text(parsed)
+            if not isinstance(spec, dict):
+                spec = {}
+                self._cache[port] = spec
+            stored = spec.get("man_pages")
+            if not isinstance(stored, dict):
+                stored = {}
+                spec["man_pages"] = stored
+            stored[command] = text
+            self._save_cache()
+            return {"name": command, "man": text}
 
     def call(
         self,
@@ -1476,6 +1521,13 @@ class Companion:
                 call_args,
             )
             return {"reply": parsed}
+        if command == PORT_MAN:
+            found = await asyncio.to_thread(
+                self.hub.man,
+                str(args.get("port", "")),
+                str(args.get("command", "")),
+            )
+            return {"name": found.get("name", ""), "man": found.get("man", "")}
         raise ValueError(f"{command} is not available here.")
 
     def _space(self) -> PathSpace:

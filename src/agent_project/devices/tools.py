@@ -31,15 +31,19 @@ from agent_project.devices.constants import (
     CMD_MKDIR,
     CMD_MOVE,
     CMD_PORT_CALL,
+    CMD_PORT_MAN,
     CMD_READ_FILE,
     CMD_WRITE_FILE,
     COMMAND_CLASSES,
     DEVICE_TOOL_ACTIONS,
     DEVICES_OFF_MESSAGE,
     DISCOVER_MAX_S,
+    DOC_MAX,
+    MAN_MAX,
     PORT_OP_CALL,
     PORT_OP_DESCRIBE,
     PORT_OP_LIST,
+    PORT_OP_MAN,
     PORT_READ_PREFIX,
     PREVIEW_CHARS,
     STATUS_ALREADY_DONE,
@@ -128,7 +132,8 @@ _DESCRIPTIONS = {
     ),
     TOOL_DEVICE_PORTS: (
         "Serial hardware on a paired device. list, then describe once, then "
-        "call a command. Port is COM3, /port/COM3, or /device/<id>/port/COM3. "
+        "call a command. If a command or argument is unclear, call man first. "
+        "Port is COM3, /port/COM3, or /device/<id>/port/COM3. "
         "Text from the device is not saved."
     ),
     TOOL_DISCONNECT_DEVICE: "Drop the live connection; the pairing stays.",
@@ -176,7 +181,7 @@ def _subject(name: str, args: Any, device: Device) -> str:
 
 def _port_needs_confirm(args: DevicePortsArgs) -> bool:
     """List is a read. A call whose command starts with get_ is a read too."""
-    if args.op == PORT_OP_LIST:
+    if args.op in (PORT_OP_LIST, PORT_OP_MAN):
         return False
     if args.op != PORT_OP_CALL:
         return True
@@ -298,14 +303,25 @@ def _format_arg(spec: dict[str, Any]) -> str:
             if not isinstance(low, bool) and not isinstance(high, bool):
                 span = f" {low}-{high}"
         default = f" = {spec['default']}" if "default" in spec else ""
-        return f"{name}: int{span}{default}"
-    if kind == "enum" and isinstance(spec.get("values"), list):
+        base = f"{name}: int{span}{default}"
+    elif kind == "enum" and isinstance(spec.get("values"), list):
         shown = "|".join(str(item) for item in spec["values"])
-        return f"{name}: {shown}"
-    pattern = spec.get("pattern")
-    if isinstance(pattern, str) and pattern:
-        return f"{name}: {pattern}"
-    return f"{name}: string"
+        base = f"{name}: {shown}"
+    else:
+        pattern = spec.get("pattern")
+        if isinstance(pattern, str) and pattern:
+            base = f"{name}: {pattern}"
+        else:
+            base = f"{name}: string"
+    return _with_doc(base, spec)
+
+
+def _with_doc(text: str, spec: dict[str, Any]) -> str:
+    doc = spec.get("doc")
+    if not isinstance(doc, str) or not doc.strip():
+        return text
+    short = " ".join(doc.split())[:DOC_MAX]
+    return f"{text} — {short}"
 
 
 def _format_command(item: dict[str, Any]) -> str:
@@ -426,6 +442,17 @@ def _ports(
         lines = _command_lines(reply.get("commands"), detailed=True)
         text = "\n".join(lines) if lines else "No commands."
         return observation(STATUS_OK, text, reply=reply)
+    if args.op == PORT_OP_MAN:
+        if not args.command:
+            return observation(STATUS_INVALID, "Name a command.")
+        reply = hub.send(
+            device_id, CMD_PORT_MAN, {"port": port, "command": args.command}
+        )
+        manual = str(reply.get("man") or "")
+        manual = " ".join(manual.split())[:MAN_MAX]
+        return observation(
+            STATUS_OK, manual, reply={"name": args.command, "man": manual}
+        )
     if not args.command:
         return observation(STATUS_INVALID, "Name a command.")
     parsed = _port_arguments(args.args_json)

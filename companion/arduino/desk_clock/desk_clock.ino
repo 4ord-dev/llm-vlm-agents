@@ -74,20 +74,33 @@ const char* outPtr = nullptr;  // PROGMEM-відповідь, яку відда�
 
 // Опис пристрою (англійською: це читає модель). Рядок закінчується \n.
 const char DESCRIBE[] PROGMEM =
-  "{\"name\":\"desk-clock\",\"protocol\":1,\"baud\":115200,\"commands\":["
-  "{\"name\":\"get_time\",\"args\":[],\"description\":\"Read the clock chip. Returns ISO local date-time.\"},"
-  "{\"name\":\"set_time\",\"args\":[{\"name\":\"datetime\",\"type\":\"string\",\"pattern\":\"^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$\",\"required\":true}],"
+  "{\"name\":\"desk-clock\",\"protocol\":2,\"baud\":115200,\"commands\":["
+  "{\"name\":\"get_time\",\"doc\":\"read the clock chip, ISO local time\",\"args\":[],\"description\":\"Read the clock chip. Returns ISO local date-time.\"},"
+  "{\"name\":\"set_time\",\"doc\":\"set the clock chip\",\"args\":[{\"name\":\"datetime\",\"type\":\"string\",\"pattern\":\"^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$\",\"required\":true,\"doc\":\"local time YYYY-MM-DDTHH:MM:SS, e.g. 2026-12-12T18:30:05\"}],"
   "\"description\":\"Set the clock chip. Format YYYY-MM-DDTHH:MM:SS, years 2000-2099.\"},"
-  "{\"name\":\"show\",\"args\":[{\"name\":\"text\",\"type\":\"string\",\"pattern\":\"^[0-9_-]{1,4}$\",\"required\":true},"
-  "{\"name\":\"seconds\",\"type\":\"int\",\"min\":1,\"max\":3600,\"default\":5}],"
+  "{\"name\":\"show\",\"doc\":\"show up to 4 characters\",\"args\":[{\"name\":\"text\",\"type\":\"string\",\"pattern\":\"^[0-9_-]{1,4}$\",\"required\":true,\"doc\":\"up to 4 chars 0-9 - _, _ = blank, e.g. 12_5\"},"
+  "{\"name\":\"seconds\",\"type\":\"int\",\"min\":1,\"max\":3600,\"default\":5,\"doc\":\"how long to hold the text, seconds, e.g. 5\"}],"
   "\"description\":\"Show up to 4 characters (digits, '-', '_' for a blank) for some seconds, then return to the clock. Shorter text is right-aligned.\"},"
-  "{\"name\":\"countdown\",\"args\":[{\"name\":\"minutes\",\"type\":\"int\",\"min\":1,\"max\":99,\"required\":true}],"
+  "{\"name\":\"countdown\",\"doc\":\"count down, then blink 0000\",\"args\":[{\"name\":\"minutes\",\"type\":\"int\",\"min\":1,\"max\":99,\"required\":true,\"doc\":\"timer length in minutes, 1-99, e.g. 25\"}],"
   "\"description\":\"Count down from MM00 as MMSS, then blink 0000 for 5 seconds and return to the clock.\"},"
-  "{\"name\":\"brightness\",\"args\":[{\"name\":\"level\",\"type\":\"int\",\"min\":1,\"max\":8,\"required\":true}],"
+  "{\"name\":\"brightness\",\"doc\":\"set display brightness\",\"args\":[{\"name\":\"level\",\"type\":\"int\",\"min\":1,\"max\":8,\"required\":true,\"doc\":\"brightness 1 dim to 8 full, e.g. 4\"}],"
   "\"description\":\"Display brightness, 1 dim to 8 full.\"},"
-  "{\"name\":\"mode\",\"args\":[{\"name\":\"mode\",\"type\":\"enum\",\"values\":[\"clock\"],\"required\":true}],"
+  "{\"name\":\"mode\",\"doc\":\"return to the clock\",\"args\":[{\"name\":\"mode\",\"type\":\"enum\",\"values\":[\"clock\"],\"required\":true,\"doc\":\"clock returns to the time display\"}],"
   "\"description\":\"Return to the normal clock and cancel show or countdown.\"}"
   "]}\n";
+
+const char MAN_GET_TIME[] PROGMEM =
+  "{\"name\":\"get_time\",\"man\":\"Reads the RTC. No arguments. Returns ISO local date-time and valid. Does not change the display.\"}\n";
+const char MAN_SET_TIME[] PROGMEM =
+  "{\"name\":\"set_time\",\"man\":\"Sets the RTC. datetime: local time YYYY-MM-DDTHH:MM:SS, years 2000-2099, e.g. 2026-12-12T18:30:05. Error if the format is wrong.\"}\n";
+const char MAN_SHOW[] PROGMEM =
+  "{\"name\":\"show\",\"man\":\"Shows up to 4 characters, then returns to the clock. text: up to 4 chars 0-9 - _, _ = blank, e.g. 12_5. seconds: how long to hold the text, 1-3600, default 5.\"}\n";
+const char MAN_COUNTDOWN[] PROGMEM =
+  "{\"name\":\"countdown\",\"man\":\"Counts down MMSS, then blinks 0000 for 5 seconds. minutes: timer length in minutes, 1-99, e.g. 25. Error minutes 1-99.\"}\n";
+const char MAN_BRIGHTNESS[] PROGMEM =
+  "{\"name\":\"brightness\",\"man\":\"Sets how long each digit stays lit. level: brightness 1 dim to 8 full, e.g. 4. Error level 1-8.\"}\n";
+const char MAN_MODE[] PROGMEM =
+  "{\"name\":\"mode\",\"man\":\"Returns to the clock and cancels show or countdown. mode: clock. Error mode clock.\"}\n";
 
 // ====================== індикатор ======================
 
@@ -341,9 +354,22 @@ void cmdBrightness(const char* arg) {
 
 void handleLine(char* line) {
   while (*line == ' ') line++;
-  if (line[0] == '?' && line[1] == '\0') {
-    outPtr = DESCRIBE;
-    return;
+  if (line[0] == '?') {
+    if (line[1] == '\0') {
+      outPtr = DESCRIBE;
+      return;
+    }
+    if (line[1] == ' ') {
+      const char* name = line + 2;
+      if (!strcmp(name, "get_time")) outPtr = MAN_GET_TIME;
+      else if (!strcmp(name, "set_time")) outPtr = MAN_SET_TIME;
+      else if (!strcmp(name, "show")) outPtr = MAN_SHOW;
+      else if (!strcmp(name, "countdown")) outPtr = MAN_COUNTDOWN;
+      else if (!strcmp(name, "brightness")) outPtr = MAN_BRIGHTNESS;
+      else if (!strcmp(name, "mode")) outPtr = MAN_MODE;
+      else replyError(F("no manual"));
+      return;
+    }
   }
   char* cmd = strtok(line, " ");
   char* a1 = strtok(nullptr, " ");

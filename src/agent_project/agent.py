@@ -142,7 +142,9 @@ If one file is not enough, keep looking in the store. Device files are
 first. /port and /bluetooth are reserved and empty. Serial hardware on a
 device: device_ports list, describe it once, then call its commands; use
 read_clock for the current time. To change an existing .md or .txt file,
-use write_text_file; create_document only makes new files. Cite every virtual
+use write_text_file; create_document only makes new files.
+If a device command or argument is unclear, call device_ports man before calling it.
+Cite every virtual
 path or image field you used. Stop when you can answer."""
 )
 

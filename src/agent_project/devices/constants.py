@@ -77,9 +77,14 @@ CMD_CALL_TOOL = "call_tool"
 CMD_LIST_PORTS = "list_ports"
 CMD_DESCRIBE_PORT = "describe_port"
 CMD_PORT_CALL = "port_call"
+CMD_PORT_MAN = "port_man"
 PORT_OP_LIST = "list"
 PORT_OP_DESCRIBE = "describe"
 PORT_OP_CALL = "call"
+PORT_OP_MAN = "man"
+DOC_MAX = 80
+MAN_MAX = 400
+NO_MANUAL = "no manual"
 PORT_READ_PREFIX = "get_"
 STATUS_BAD_ARGS = "bad_args"
 STATUS_ALREADY_DONE = "already_done"
@@ -105,6 +110,7 @@ COMMAND_CLASSES = {
     CMD_LIST_PORTS: CLASS_READ,
     CMD_DESCRIBE_PORT: CLASS_ACT,
     CMD_PORT_CALL: CLASS_ACT,
+    CMD_PORT_MAN: CLASS_READ,
 }
 
 # Message types

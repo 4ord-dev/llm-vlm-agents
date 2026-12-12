@@ -84,7 +84,7 @@ class DevicePortsArgs(BaseModel):
     """List, describe, or call a serial port on a paired device. Nothing is saved."""
 
     device_id: str = DEVICE_ID
-    op: Literal["list", "describe", "call"]
+    op: Literal["list", "describe", "call", "man"]
     port: str | None = Field(default=None, max_length=200)
     command: str | None = Field(default=None, max_length=64)
     args_json: str = Field(

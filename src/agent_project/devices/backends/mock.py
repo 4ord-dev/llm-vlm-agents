@@ -24,6 +24,7 @@ from agent_project.devices.constants import (
     CMD_NOTIFY,
     CMD_PING,
     CMD_PORT_CALL,
+    CMD_PORT_MAN,
     CMD_READ_FILE,
     CMD_RUN_SKILL,
     CMD_SHOW_TEXT,
@@ -60,6 +61,7 @@ PHONE_CAPS = (
     CMD_LIST_PORTS,
     CMD_DESCRIBE_PORT,
     CMD_PORT_CALL,
+    CMD_PORT_MAN,
 )
 CLOCK_PORT = "COM3"
 CLOCK_VID = "2341:0043"
@@ -108,6 +110,7 @@ CLOCK_SPEC = (
                 "min": 1,
                 "max": 99,
                 "required": True,
+                "doc": "timer length in minutes, 1-99, e.g. 25",
             }
         ],
         "description": "Count down from the given minutes.",
@@ -310,6 +313,8 @@ class MockBackend:
             return self._describe_port(str(args.get("port", "")))
         if command == CMD_PORT_CALL:
             return self._port_call(args)
+        if command == CMD_PORT_MAN:
+            return self._port_man(args)
         return {"delivered": True}
 
     def _mode(self, device: Device) -> str:
@@ -426,6 +431,18 @@ class MockBackend:
         if command == "get_time":
             return {"ok": True, "time": self.clock["time"], "valid": True}
         return {"ok": True, "command": command}
+
+    def _port_man(self, args: dict[str, Any]) -> dict[str, Any]:
+        command = str(args.get("command", ""))
+        known = {str(item["name"]): item for item in CLOCK_SPEC}
+        spec = known.get(command)
+        if spec is None:
+            return {"name": command, "man": "no manual"}
+        parts = [str(spec.get("description", ""))]
+        for arg in spec.get("args", []):
+            if isinstance(arg, dict) and arg.get("doc"):
+                parts.append(f"{arg['name']}: {arg['doc']}")
+        return {"name": command, "man": " ".join(part for part in parts if part)}
 
     async def close(self) -> None:
         self.closed = True

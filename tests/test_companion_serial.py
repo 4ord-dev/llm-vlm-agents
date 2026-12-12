@@ -195,6 +195,12 @@ class FakeSerial:
             return b"{" + b"x" * (companion.PORT_TEXT_MAX + 8) + b"\n"
         if data == b"?\n":
             return (json.dumps(DESCRIBE) + "\n").encode("utf-8")
+        if data.startswith(b"? "):
+            if FakeSerial.mode == "v1":
+                return b'{"ok": false, "error": "unknown"}\n'
+            name = data.decode("utf-8").strip()[2:]
+            page = {"name": name, "man": "timer length in minutes, 1-99, e.g. 25"}
+            return (json.dumps(page) + "\n").encode("utf-8")
         text = data.decode("utf-8").strip()
         if text == "get_time":
             body = {"ok": True, "time": "2026-12-12T18:30:05", "valid": True}
@@ -454,3 +460,22 @@ def test_signed_describe_returns_the_name(tmp_path: Path, monkeypatch) -> None:
     names = [item["name"] for item in listed["body"]["tools"]]
     assert names.count("list_ports") == 1
     assert "describe_port" in names and "port_call" in names
+
+
+def test_man_caches_and_a_v1_device_has_no_manual(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _install(monkeypatch, _ports())
+    hub = _hub(tmp_path, _allow_com3())
+    first = hub.man("COM3", "countdown")
+    assert first["man"] == "timer length in minutes, 1-99, e.g. 25"
+    writes = FakeSerial.opened[0].writes
+    assert writes.count(b"? countdown\n") == 1
+    second = hub.man("COM3", "countdown")
+    assert second == first
+    assert writes.count(b"? countdown\n") == 1
+    stored = json.loads((tmp_path / "state" / "ports-cache.json").read_text())
+    assert stored["COM3"]["man_pages"]["countdown"] == first["man"]
+    FakeSerial.mode = "v1"
+    missing = hub.man("COM3", "brightness")
+    assert missing["man"] == "no manual"

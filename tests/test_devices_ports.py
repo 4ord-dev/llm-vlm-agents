@@ -317,11 +317,42 @@ def test_bad_args_skip_the_prompt_and_a_repeat_is_already_done(
     assert statuses == ["bad_args", "ok", "already_done"]
     assert "seconds" in tools[0]["payload"]["text"]
     assert "minutes" in tools[0]["payload"]["text"]
+    assert "timer length in minutes" in tools[0]["payload"]["text"]
     assert asked == ["device_ports"]
     sent = [item for item in hub.backend.delivered if item[1] == "port_call"]
     assert len(sent) == 1
     assert sent[0][2]["args"] == {"minutes": 1}
     assert hub.backend.clock["countdown"] == 1
+
+
+def test_man_is_a_read_and_an_unknown_command_has_no_manual(hub: DeviceHub) -> None:
+    _pair(hub)
+    hub.backend.delivered.clear()
+    found = _call(
+        hub,
+        LEVEL_ASK,
+        {
+            "device_id": PHONE,
+            "op": "man",
+            "port": "COM3",
+            "command": "countdown",
+        },
+    )
+    assert found.status == STATUS_OK
+    assert "timer length in minutes" in found.text
+    missing = _call(
+        hub,
+        LEVEL_ASK,
+        {
+            "device_id": PHONE,
+            "op": "man",
+            "port": "COM3",
+            "command": "nope",
+        },
+    )
+    assert missing.status == STATUS_OK
+    assert "no manual" in missing.text
+    assert not any(item[1] == "port_call" for item in hub.backend.delivered)
 
 
 def test_set_time_without_datetime_names_the_format(hub: DeviceHub) -> None:
