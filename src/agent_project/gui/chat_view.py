@@ -421,6 +421,8 @@ class ChatTranscript(QScrollArea):
                     )
                 for line in _string_list(turn.get("grants")):
                     self.add_system_line(line)
+                for line in _string_list(turn.get("notices")):
+                    self.add_system_line(line)
                 if answer:
                     self.add_agent(
                         answer,

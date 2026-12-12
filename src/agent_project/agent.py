@@ -1,6 +1,7 @@
 """One agent loop: goal, tool, observation, next step or a cited answer."""
 
 import json
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -16,8 +17,10 @@ from agent_project.consts import (
     CORPUS_VIRTUAL_ROOT,
     DEFAULT_MOUNT_VIRTUAL,
     DENIED_BY_OWNER,
+    DONE_CLAIM_WORDS,
     FINISH_LENGTH,
     GOAL_PREFIX,
+    HONESTY_LINE,
     INVALID_REPEAT_LIMIT,
     MAX_ATTACHED_IMAGES,
     MAX_MODEL_STEPS,
@@ -32,11 +35,16 @@ from agent_project.consts import (
     NOT_EXECUTED_MESSAGE,
     PARALLEL_ACTION_LINE,
     REFUSAL_STOP_LIMIT,
+    SAME_ERROR_NOTE,
+    SAME_ERROR_NOTE_AT,
+    SAME_ERROR_STOP_AT,
+    SENSITIVITY_READ,
     SINGLE_ACTION_LINE,
     STATUS_CONFIRMATION_REQUIRED,
     STATUS_DENIED,
     STATUS_INVALID,
     STATUS_NOT_EXECUTED,
+    STATUS_OK,
     STATUS_UNSUPPORTED,
     STOP_CANCELLED,
     STOP_COMPLETED,
@@ -49,6 +57,7 @@ from agent_project.consts import (
     STOP_MESSAGES,
     STOP_REPEATED_TOOLS,
     TOOL_ACTIONS,
+    TOOL_SENSITIVITY,
     TOOL_SHOW_WIDGET,
     TRUNCATED_CALL_MESSAGE,
     WIDGET_HELP_INVALID_LIMIT,
@@ -57,7 +66,13 @@ from agent_project.consts import (
     WIDGET_RENDERED_EXAMPLE,
     WIDGET_RETRY_STOPPED,
 )
-from agent_project.devices.constants import DEVICE_TOOL_ACTIONS
+from agent_project.devices.constants import (
+    DEVICE_TOOL_ACTIONS,
+    PORT_OP_CALL,
+    PORT_OP_LIST,
+    PORT_READ_PREFIX,
+    TOOL_DEVICE_PORTS,
+)
 from agent_project.interactive import reset_interactive_count
 from agent_project.llm import ModelClient, image_part, profile_of
 from agent_project.mounts import Store, StorePathError
@@ -126,7 +141,8 @@ If one file is not enough, keep looking in the store. Device files are
 /device/<device_id>/<path>, e.g. /device/dev-1/home/...; ask device_tools
 first. /port and /bluetooth are reserved and empty. Serial hardware on a
 device: device_ports list, describe it once, then call its commands; use
-read_clock for the current time. Cite every virtual
+read_clock for the current time. To change an existing .md or .txt file,
+use write_text_file; create_document only makes new files. Cite every virtual
 path or image field you used. Stop when you can answer."""
 )
 
@@ -153,6 +169,8 @@ class AgentResult:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     elapsed_s: float = 0.0
+    system_line: str = ""
+    tool_summary: str = ""
 
     @property
     def total_tokens(self) -> int:
@@ -180,6 +198,10 @@ class _Run:
     failed_calls: dict[tuple[str, str], int] = field(default_factory=dict)
     last_error: str = ""
     refusals: int = 0
+    error_counts: dict[tuple[str, str], int] = field(default_factory=dict)
+    tool_log: list[tuple[str, str]] = field(default_factory=list)
+    changed: bool = False
+    halt_error: str = ""
 
     @property
     def total_tokens(self) -> int:
@@ -192,9 +214,12 @@ class _Run:
     def stop(self, reason: str) -> AgentResult:
         return self.finish(STOP_MESSAGES[reason], reason)
 
-    def finish(self, answer: str, reason: str) -> AgentResult:
+    def finish(
+        self, answer: str, reason: str, system_line: str = ""
+    ) -> AgentResult:
         if self.notice:
             answer = f"{self.notice}\n\n{answer}"
+        summary = "; ".join(f"{name} {status}" for name, status in self.tool_log)
         self.messages.append({"role": "assistant", "content": answer})
         if self.log is not None:
             self.log.report_stop(reason, self.steps, self.cost_usd)
@@ -224,6 +249,8 @@ class _Run:
             prompt_tokens=self.prompt_tokens,
             completion_tokens=self.completion_tokens,
             elapsed_s=self.elapsed_s,
+            system_line=system_line,
+            tool_summary=summary,
         )
 
 
@@ -471,7 +498,7 @@ def run_agent(
             answer = (result.get("text") or "").strip()
             if not answer:
                 return run.stop(STOP_EMPTY_REPLY)
-            return run.finish(answer, STOP_COMPLETED)
+            return run.finish(answer, STOP_COMPLETED, _honesty_line(answer, run))
 
         if result.get("finish_reason") == FINISH_LENGTH:
             _refuse_truncated(result, tool_calls, run)
@@ -502,6 +529,11 @@ def run_agent(
                 client,
                 max_steps,
             )
+            if run.halt_error:
+                return run.finish(
+                    STOP_FAILING_CALL.format(error=run.halt_error),
+                    STOP_REPEATED_TOOLS,
+                )
         if run.refusals >= REFUSAL_STOP_LIMIT:
             return run.finish(
                 STOP_FAILING_CALL.format(error=run.last_error), STOP_REPEATED_TOOLS
@@ -648,6 +680,68 @@ def _call_key(call: dict[str, Any], arguments: Any) -> tuple[str, str]:
     return call["name"], canonical
 
 
+def _error_text(result: ToolObservation) -> str:
+    try:
+        message = str(json.loads(result.text).get("message", result.text))
+    except (ValueError, AttributeError):
+        message = result.text
+    return message
+
+
+def _record_outcome(
+    call: dict[str, Any], arguments: Any, result: ToolObservation, run: _Run
+) -> None:
+    """Count a repeated error, and remember whether this turn changed anything."""
+    run.tool_log.append((call["name"], result.status))
+    if result.status == STATUS_OK and _changes_state(call["name"], arguments):
+        run.changed = True
+    if result.status in (STATUS_OK, STATUS_CONFIRMATION_REQUIRED):
+        return
+    message = _error_text(result)
+    key = (call["name"], message)
+    count = run.error_counts.get(key, 0) + 1
+    run.error_counts[key] = count
+    if count == SAME_ERROR_NOTE_AT:
+        run.messages.append(
+            {"role": "user", "content": SAME_ERROR_NOTE.format(error=message)}
+        )
+    if count >= SAME_ERROR_STOP_AT:
+        run.halt_error = message
+
+
+def _changes_state(name: str, arguments: Any) -> bool:
+    if TOOL_SENSITIVITY.get(name, SENSITIVITY_READ) != SENSITIVITY_READ:
+        return True
+    if name != TOOL_DEVICE_PORTS:
+        return False
+    try:
+        raw = json.loads(arguments) if isinstance(arguments, str) else arguments
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(raw, dict) or raw.get("op") == PORT_OP_LIST:
+        return False
+    if raw.get("op") == PORT_OP_CALL and str(raw.get("command") or "").startswith(
+        PORT_READ_PREFIX
+    ):
+        return False
+    return True
+
+
+def _honesty_line(answer: str, run: _Run) -> str:
+    """A done-claim with no successful change is not left standing alone."""
+    if run.changed or not _claims_done(answer):
+        return ""
+    return HONESTY_LINE
+
+
+def _claims_done(answer: str) -> bool:
+    folded = answer.casefold()
+    return any(
+        re.search(rf"\b{re.escape(word)}\b", folded) is not None
+        for word in DONE_CLAIM_WORDS
+    )
+
+
 def _failed_twice(call: dict[str, Any], arguments: Any, run: _Run) -> bool:
     return run.failed_calls.get(_call_key(call, arguments), 0) >= INVALID_REPEAT_LIMIT
 
@@ -766,6 +860,7 @@ def _run_tool_call(
     run.messages.append(
         {"role": "tool", "tool_call_id": call["id"], "content": result.text}
     )
+    _record_outcome(call, arguments, result, run)
     attached_image = None
     if result.image_host_path is not None:
         attached_image = result.virtual_path or "image"

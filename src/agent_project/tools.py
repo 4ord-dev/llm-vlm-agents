@@ -46,6 +46,7 @@ from agent_project.consts import (
     TOOL_UPDATE_MCP_SERVER,
     TOOL_UPDATE_NOTE,
     TOOL_WIDGET_HELP,
+    TOOL_WRITE_TEXT_FILE,
     WIDGET_NO_KEYS_NOTE,
 )
 from agent_project.corpus_tool import ask_corpus
@@ -102,6 +103,7 @@ from agent_project.models import (
     UpdateMcpServerArgs,
     UpdateNoteArgs,
     WidgetHelpArgs,
+    WriteTextFileArgs,
 )
 from agent_project.mounts import Store, StorePathError
 from agent_project.note_drawer import (
@@ -126,7 +128,12 @@ from agent_project.widget_check import (
     validate_spec,
 )
 from agent_project.widget_help import help_text, load_example
-from agent_project.write_tools import create_file, delete_file, rename_file
+from agent_project.write_tools import (
+    create_file,
+    delete_file,
+    rename_file,
+    write_text_file,
+)
 
 TOOL_SPECS: list[dict[str, Any]] = [
     openai.pydantic_function_tool(
@@ -176,6 +183,15 @@ TOOL_SPECS: list[dict[str, Any]] = [
         CreateFileArgs,
         name=TOOL_CREATE_FILE,
         description="Create a new text file at a virtual path if it does not exist.",
+    ),
+    openai.pydantic_function_tool(
+        WriteTextFileArgs,
+        name=TOOL_WRITE_TEXT_FILE,
+        description=(
+            "Change an existing .md or .txt file. append adds text; "
+            "replace overwrites it and keeps a .bak. create_document "
+            "only makes new .docx files."
+        ),
     ),
     openai.pydantic_function_tool(
         RenameFileArgs,
@@ -430,6 +446,11 @@ def execute_tool(
         if name == TOOL_CREATE_FILE:
             args = _parse_args(CreateFileArgs, arguments)
             return create_file(store, args.path, args.body)
+        if name == TOOL_WRITE_TEXT_FILE:
+            args = _parse_args(WriteTextFileArgs, arguments)
+            return write_text_file(
+                store, args.path, args.content, args.mode, confirm, checks
+            )
         if name == TOOL_RENAME_FILE:
             args = _parse_args(RenameFileArgs, arguments)
             return rename_file(store, args.path, args.new_path)

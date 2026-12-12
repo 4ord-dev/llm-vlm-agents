@@ -98,6 +98,24 @@ class CreateFileArgs(BaseModel):
     )
 
 
+class WriteTextFileArgs(BaseModel):
+    """Append to or replace an existing .md or .txt file."""
+
+    path: str = Field(
+        min_length=1,
+        max_length=MAX_VIRTUAL_PATH_CHARS,
+        description="Virtual path of an existing .md or .txt file.",
+    )
+    content: str = Field(
+        min_length=1,
+        max_length=MAX_FILE_BODY_CHARS,
+        description="Text to append, or the full new text when mode is replace.",
+    )
+    mode: Literal["append", "replace"] = Field(
+        description="append adds text. replace overwrites the file and keeps a .bak.",
+    )
+
+
 class RenameFileArgs(BaseModel):
     """Rename a mounted file to another virtual path."""
 

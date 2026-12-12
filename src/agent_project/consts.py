@@ -282,6 +282,11 @@ TOOL_READ_FILE = "read_file"
 TOOL_INSPECT_IMAGE = "inspect_image"
 TOOL_IMAGE_FACTS = "image_facts"
 TOOL_CREATE_FILE = "create_file"
+TOOL_WRITE_TEXT_FILE = "write_text_file"
+WRITE_TEXT_SUFFIXES = (".md", ".txt")
+WRITE_MODE_APPEND = "append"
+WRITE_MODE_REPLACE = "replace"
+BAK_SUFFIX = ".bak"
 TOOL_RENAME_FILE = "rename_file"
 TOOL_DELETE_FILE = "delete_file"
 TOOL_RUN_SHELL = "run_shell"
@@ -340,6 +345,7 @@ TOOL_ACTIONS = {
     TOOL_EDIT_DOCUMENT: ACTION_OVERWRITE,
     TOOL_WRITE_CELLS: ACTION_OVERWRITE,
     TOOL_ADD_SHEET: ACTION_OVERWRITE,
+    TOOL_WRITE_TEXT_FILE: ACTION_OVERWRITE,
 }
 CONFIRM_BLOCK_MESSAGE = "Python blocked {tool} until the owner confirms."
 DENIED_BY_OWNER = (
@@ -365,6 +371,7 @@ TOOL_SENSITIVITY = {
     TOOL_EXTRACT_FRAMES: SENSITIVITY_REVERSIBLE,
     TOOL_ASK_CORPUS: SENSITIVITY_READ,
     TOOL_CREATE_FILE: SENSITIVITY_REVERSIBLE,
+    TOOL_WRITE_TEXT_FILE: SENSITIVITY_SENSITIVE,
     TOOL_RENAME_FILE: SENSITIVITY_REVERSIBLE,
     TOOL_DELETE_FILE: SENSITIVITY_SENSITIVE,
     TOOL_RUN_SHELL: SENSITIVITY_SENSITIVE,
@@ -429,6 +436,21 @@ CALL_FAILED_TWICE = (
 )
 STOP_FAILING_CALL = (
     "Stopped: the same call kept failing and I could not fix it. Last error: {error}"
+)
+SAME_ERROR_NOTE_AT = 2
+SAME_ERROR_STOP_AT = 3
+SAME_ERROR_NOTE = "{error} Change the arguments or tell the user it failed."
+HONESTY_LINE = "Жодних змін не виконано в цьому кроці."
+DONE_CLAIM_WORDS = (
+    "встановлено",
+    "створено",
+    "оновлено",
+    "додано",
+    "updated",
+    "created",
+    "added",
+    "set",
+    "zapisano",
 )
 STOP_EMPTY_REPLY = "empty_reply"
 STOP_MAX_TOKENS = "max_tokens"

@@ -15,6 +15,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
     QInputDialog,
+    QLabel,
     QMessageBox,
     QPushButton,
 )
@@ -23,6 +24,7 @@ from agent_project.consts import (  # noqa: E402
     AGENTIC_HOME_ENV,
     GUI_INTERNAL_ERROR,
     GUI_PROVIDER_LABELS,
+    HONESTY_LINE,
     TOOL_READ_FILE,
 )
 from agent_project.gui import app as gui_app  # noqa: E402
@@ -76,6 +78,18 @@ def _wait_for(qapp, condition) -> None:
 
 def _bubbles(window: AgenticWindow, kind: str) -> list[ChatBubble]:
     return [b for b in window.findChildren(ChatBubble) if b.objectName() == kind]
+
+
+def _layout_labels(log) -> list[QLabel]:
+    labels: list[QLabel] = []
+    layout = log._layout
+    for index in range(layout.count()):
+        widget = layout.itemAt(index).widget()
+        if isinstance(widget, QLabel):
+            labels.append(widget)
+        elif widget is not None:
+            labels.extend(widget.findChildren(QLabel))
+    return labels
 
 
 def _layout_panels(log) -> list[gui_app.ActivityPanel]:
@@ -440,3 +454,32 @@ def test_the_welcome_screen_fades_in_only_once(qapp, monkeypatch) -> None:
     state.show()
     assert len(calls) == 1
     state.deleteLater()
+
+
+def test_a_done_claim_without_work_stays_in_the_chat(qapp, make_window) -> None:
+    window = make_window(
+        [
+            {
+                "text": "I have updated draft.md.",
+                "tool_calls": [],
+                "usage": {"cost": 0},
+            }
+        ]
+    )
+    window._prompt.setText("add a chapter")
+    window._send()
+
+    def shown() -> bool:
+        return any(
+            label.objectName() == "system-line" and label.text() == HONESTY_LINE
+            for label in window.findChildren(QLabel)
+        )
+
+    _wait_for(qapp, shown)
+    saved = window._chat.session["turns"][0]
+    assert saved["notices"] == [HONESTY_LINE]
+    window._log.replay(window._chat.session["turns"], [])
+    assert any(
+        label.objectName() == "system-line" and label.text() == HONESTY_LINE
+        for label in _layout_labels(window._log)
+    )

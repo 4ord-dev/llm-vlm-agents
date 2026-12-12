@@ -274,6 +274,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._print_cards: dict[str, PrintCard] = {}
         self._grant_cards: list[GrantCard] = []
         self._grant_lines: list[str] = []
+        self._notice_line = ""
         self._print_records: dict[str, dict] = {}
         use_catalog(self._chat.scope.mcp_catalog())
         self._voice = VoiceControl(self)
@@ -766,6 +767,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._turn_saved = False
         self._print_records = {}
         self._grant_lines = []
+        self._notice_line = ""
         self._activity = self._log.add_activity()
         self._step_rows = []
         self._run_started = time.monotonic()
@@ -949,6 +951,9 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
     def _show_answer(self, result: AgentResult) -> None:
         self._cosmetic_failed = False
         self._finish_run(result.steps, answered=bool(result.answer.strip()))
+        self._notice_line = result.system_line
+        if result.system_line:
+            self._log.add_system_line(result.system_line)
         self._cosmetic(
             self._log.add_agent,
             result.answer,
@@ -1014,6 +1019,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             turn["elapsed_s"] = self._elapsed()
         if self._grant_lines:
             turn["grants"] = list(self._grant_lines)
+        if self._notice_line:
+            turn["notices"] = [self._notice_line]
         turns.append(turn)
         self._chat.session["turns"] = turns
         self._chat.save()

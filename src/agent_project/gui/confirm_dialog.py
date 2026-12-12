@@ -22,6 +22,7 @@ from agent_project.consts import (
     TOOL_SET_DESK_MCP,
     TOOL_UPDATE_MCP_SERVER,
     TOOL_UPDATE_NOTE,
+    TOOL_WRITE_TEXT_FILE,
     TRANSLUCENCY_AUTO,
 )
 from agent_project.devices.constants import TOOL_DEVICE_PORTS
@@ -38,6 +39,7 @@ _ACTION_TEXT = {
     TOOL_SET_DESK_MCP: "Switch the local desk MCP server (opens or closes a port).",
     TOOL_CALL_MCP_TOOL: "Call a tool on another MCP server.",
     TOOL_DEVICE_PORTS: "Send one serial command to a paired device.",
+    TOOL_WRITE_TEXT_FILE: "Replace the text of an existing .md or .txt file.",
 }
 _SUBJECT_LABEL = {
     TOOL_RUN_SHELL: "Folder and exact command",
