@@ -88,7 +88,9 @@ def test_commands_differ_per_system_and_never_use_uv_run_python(qapp) -> None:
     assert unix[1].startswith("uv run companion/agentic_companion.py")
     assert "powershell" in windows[0] and "powershell" not in unix[0]
     for system in SYSTEMS:
-        assert "uv run python" not in commands_for(system)[1]
+        launch = commands_for(system)[1]
+        assert "uv run python" not in launch
+        assert "--simulate" not in launch
 
 
 def test_help_has_install_service_and_show_code_per_system(qapp) -> None:

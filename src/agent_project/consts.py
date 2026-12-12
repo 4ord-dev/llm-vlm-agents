@@ -1107,11 +1107,10 @@ GUI_DEVICES_EMPTY_BODY = (
 )
 COMPANION_NAME_PLACEHOLDER = "My device"
 COMPANION_LAUNCH_COMMAND = (
-    f'uv run companion/agentic_companion.py --name "{COMPANION_NAME_PLACEHOLDER}" '
-    "--simulate"
+    f'uv run companion/agentic_companion.py --name "{COMPANION_NAME_PLACEHOLDER}"'
 )
 COMPANION_LAUNCH_COMMAND_WINDOWS = (
-    f'uv run .\\agentic_companion.py --name "{COMPANION_NAME_PLACEHOLDER}" --simulate'
+    f'uv run .\\agentic_companion.py --name "{COMPANION_NAME_PLACEHOLDER}"'
 )
 COMPANION_INSTALL_UV_UNIX = "curl -LsSf https://astral.sh/uv/install.sh | sh"
 COMPANION_INSTALL_UV_WINDOWS = (

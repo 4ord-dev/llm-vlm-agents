@@ -52,6 +52,23 @@ MAX_FRAME = 65_536
 TITLE_MAX = 120
 TEXT_MAX = 500
 SKILL_TIMEOUT_S = 10
+NOTIFY_TITLE_ENV = "AGENTIC_TITLE"
+NOTIFY_TEXT_ENV = "AGENTIC_TEXT"
+BALLOON_TIP_MS = 6000
+BALLOON_SLEEP_S = 6
+WINDOWS_CREATE_NO_WINDOW = 0x08000000
+WINDOWS_BALLOON = (
+    "Add-Type -AssemblyName System.Windows.Forms; "
+    "Add-Type -AssemblyName System.Drawing; "
+    "$icon = New-Object System.Windows.Forms.NotifyIcon; "
+    "$icon.Icon = [System.Drawing.SystemIcons]::Information; "
+    "$icon.Visible = $true; "
+    f"$icon.ShowBalloonTip({BALLOON_TIP_MS}, "
+    f"$env:{NOTIFY_TITLE_ENV}, $env:{NOTIFY_TEXT_ENV}, "
+    "[System.Windows.Forms.ToolTipIcon]::Info); "
+    f"Start-Sleep -Seconds {BALLOON_SLEEP_S}; "
+    "$icon.Dispose()"
+)
 OUTPUT_MAX = 2000
 HKDF_INFO = b"agentic-pair-v1"
 PROOF_CLIENT = b"pair-client"
@@ -519,6 +536,44 @@ def new_code() -> str:
     return "".join(secrets.choice("0123456789") for _ in range(CODE_DIGITS))
 
 
+def notify_argv(system: str, title: str, text: str) -> tuple[list[str], dict[str, str]]:
+    """How to show one notification. On Windows the words travel only in the env."""
+    if system == "Darwin":
+        return (
+            [
+                "osascript",
+                "-e",
+                "on run argv",
+                "-e",
+                "display notification (item 2 of argv) with title (item 1 of argv)",
+                "-e",
+                "end run",
+                title,
+                text,
+            ],
+            {},
+        )
+    if system == "Linux":
+        return (["notify-send", title, text], {})
+    return (
+        [
+            "powershell",
+            "-NoProfile",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            WINDOWS_BALLOON,
+        ],
+        {NOTIFY_TITLE_ENV: title, NOTIFY_TEXT_ENV: text},
+    )
+
+
+def _notify_flags(system: str) -> int:
+    if system != "Windows":
+        return 0
+    return int(getattr(subprocess, "CREATE_NO_WINDOW", WINDOWS_CREATE_NO_WINDOW))
+
+
 def banner(lines: list[str]) -> None:
     width = max(len(line) for line in lines) + 4
     print("+" + "-" * width + "+")
@@ -764,7 +819,9 @@ class Companion:
             await asyncio.to_thread(self.notify, title, text)
             return {"delivered": True}
         if command == "show_text":
-            banner([f"Message for {self.name}:", text])
+            title = f"Message for {self.name}"
+            banner([f"{title}:", text])
+            await asyncio.to_thread(self.notify, title, text)
             return {"delivered": True}
         if command == "clipboard_get":
             return {"text": (await asyncio.to_thread(self._clipboard_get))[:TEXT_MAX]}
@@ -895,26 +952,17 @@ class Companion:
             banner([f"[SIM] {title}", text])
             return
         system = platform.system()
-        if system == "Darwin":
-            script = [
-                "osascript",
-                "-e",
-                "on run argv",
-                "-e",
-                "display notification (item 2 of argv) with title (item 1 of argv)",
-                "-e",
-                "end run",
-                title,
-                text,
-            ]
-        elif system == "Linux":
-            script = ["notify-send", title, text]
-        else:
-            banner([title, text])
-            return
+        argv, extra = notify_argv(system, title, text)
         try:
-            subprocess.run(script, check=True, timeout=SKILL_TIMEOUT_S)
-        except (OSError, subprocess.SubprocessError):
+            subprocess.run(
+                argv,
+                check=True,
+                timeout=SKILL_TIMEOUT_S,
+                env={**os.environ, **extra} if extra else None,
+                creationflags=_notify_flags(system),
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"notify failed: {exc}", file=sys.stderr)
             banner([title, text])
 
     def _clipboard_get(self) -> str:

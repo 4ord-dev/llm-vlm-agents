@@ -283,12 +283,52 @@ def test_default_skills_file_follows_the_system(monkeypatch) -> None:
     assert skills["say-hello"]["argv"][:2] == ["cmd", "/c"]
 
 
-def test_notify_on_windows_prints_instead_of_failing(tmp_path, monkeypatch, capsys):
+def test_notify_argv_keeps_quotes_and_substitutions_out_of_the_script() -> None:
+    nasty = 'say "hi" $(rm -rf /)'
+    windows, env = companion_module.notify_argv("Windows", "Title", nasty)
+    assert nasty not in " ".join(windows)
+    assert env[companion_module.NOTIFY_TEXT_ENV] == nasty
+    assert windows[:5] == [
+        "powershell",
+        "-NoProfile",
+        "-WindowStyle",
+        "Hidden",
+        "-Command",
+    ]
+    mac, mac_env = companion_module.notify_argv("Darwin", "Title", nasty)
+    assert mac[0] == "osascript" and nasty in mac and mac_env == {}
+    linux, linux_env = companion_module.notify_argv("Linux", "Title", nasty)
+    assert linux == ["notify-send", "Title", nasty]
+    assert linux_env == {}
+
+
+def test_notify_falls_back_to_the_banner_when_notify_fails(
+    tmp_path, monkeypatch, capsys
+):
     monkeypatch.setattr(companion_module.platform, "system", lambda: "Windows")
+
+    def boom(*_args, **_kwargs):
+        raise OSError("powershell missing")
+
+    monkeypatch.setattr(companion_module.subprocess, "run", boom)
     companion = _companion(tmp_path)
     companion.simulate = False
     companion.notify("Title", "Body")
-    assert "Body" in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert "Body" in captured.out
+    assert "notify failed" in captured.err
+
+
+def test_show_text_notifies_and_still_prints(tmp_path, monkeypatch, capsys) -> None:
+    companion = _companion(tmp_path)
+    seen: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        companion, "notify", lambda title, text: seen.append((title, text))
+    )
+    sent = asyncio.run(companion._run("show_text", {"text": "hello"}))
+    assert sent == {"delivered": True}
+    assert seen == [(f"Message for {companion.name}", "hello")]
+    assert "hello" in capsys.readouterr().out
 
 
 def test_advertise_ip_option_is_parsed() -> None:
