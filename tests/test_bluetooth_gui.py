@@ -12,6 +12,7 @@ from agent_project.bluetooth.constants import AUTH_DENIED, MOCK_LED_ADDRESS
 from agent_project.bluetooth.ids import device_id
 from agent_project.bluetooth.models import BleDevice, ClassicDevice
 from agent_project.bluetooth.service import BluetoothService
+from agent_project.consts import GUI_SIM_DEVICES_ENV
 from agent_project.gui import motion
 from agent_project.gui.bluetooth_panel import (
     BluetoothPanel,
@@ -172,6 +173,21 @@ def test_denied_scan_shows_the_fix_it_hint(qapp, tmp_path) -> None:
     _settle()
     assert not panel.hint.isHidden()
     assert "System Settings" in panel.hint.text()
+
+
+def test_simulated_menu_is_hidden_without_the_env(qapp, tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv(GUI_SIM_DEVICES_ENV, raising=False)
+    panel, _service = _panel(tmp_path)
+    assert panel.more_button.isHidden()
+
+
+def test_simulated_menu_shows_and_still_switches(qapp, tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv(GUI_SIM_DEVICES_ENV, "1")
+    panel, _service = _panel(tmp_path)
+    assert not panel.more_button.isHidden()
+    panel.simulated_action.setChecked(False)
+    _settle()
+    assert panel.simulated_action.isChecked() is False
 
 
 def test_simulated_switch_calls_back_and_clears_results(qapp, tmp_path) -> None:

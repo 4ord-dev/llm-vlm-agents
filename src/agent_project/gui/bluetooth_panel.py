@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from typing import Any
 
@@ -52,6 +53,7 @@ from agent_project.consts import (
     GUI_BT_STOP_LABEL,
     GUI_BT_UNNAMED_ROW,
     GUI_SIM_BADGE,
+    GUI_SIM_DEVICES_ENV,
 )
 from agent_project.gui.activity_bar import ActivityBar
 from agent_project.gui.background import run_in_background
@@ -142,6 +144,7 @@ class BluetoothPanel(QWidget):
         self.simulated_action.setChecked(simulated())
         self.simulated_action.toggled.connect(self._toggle_simulated)
         self.more_button.clicked.connect(self._show_menu)
+        self.more_button.setVisible(bool(os.environ.get(GUI_SIM_DEVICES_ENV)))
         top.addWidget(self.more_button)
         outer.addLayout(top)
         self.spinner = ActivityBar()
@@ -168,6 +171,8 @@ class BluetoothPanel(QWidget):
         self.refresh()
 
     def _show_menu(self) -> None:
+        if not os.environ.get(GUI_SIM_DEVICES_ENV):
+            return
         menu = GlassMenu(self)
         menu.addAction(self.simulated_action)
         menu.exec(self.more_button.mapToGlobal(self.more_button.rect().bottomLeft()))
