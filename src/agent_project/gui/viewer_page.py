@@ -12,6 +12,8 @@ from agent_project.files.viewer import (
     OpenFile,
 )
 from agent_project.gui.code_editor import CodeEditor
+from agent_project.gui.conflict_bar import ConflictBar
+from agent_project.gui.live_diff import LiveDiff
 from agent_project.gui.panels import GlassPanel
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.viewer_body import build_body
@@ -28,6 +30,8 @@ class ViewerPage(QWidget):
         super().__init__()
         self._body: QWidget | None = None
         self._edit: CodeEditor | None = None
+        self._live: LiveDiff | None = None
+        self._shown: OpenFile | None = None
         self._line_numbers = False
         self._top = 0
         self._bottom = 0
@@ -43,6 +47,8 @@ class ViewerPage(QWidget):
         self._box_layout.setContentsMargins(inner, inner, inner, inner)
         self._box_layout.setSpacing(TOKENS.spacing.sm)
         self._box_layout.addLayout(header)
+        self.conflict_bar = ConflictBar()
+        self._box_layout.addWidget(self.conflict_bar)
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(self._margin())
         self._layout.addWidget(self.box)
@@ -76,6 +82,7 @@ class ViewerPage(QWidget):
         self._edit = CodeEditor()
         self._edit.load(text)
         self._edit.set_line_numbers(self._line_numbers)
+        self._live = LiveDiff(self._edit)
         self._edit.document().modificationChanged.connect(self.modified_changed)
         self.show_mode(opened)
 
@@ -84,6 +91,7 @@ class ViewerPage(QWidget):
         edit = self._edit
         if edit is None:
             return
+        self._shown = opened
         editing = opened.mode == MODE_EDITING
         source = opened.kind == FILE_MARKDOWN and not editing
         before = self._body
@@ -111,6 +119,17 @@ class ViewerPage(QWidget):
             return None
         return self._edit.toPlainText()
 
+    def apply_text(self, text: str) -> None:
+        """Bring the buffer to `text`, clean, playing the change if it can be seen."""
+        if self._live is None or self._edit is None:
+            return
+        self._live.apply(text)
+        if self._body is not self._edit and self._shown is not None:
+            self.show_mode(self._shown)
+
+    def live_running(self) -> bool:
+        return self._live is not None and self._live.running()
+
     def mark_clean(self) -> None:
         """The buffer is what is on disk now."""
         if self._edit is not None:
@@ -120,7 +139,10 @@ class ViewerPage(QWidget):
         return self._body
 
     def clear(self) -> None:
+        self.conflict_bar.close_bar()
         self._release_body()
+        self._live = None
+        self._shown = None
         if self._edit is None:
             return
         self._edit.document().modificationChanged.disconnect(self.modified_changed)

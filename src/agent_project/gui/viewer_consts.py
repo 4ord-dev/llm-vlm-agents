@@ -37,3 +37,16 @@ SAVE_NO_BASELINE = "That file cannot be saved right now."
 
 LABEL_LINE_NUMBERS = "Line numbers"
 LINE_NUMBERS_BUTTON_NAME = "line-numbers-toggle"
+
+LIVE_EXIT_MS = 250
+LIVE_FADE_MS = 600
+LIVE_SLIDE_MS = 200
+LIVE_DIFF_KEY = "live-diff"
+CONFLICT_TITLE = "The agent changed this file while you were editing."
+LABEL_KEEP_MINE = "Keep my edits"
+LABEL_LOAD_AGENT = "Load agent's version"
+LABEL_SHOW_DIFF = "Show diff"
+CONFLICT_BAR_NAME = "conflict-bar"
+DIFF_REMOVED_MARK = "- "
+DIFF_ADDED_MARK = "+ "
+DIFF_VIEW_MAX_LINES = 8

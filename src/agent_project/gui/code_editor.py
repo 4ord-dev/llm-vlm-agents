@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QFontDatabase, QKeyEvent, QPainter, QPaintEvent
+from PySide6.QtGui import (
+    QFontDatabase,
+    QKeyEvent,
+    QPainter,
+    QPaintEvent,
+    QTextBlock,
+)
 from PySide6.QtWidgets import QFrame, QPlainTextEdit, QWidget
 
 from agent_project.gui.theme import TOKENS, qt_color
@@ -98,6 +104,20 @@ class CodeEditor(QPlainTextEdit):
             top = bottom
             number += 1
         painter.end()
+
+    def visible_lines(self) -> list[tuple[QTextBlock, int, int]]:
+        """Each line in view as (block, top, height), in viewport coordinates."""
+        lines = []
+        block = self.firstVisibleBlock()
+        geometry = self.blockBoundingGeometry(block)
+        top = round(geometry.translated(self.contentOffset()).top())
+        while block.isValid() and top < self.viewport().height():
+            height = round(self.blockBoundingRect(block).height())
+            if block.isVisible():
+                lines.append((block, top, height))
+            top += height
+            block = block.next()
+        return lines
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().resizeEvent(event)
