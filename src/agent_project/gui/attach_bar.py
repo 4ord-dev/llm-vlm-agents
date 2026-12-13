@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import shiboken6
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolTip, QWidget
@@ -91,9 +92,7 @@ class AttachTile(StrokedFrame):
         self._play.raise_()
 
     def _poster_ready(self, result: object, error: str) -> None:
-        from PySide6.shiboken6 import isValid
-
-        if not isValid(self) or error or not isinstance(result, Path):
+        if not shiboken6.isValid(self) or error or not isinstance(result, Path):
             return
         self._preview.setPixmap(_tile_pixmap(result))
         self._play.raise_()
