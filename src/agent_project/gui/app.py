@@ -445,7 +445,10 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._column.insets_changed.connect(self._log.set_insets)
         self._column.glass_changed.connect(self._log.set_column_edges)
         self._column.insets_changed.connect(self._empty.set_insets)
-        self._backdrop = BackdropBlur(self._log)
+        self._backdrop = BackdropBlur(self._stack.currentWidget())
+        self._stack.currentChanged.connect(self._follow_view)
+        self._viewer_page.scrolled.connect(self._backdrop.scrolled)
+        self._viewer_page.content_changed.connect(self._backdrop.touch)
         self._backdrop.solid_of = lambda: self._solid_look
         self._backdrop.ready_of = lambda: self._painted_since_show
         self._composer.set_backdrop(self._backdrop)
@@ -674,6 +677,10 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
             SECTION_NONE if current else self._last_section or SECTION_CHATS
         )
 
+    def _follow_view(self, _index: int) -> None:
+        """The glass blurs the view that is on show: chat, file or Usage."""
+        self._backdrop.set_source(self._stack.currentWidget())
+
     def _show_section(self, section_id: str) -> None:
         """Open a section's page, or slide the whole side panel away."""
         if section_id == SECTION_CHATS:
@@ -682,6 +689,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
             self._last_section = section_id
             self._dock.show_section(section_id, self._chat.settings)
         self._shell.set_open(bool(section_id))
+        self._backdrop.touch()
 
     def _show_empty(self, empty: bool) -> None:
         self._chat_empty = empty

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from itertools import accumulate
 
 import shiboken6
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QRect
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QRect, Signal
 from PySide6.QtGui import QBrush, QColor, QTextCursor
 from PySide6.QtWidgets import QTextEdit
 
@@ -57,6 +57,8 @@ class _Units:
 class LiveDiff(QObject):
     """One per text box. `apply` is the only way in."""
 
+    finished = Signal()
+
     def __init__(self, editor: CodeEditor) -> None:
         super().__init__(editor)
         self._editor = editor
@@ -101,6 +103,7 @@ class LiveDiff(QObject):
         overlay.hide()
         overlay.deleteLater()
         self._editor.setExtraSelections([])
+        self.finished.emit()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
         if event.type() == QEvent.Type.Resize:

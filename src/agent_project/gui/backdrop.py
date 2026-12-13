@@ -1,8 +1,9 @@
-"""A Qt-side backdrop blur: glass that blurs the chat text scrolling under it.
+"""A Qt-side backdrop blur: glass that blurs the view scrolling under it.
 
 Native glass sits below Qt's content view and can only blur the desktop. This
-renders the part of the transcript viewport that lies under a glass surface,
-blurs it, caches it, and rebuilds at most once per event-loop turn.
+renders the part of the shown view (chat, file, Usage) that lies under a glass
+surface, blurs it, caches it, and rebuilds at most once per event-loop turn.
+The window points it at the view that is on show with `set_source`.
 """
 
 from __future__ import annotations
@@ -29,9 +30,10 @@ from PySide6.QtGui import (
     QPixmap,
     QRegion,
 )
-from PySide6.QtWidgets import QAbstractScrollArea, QWidget
+from PySide6.QtWidgets import QAbstractScrollArea, QScrollBar, QWidget
 
 from agent_project.consts import (
+    BACKDROP_CONTENT_DEBOUNCE_MS,
     BACKDROP_SCROLL_SETTLE_MS,
     BACKDROP_SCROLL_THROTTLE_MS,
 )
@@ -72,10 +74,10 @@ class _Slot:
 class BackdropBlur(QObject):
     """Blurred copies of the transcript region under each registered widget."""
 
-    def __init__(self, source: QAbstractScrollArea) -> None:
+    def __init__(self, source: QWidget) -> None:
         super().__init__(source)
-        self._source = source
-        self._viewport = source.viewport()
+        self._source: QWidget = source
+        self._viewport: QWidget = source
         self._slots: dict[QWidget, _Slot] = {}
         self._strong: dict[QWidget, _Slot] = {}
         self._pending = False
@@ -84,6 +86,8 @@ class BackdropBlur(QObject):
         self._dirty = False
         self._version = 0
         self._scroll_dirty = False
+        self._bars: list[QScrollBar] = []
+        self._watched: set[QWidget] = set()
         self._throttle = QTimer(self)
         self._throttle.setSingleShot(True)
         self._throttle.setInterval(BACKDROP_SCROLL_THROTTLE_MS)
@@ -92,16 +96,39 @@ class BackdropBlur(QObject):
         self._settle.setSingleShot(True)
         self._settle.setInterval(BACKDROP_SCROLL_SETTLE_MS)
         self._settle.timeout.connect(self._scroll_settled)
-        source.verticalScrollBar().valueChanged.connect(self._scrolled)
-        source.verticalScrollBar().rangeChanged.connect(self.invalidate)
+        self._debounce = QTimer(self)
+        self._debounce.setSingleShot(True)
+        self._debounce.setInterval(BACKDROP_CONTENT_DEBOUNCE_MS)
+        self._debounce.timeout.connect(self.invalidate)
+        self.solid_of: Callable[[], bool] = lambda: False
+        self.ready_of: Callable[[], bool] = lambda: True
+        self.set_source(source)
+
+    def source(self) -> QWidget:
+        """The view the glass is blurring right now."""
+        return self._source
+
+    def set_source(self, source: QWidget) -> None:
+        """Blur `source` from now on. A scroll area is followed by its own bars."""
+        for bar in self._bars:
+            bar.valueChanged.disconnect(self.scrolled)
+            bar.rangeChanged.disconnect(self.invalidate)
+        for widget in self._watched:
+            widget.removeEventFilter(self)
+        self._source = source
+        scrolling = isinstance(source, QAbstractScrollArea)
+        self._viewport = source.viewport() if scrolling else source
+        self._bars = [source.verticalScrollBar()] if scrolling else []
+        for bar in self._bars:
+            bar.valueChanged.connect(self.scrolled)
+            bar.rangeChanged.connect(self.invalidate)
         self._watched = {self._viewport}
-        content = getattr(source, "widget", lambda: None)()
+        content = source.widget() if hasattr(source, "widget") else None
         if content is not None:
             self._watched.add(content)
         for widget in self._watched:
             widget.installEventFilter(self)
-        self.solid_of: Callable[[], bool] = lambda: False
-        self.ready_of: Callable[[], bool] = lambda: True
+        self.invalidate()
 
     def register(
         self,
@@ -157,8 +184,8 @@ class BackdropBlur(QObject):
             self.invalidate()
         return False
 
-    def _scrolled(self, *_args) -> None:
-        """While the bar moves, rebuild at most once per throttle tick."""
+    def scrolled(self, *_args) -> None:
+        """While the shown view moves, rebuild at most once per throttle tick."""
         self._settle.start()
         if self._throttle.isActive():
             self._scroll_dirty = True
@@ -179,6 +206,10 @@ class BackdropBlur(QObject):
             return
         self._scroll_dirty = False
         self.invalidate()
+
+    def touch(self) -> None:
+        """The picture behind may have changed: rebuild once typing or layout pauses."""
+        self._debounce.start()
 
     def hold(self, held: bool) -> None:
         """While held, changes only mark the blurs dirty; releasing rebuilds once."""

@@ -9,7 +9,7 @@ Still motion sets the text and creates nothing.
 from __future__ import annotations
 
 import shiboken6
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QRect, Qt
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QRect, Qt, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsOpacityEffect,
@@ -28,6 +28,8 @@ _ELIDE = Qt.TextElideMode.ElideRight
 
 class MarkdownLive(QObject):
     """One per viewer page. `play` is the only way in."""
+
+    finished = Signal()
 
     def __init__(self, parent: QObject) -> None:
         super().__init__(parent)
@@ -50,6 +52,7 @@ class MarkdownLive(QObject):
         if overlay is not None and shiboken6.isValid(overlay):
             overlay.hide()
             overlay.deleteLater()
+            self.finished.emit()
 
     def play(self, scroll: QScrollArea, old: str, new: str) -> None:
         """Show `new` in the label of `scroll`, playing what changed from `old`."""

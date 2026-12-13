@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from PySide6.QtCore import QMargins, QTimer, Signal
+from PySide6.QtCore import QMargins, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QAbstractScrollArea,
     QHBoxLayout,
     QPushButton,
     QScrollArea,
@@ -35,6 +36,8 @@ class ViewerPage(QWidget):
 
     back_requested = Signal()
     modified_changed = Signal(bool)
+    scrolled = Signal()
+    content_changed = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -42,6 +45,7 @@ class ViewerPage(QWidget):
         self._edit: CodeEditor | None = None
         self._live: LiveDiff | None = None
         self._markdown_live = MarkdownLive(self)
+        self._markdown_live.finished.connect(self.content_changed)
         self._shown: OpenFile | None = None
         self._line_numbers = False
         self._top = 0
@@ -94,6 +98,8 @@ class ViewerPage(QWidget):
         self._edit.load(text)
         self._edit.set_line_numbers(self._line_numbers)
         self._live = LiveDiff(self._edit)
+        self._live.finished.connect(self.content_changed)
+        self._edit.textChanged.connect(self.content_changed)
         self._edit.document().modificationChanged.connect(self.modified_changed)
         self.show_mode(opened)
 
@@ -180,6 +186,11 @@ class ViewerPage(QWidget):
         self._body = body
         self._box_layout.addWidget(body, 1)
         body.show()
+        if isinstance(body, QAbstractScrollArea):
+            body.verticalScrollBar().valueChanged.connect(
+                self.scrolled, Qt.ConnectionType.UniqueConnection
+            )
+        self.content_changed.emit()
 
     def _release_body(self) -> None:
         """Take the body off the page. The editor is kept, anything else dropped."""

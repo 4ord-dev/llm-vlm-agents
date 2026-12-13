@@ -105,9 +105,7 @@ class FileEditing:
         """A local file is watched on disk. A device file stays on the poll timer."""
         self._disk_watch.stop()
         try:
-            location = FileTree(
-                self._chat.store, self._hub_or_none()
-            ).locate(virtual)
+            location = FileTree(self._chat.store, self._hub_or_none()).locate(virtual)
         except StorePathError:
             return
         if location.kind != KIND_LOCAL or not location.host:
@@ -338,6 +336,7 @@ class FileEditing:
         files = [item for item in self._unsaved.unsaved() if item != shown]
         self._unsaved_dock.set_files(files)
         self._shell.set_right_open(bool(files))
+        self._backdrop.touch()
 
     # ---- quitting ----------------------------------------------------------
 
