@@ -97,6 +97,7 @@ from agent_project.devices.tool_args import (
     PairDeviceArgs,
     SendToDeviceArgs,
 )
+from agent_project.files.save import emit_file_changed
 from agent_project.policy import PolicyState
 from agent_project.results import ToolObservation, observation
 
@@ -666,6 +667,7 @@ def _send_file(
             CMD_WRITE_FILE,
             {"path": path, "text": args.text or "", "overwrite": args.overwrite},
         )
+        emit_file_changed(args.path)
         count = reply.get("bytes", 0)
         return observation(STATUS_OK, f"Wrote {count} bytes to {args.path}.")
     if args.op == "mkdir":

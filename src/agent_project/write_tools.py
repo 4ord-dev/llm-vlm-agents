@@ -19,6 +19,7 @@ from agent_project.consts import (
     WRITE_MODE_REPLACE,
     WRITE_TEXT_SUFFIXES,
 )
+from agent_project.files.save import emit_file_changed
 from agent_project.mounts import Store, StorePathError
 from agent_project.policy import PolicyState
 from agent_project.results import ToolObservation, observation
@@ -88,6 +89,7 @@ def write_text_file(
     text = content if content.endswith("\n") else f"{content}\n"
     if mode == WRITE_MODE_APPEND:
         host.write_text(host.read_text(encoding="utf-8") + text, encoding="utf-8")
+        emit_file_changed(virtual)
         return observation(STATUS_OK, "Text appended.", virtual_path=virtual)
     blocked = checks.sensitive_block()
     if blocked is not None:
@@ -101,6 +103,7 @@ def write_text_file(
     shutil.copy2(host, host.with_name(host.name + BAK_SUFFIX))
     host.write_text(text, encoding="utf-8")
     gate.deny(ACTION_OVERWRITE, virtual)
+    emit_file_changed(virtual)
     return observation(STATUS_OK, "Text replaced.", virtual_path=virtual)
 
 
