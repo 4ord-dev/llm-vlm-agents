@@ -317,6 +317,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._legacy.connect(self._show_legacy)
         self._turn_widgets: list[dict] = []
         self._turn_saved = False
+        self._staged_turn = False
         self._cosmetic_failed = False
         self._print_cards: dict[str, PrintCard] = {}
         self._grant_cards: list[GrantCard] = []
@@ -1094,6 +1095,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._active_goal = typed
         self._active_attachments = _attachment_records(pending, self._host_for)
         self._active_images = attached
+        self._stage_turn()
         self._start_run()
 
     def _retry(self) -> None:
@@ -1389,9 +1391,29 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
             turn["grants"] = list(self._grant_lines)
         if self._notice_line:
             turn["notices"] = [self._notice_line]
-        turns.append(turn)
+        if self._staged_turn and turns:
+            turns[-1] = turn
+            self._staged_turn = False
+        else:
+            turns.append(turn)
         self._chat.session["turns"] = turns
         self._chat.save()
+
+    def _stage_turn(self) -> None:
+        """Remember the attachments before the run, so a reload can draw them."""
+        turns = list(self._chat.session.get("turns") or [])
+        turns.append(
+            {
+                "goal": self._active_goal,
+                "answer": "",
+                "cited": [],
+                "image_fields": [],
+                "attachments": self._active_attachments,
+                "interactive": [],
+            }
+        )
+        self._chat.session["turns"] = turns
+        self._staged_turn = True
 
     # ---- citations, widgets, confirm --------------------------------------
 

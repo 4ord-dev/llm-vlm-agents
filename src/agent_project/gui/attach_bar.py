@@ -8,7 +8,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolTip, QWidget
 
-from agent_project.attachments import is_image_path
+from agent_project.attachments import is_image_path, is_video_path
 from agent_project.consts import (
     GUI_ATTACH_HOVER_SHADE,
     GUI_ATTACH_REMOVE_DIAMETER_PX,
@@ -19,10 +19,14 @@ from agent_project.consts import (
     GUI_ATTACH_REMOVE_TIP,
     GUI_ATTACH_TILE_PX,
     GUI_ATTACH_TILE_RADIUS,
+    GUI_PLAY_BADGE_PX,
+    GUI_PLAY_MARK,
 )
+from agent_project.gui.background import run_in_background
 from agent_project.gui.motion import hover_fade, hover_level
 from agent_project.gui.stroke import STROKE_WIDTH, StrokedFrame, stroke_rounded
 from agent_project.gui.theme import TOKENS, qt_color
+from agent_project.video_tool import poster_file, write_poster
 
 
 class AttachTile(StrokedFrame):
@@ -48,15 +52,51 @@ class AttachTile(StrokedFrame):
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview.setObjectName("attach-ext")
         preview.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        thumb = _tile_pixmap(host) if host is not None else QPixmap()
-        if not thumb.isNull():
-            preview.setPixmap(thumb)
-        else:
-            preview.setText(_extension_label(virtual, host))
+        self._preview = preview
+        self._host = host
+        self._play = QLabel(GUI_PLAY_MARK, self)
+        self._play.setObjectName("play-glyph")
+        self._play.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._play.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._show_face()
         layout.addWidget(preview)
 
     def stroke_radius(self) -> float:
         return float(GUI_ATTACH_TILE_RADIUS)
+
+    def _show_face(self) -> None:
+        host = self._host
+        video = host is not None and is_video_path(host)
+        self._play.setVisible(video)
+        self._place_play()
+        if video:
+            poster = poster_file(host)
+            if poster.is_file():
+                self._preview.setPixmap(_tile_pixmap(poster))
+                return
+            self._preview.setText(_extension_label(self._virtual, host))
+            run_in_background(lambda: write_poster(host), self._poster_ready)
+            return
+        thumb = _tile_pixmap(host) if host is not None else QPixmap()
+        if thumb.isNull():
+            self._preview.setText(_extension_label(self._virtual, host))
+            return
+        self._preview.setPixmap(thumb)
+
+    def _place_play(self) -> None:
+        badge = GUI_PLAY_BADGE_PX
+        left = (self.width() - badge) // 2
+        top = (self.height() - badge) // 2
+        self._play.setGeometry(left, top, badge, badge)
+        self._play.raise_()
+
+    def _poster_ready(self, result: object, error: str) -> None:
+        from PySide6.shiboken6 import isValid
+
+        if not isValid(self) or error or not isinstance(result, Path):
+            return
+        self._preview.setPixmap(_tile_pixmap(result))
+        self._play.raise_()
 
     def remove_visible(self) -> bool:
         """The round [x] shows on hover and while the tile has focus."""

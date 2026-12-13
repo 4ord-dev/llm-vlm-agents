@@ -18,6 +18,10 @@ from agent_project.consts import (
     LABEL_FONT_PX,
     LABEL_INK,
     LABEL_TEXT_PAD,
+    POSTER_FRAMES,
+    POSTER_QUALITY,
+    POSTER_SEEK,
+    POSTER_SUFFIX,
     SECONDS_PER_MINUTE,
     SHEET_BG,
     SHELL_LOCALE,
@@ -62,6 +66,43 @@ def _run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[bytes]:
         timeout=VIDEO_TOOL_TIMEOUT_S,
         check=False,
     )
+
+
+def poster_file(video: Path) -> Path:
+    """The cached first-frame still beside the video."""
+    return video.with_name(f"{video.stem}{POSTER_SUFFIX}")
+
+
+def write_poster(video: Path) -> Path | None:
+    """Write the first frame next to the video. None when ffmpeg cannot."""
+    if not video.is_file():
+        return None
+    target = poster_file(video)
+    if target.is_file() and target.stat().st_mtime >= video.stat().st_mtime:
+        return target
+    try:
+        ffmpeg = ffmpeg_exe()
+    except FileNotFoundError:
+        return None
+    result = _run(
+        [
+            ffmpeg,
+            "-y",
+            "-ss",
+            POSTER_SEEK,
+            "-i",
+            str(video),
+            "-frames:v",
+            POSTER_FRAMES,
+            "-q:v",
+            POSTER_QUALITY,
+            str(target),
+        ],
+        video.parent,
+    )
+    if result.returncode != 0 or not target.is_file():
+        return None
+    return target
 
 
 def extract_frames(store: Store, path: str, count: int) -> ToolObservation:

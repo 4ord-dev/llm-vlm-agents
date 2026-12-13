@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from agent_project.consts import POSTER_SUFFIX
 from agent_project.devices.backends.base import BackendError
 from agent_project.devices.constants import CMD_LIST_DIR, CMD_LIST_PATHS
 from agent_project.devices.hub import DeviceHub
@@ -279,6 +280,7 @@ class FileTree:
             folded == DS_STORE_NAME
             or folded == TRASH_NAME
             or folded.endswith(BACKUP_SUFFIX)
+            or folded.endswith(POSTER_SUFFIX)
         )
 
     def locate(self, virtual: str) -> Location:
