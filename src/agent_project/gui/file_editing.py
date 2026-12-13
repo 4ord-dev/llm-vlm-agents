@@ -118,6 +118,11 @@ class FileEditing:
         if result.status == SAVE_OK and result.stamp is not None:
             watch.adopt(result.stamp)
             self._viewer_page.mark_clean()
+            self._unsaved.update(opened.virtual, text, opened.mode)
+            self._unsaved.note_saved(
+                opened.virtual, result.stamp.digest, result.stamp.mtime_ns
+            )
+            self._refresh_unsaved_dock()
             return
         if result.status == SAVE_REFUSED and result.message == REFUSED_UNTRUSTED:
             self._popup_trust_menu(then_save=True)
@@ -148,6 +153,7 @@ class FileEditing:
         text, stamp = outside
         if buffer_text(text) == self._viewer_page.text():
             watch.adopt(stamp)
+            self._rebase_buffer(stamp)
             return
         if opened.modified:
             self._pending_change = (text, stamp)
@@ -155,6 +161,7 @@ class FileEditing:
             return
         self._viewer_page.apply_text(text)
         watch.adopt(stamp)
+        self._rebase_buffer(stamp)
 
     def _read_outside_version(self, opened: OpenFile) -> tuple[str, FileStamp] | None:
         """The file as it is now and its stamp, or None when it cannot be shown."""
@@ -179,6 +186,7 @@ class FileEditing:
         self._viewer_page.conflict_bar.close_bar()
         if pending is not None and watch is not None:
             watch.adopt(pending[1])
+            self._adopt_buffer_stamp(pending[1])
 
     def _load_agent_version(self) -> None:
         """Take the agent's text. The old buffer stays on the editor's undo stack."""
@@ -189,6 +197,7 @@ class FileEditing:
             return
         self._viewer_page.apply_text(pending[0])
         watch.adopt(pending[1])
+        self._rebase_buffer(pending[1])
 
     def _show_pending_diff(self) -> None:
         """List what the agent's version differs by. The buffer is not touched."""
@@ -199,3 +208,88 @@ class FileEditing:
         self._viewer_page.conflict_bar.show_diff(
             line_changes(buffer, buffer_text(pending[0]))
         )
+
+    # ---- unsaved buffers --------------------------------------------------
+
+    def _restore_buffer(self, opened: OpenFile) -> tuple[OpenFile, str]:
+        """An edited file comes back as the user left it, not as the disk has it."""
+        buffer = self._unsaved.get(opened.virtual)
+        if (
+            buffer is None
+            or not buffer.modified
+            or opened.kind not in (FILE_TEXT, FILE_MARKDOWN)
+        ):
+            return opened, self._viewer.text
+        self._viewer.set_mode(buffer.mode)
+        restored = self._viewer.open_file
+        return (opened if restored is None else restored), buffer.current
+
+    def _bind_buffer(self, opened: OpenFile) -> None:
+        """Start (or resume) remembering the file that was just put on show."""
+        editor = self._viewer_page.editor()
+        watch = self._file_watch
+        if editor is None or watch is None:
+            self._refresh_unsaved_dock()
+            return
+        buffer = self._unsaved.get(opened.virtual)
+        if buffer is not None and buffer.modified:
+            watch.adopt(self._unsaved.stamp_of(opened.virtual))
+            editor.document().setModified(True)
+        elif buffer is None:
+            stamp = watch.stamp
+            self._unsaved.remember(
+                opened.virtual,
+                editor.toPlainText(),
+                stamp.digest,
+                stamp.mtime_ns,
+                opened.mode,
+                stamp.bom,
+                stamp.newline,
+            )
+        else:
+            buffer.loaded = buffer.current = editor.toPlainText()
+            self._adopt_buffer_stamp(watch.stamp)
+        editor.textChanged.connect(self._sync_buffer)
+        self._refresh_unsaved_dock()
+
+    def _sync_buffer(self) -> None:
+        """Every edit lands in the registry, so it survives leaving the file."""
+        opened = self._viewer.open_file
+        text = self._viewer_page.text()
+        if not self._viewer_shown or opened is None or text is None:
+            return
+        if self._unsaved.get(opened.virtual) is None:
+            return
+        self._unsaved.update(opened.virtual, text, opened.mode)
+        self._refresh_unsaved_dock()
+
+    def _adopt_buffer_stamp(self, stamp: FileStamp) -> None:
+        """The disk version the next save is checked against."""
+        buffer = self._unsaved.get(stamp.virtual)
+        if buffer is None:
+            return
+        buffer.digest = stamp.digest
+        buffer.mtime_ns = stamp.mtime_ns
+        buffer.bom = stamp.bom
+        buffer.newline = stamp.newline
+
+    def _rebase_buffer(self, stamp: FileStamp) -> None:
+        """The editor now shows what is on disk: the buffer is clean again."""
+        opened = self._viewer.open_file
+        text = self._viewer_page.text()
+        if opened is None or text is None:
+            return
+        if self._unsaved.get(opened.virtual) is None:
+            return
+        self._unsaved.update(opened.virtual, text, opened.mode)
+        self._unsaved.note_saved(opened.virtual, stamp.digest, stamp.mtime_ns)
+        self._adopt_buffer_stamp(stamp)
+        self._refresh_unsaved_dock()
+
+    def _refresh_unsaved_dock(self) -> None:
+        """The dock lists unsaved files other than the one on screen."""
+        opened = self._viewer.open_file if self._viewer_shown else None
+        shown = opened.virtual if opened is not None else ""
+        files = [item for item in self._unsaved.unsaved() if item != shown]
+        self._unsaved_dock.set_files(files)
+        self._shell.set_right_open(bool(files))

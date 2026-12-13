@@ -112,6 +112,7 @@ from agent_project.devices.factory import device_hub
 from agent_project.devices.hub import DeviceHub
 from agent_project.errors import is_settings_problem
 from agent_project.files.tree import FileTree
+from agent_project.files.unsaved import UnsavedFiles
 from agent_project.files.viewer import (
     MODE_EDITING,
     MODE_READING,
@@ -175,6 +176,7 @@ from agent_project.gui.toast import Toast
 from agent_project.gui.topbar import TopBar
 from agent_project.gui.transcript_fade import TranscriptFade
 from agent_project.gui.ui_persistence import UiPersistence
+from agent_project.gui.unsaved_dock import UnsavedDock
 from agent_project.gui.usage_page import UsagePage
 from agent_project.gui.viewer_consts import (
     ITEM_COPY_REAL,
@@ -249,6 +251,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._sleep_overlay = SleepOverlay(self)
         self._chat = ChatController(_GuiListener(self), global_scope(), load_settings())
         self._pending: list[str] = []
+        self._unsaved = UnsavedFiles()
         self._solid = True
         self._active_goal = ""
         self._active_attachments: list[dict[str, str]] = []
@@ -445,7 +448,11 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._topbar.set_backdrop(self._backdrop)
         self._column.setParent(self)
         self._rail.setParent(self)
-        self._shell = ShellLayout(self, self._rail, self._dock, self._column)
+        self._unsaved_dock = UnsavedDock()
+        self._unsaved_dock.file_requested.connect(self._open_file)
+        self._shell = ShellLayout(
+            self, self._rail, self._dock, self._column, self._unsaved_dock
+        )
         self._shell.hold_blur = self._backdrop.hold
         self._column.adopt_controls(self)
         self._fade = TranscriptFade(
@@ -507,7 +514,13 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
     # ---- glass and chrome -------------------------------------------------
 
     def _panels(self) -> list:
-        return [self._rail, self._dock, self._composer, self._actions_panel]
+        return [
+            self._rail,
+            self._dock,
+            self._unsaved_dock,
+            self._composer,
+            self._actions_panel,
+        ]
 
     def _apply_appearance(self) -> None:
         """Everything the Appearance tab controls, from the saved settings."""
@@ -702,7 +715,8 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
             return
         self._leave_usage()
         self._viewer_shown = True
-        self._viewer_page.show_file(opened, self._viewer.text)
+        opened, text = self._restore_buffer(opened)
+        self._viewer_page.show_file(opened, text)
         self._stack.setCurrentWidget(self._viewer_page)
         self._composer.hide()
         self._show_actions()
@@ -712,6 +726,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
             self._viewer.trust.is_trusted(virtual),
         )
         self._begin_file_session(virtual)
+        self._bind_buffer(opened)
 
     def _close_viewer(self, show_chat: bool = True) -> None:
         """Drop the file; the chat and the composer come back unless Usage follows."""
@@ -720,6 +735,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._viewer.close()
         self._viewer_shown = False
         self._end_file_session()
+        self._refresh_unsaved_dock()
         self._viewer_page.clear()
         self._topbar.hide_file()
         self._actions_panel.hide()
@@ -809,6 +825,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         if opened is not None:
             self._topbar.set_editing(opened.mode == MODE_EDITING)
             self._viewer_page.show_mode(opened)
+            self._sync_buffer()
 
     def _suggest(self, text: str) -> None:
         self._prompt.setText(text)

@@ -66,6 +66,7 @@ class Layout:
     """Sizes of the window chrome."""
 
     rail_width: int = 64
+    unsaved_dock_width: int = 88
     rail_button: int = 40
     list_panel_width: int = 280
     column_max_width: int = 760
