@@ -23,6 +23,8 @@ UI_SPEAK = "speak"
 UI_WORKSPACE = "workspace_file"
 UI_DESK_MCP = "desk_mcp"
 UI_USAGE_PERIOD = "usage_period"
+UI_FILES_EXPANDED = "files_expanded"
+UI_FILES_SELECTED = "files_selected"
 
 
 def clamp_to_screens(rect: QRect, screens: list[QRect]) -> QRect:
@@ -76,6 +78,8 @@ class UiPersistence:
             UI_WORKSPACE: str(self._workspace_file) if self._workspace_file else "",
             UI_DESK_MCP: desk_service().running(),
             UI_USAGE_PERIOD: self._usage.period(),
+            UI_FILES_EXPANDED: self._files_panel.expanded_paths(),
+            UI_FILES_SELECTED: self._files_panel.selected_path(),
         }
 
     def _save_ui(self) -> None:
@@ -99,6 +103,7 @@ class UiPersistence:
             self._rail.select_section(section)
         elif ui.get(UI_CHATS_VISIBLE) is False:
             self._rail.select_section(SECTION_NONE)
+        self._restore_files(ui)
         period = ui.get(UI_USAGE_PERIOD)
         if isinstance(period, str):
             self._usage.set_period(period)
@@ -110,3 +115,12 @@ class UiPersistence:
         if ui.get(UI_DESK_MCP) is True and not desk_service().running():
             desk_service().start()
             self._refresh_mcp()
+
+    def _restore_files(self, ui: dict[str, Any]) -> None:
+        expanded = ui.get(UI_FILES_EXPANDED)
+        selected = ui.get(UI_FILES_SELECTED)
+        if not isinstance(expanded, list) or not isinstance(selected, str):
+            return
+        paths = [item for item in expanded if isinstance(item, str)]
+        if paths or selected:
+            self._files_panel.restore(paths, selected)

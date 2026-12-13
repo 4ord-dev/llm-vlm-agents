@@ -47,7 +47,6 @@ from agent_project.consts import (
     GUI_SETTINGS_ACTION,
     GUI_STOP_LABEL,
 )
-from agent_project.gui.popups import GlassMenu
 
 # id -> (title, shortcut or None)
 _SPECS: dict[str, tuple[str, QKeySequence.StandardKey | Qt.Key | None]] = {
@@ -99,11 +98,6 @@ _EDIT_LAYOUT = (
     GUI_ACTION_EDIT_PASTE,
     GUI_ACTION_EDIT_SELECT_ALL,
 )
-WORKSPACE_ACTIONS = (
-    GUI_ACTION_NEW_WORKSPACE,
-    GUI_ACTION_OPEN_WORKSPACE,
-    GUI_ACTION_LEAVE_WORKSPACE,
-)
 EXPORT_ACTIONS = (GUI_ACTION_EXPORT_MARKDOWN, GUI_ACTION_EXPORT_JSON)
 USAGE_EXPORT_ACTIONS = (GUI_ACTION_USAGE_CSV, GUI_ACTION_USAGE_JSON)
 _NO_ROLE = (GUI_ACTION_SETTINGS, GUI_ACTION_MCP)
@@ -143,12 +137,3 @@ def fill_menu(
 def fill_edit_menu(menu: QMenu, actions: dict[str, QAction]) -> None:
     for action_id in _EDIT_LAYOUT:
         menu.addAction(actions[action_id])
-
-
-def subset_menu(
-    parent: QWidget, actions: dict[str, QAction], ids: tuple[str, ...]
-) -> QMenu:
-    menu = GlassMenu(parent)
-    for action_id in ids:
-        menu.addAction(actions[action_id])
-    return menu

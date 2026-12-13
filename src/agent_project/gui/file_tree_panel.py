@@ -1,0 +1,293 @@
+"""The Files page: roots as groups, folders that open on demand, keyboard first."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFocusEvent, QKeyEvent
+from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
+
+from agent_project.consts import (
+    GUI_FILES_CHEVRON_PX,
+    GUI_FILES_EMPTY,
+    GUI_FILES_INDENT,
+    GUI_FILES_PAD,
+    GUI_FILES_TYPE_RESET_S,
+)
+from agent_project.files.tree import FileTree, Root
+from agent_project.gui.file_tree_rows import TreeNode, TreeRow
+from agent_project.gui.theme import TOKENS
+from agent_project.mounts import StorePathError
+
+_TOGGLE_KEYS = (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space)
+_FOCUS_TAB_REASONS = (
+    Qt.FocusReason.TabFocusReason,
+    Qt.FocusReason.BacktabFocusReason,
+)
+
+
+class FileTreePanel(QScrollArea):
+    """Virtual roots and their folders. It only reads; opening a file is elsewhere."""
+
+    state_changed = Signal()
+
+    def __init__(self, tree_source: Callable[[], FileTree]) -> None:
+        super().__init__()
+        self._tree_source = tree_source
+        self._tree: FileTree | None = None
+        self._nodes: dict[str, TreeNode] = {}
+        self._roots: list[TreeNode] = []
+        self._selected: TreeNode | None = None
+        self._typed = ""
+        self._typed_at = 0.0
+        self._quiet = False
+        self.setObjectName("file-tree")
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        holder = QWidget()
+        self._column = QVBoxLayout(holder)
+        self._column.setContentsMargins(0, 0, 0, 0)
+        self._column.setSpacing(0)
+        self._column.addStretch(1)
+        self.setWidget(holder)
+
+    # ---- loading ---------------------------------------------------------
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self._tree is None:
+            self.reload()
+
+    def reload(self) -> None:
+        """Ask for the roots again; folders that are open stay open if they remain."""
+        expanded = self.expanded_paths()
+        selected = self.selected_path()
+        for node in self._roots:
+            node.setParent(None)
+            node.deleteLater()
+        self._nodes.clear()
+        self._roots.clear()
+        self._selected = None
+        self._tree = self._tree_source()
+        for root in self._tree.list_roots():
+            self._add_root(root)
+        self.restore(expanded, selected)
+
+    def _add_root(self, root: Root) -> None:
+        row = TreeRow(root.label, root.virtual, True, 0, root.online)
+        node = self._make_node(row, None)
+        self._roots.append(node)
+        self._column.insertWidget(self._column.count() - 1, node)
+        if root.online:
+            return
+        node.set_open(True, animated=False)
+        node.body_layout.addWidget(self._hint(root.note, 0))
+
+    def _make_node(self, row: TreeRow, parent: TreeNode | None) -> TreeNode:
+        node = TreeNode(row, parent)
+        self._nodes[row.virtual] = node
+        row.clicked.connect(lambda node=node: self._clicked(node))
+        return node
+
+    def _hint(self, text: str, depth: int) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("hint")
+        indent = depth * GUI_FILES_INDENT + GUI_FILES_PAD
+        indent += GUI_FILES_CHEVRON_PX + GUI_FILES_PAD
+        label.setContentsMargins(indent, 0, 0, TOKENS.spacing.xs)
+        return label
+
+    def _load_children(self, node: TreeNode) -> bool:
+        assert self._tree is not None
+        try:
+            entries = self._tree.list_children(node.row.virtual)
+        except StorePathError:
+            return False
+        depth = node.row.depth + 1
+        for entry in entries:
+            row = TreeRow(entry.name, entry.virtual, entry.is_dir, depth, True)
+            child = self._make_node(row, node)
+            node.child_nodes.append(child)
+            node.body_layout.addWidget(child)
+        if not entries:
+            node.body_layout.addWidget(self._hint(GUI_FILES_EMPTY, depth))
+        node.loaded = True
+        return True
+
+    # ---- expand and select ----------------------------------------------
+
+    def expand(self, node: TreeNode, animated: bool = True) -> bool:
+        """Open a folder, listing it the first time only. False when it stays shut."""
+        if node.expanded:
+            return True
+        if not node.row.expandable:
+            return False
+        if not node.loaded and not self._load_children(node):
+            return False
+        node.set_open(True, animated)
+        self._changed()
+        return True
+
+    def collapse(self, node: TreeNode) -> None:
+        if not node.expanded:
+            return
+        if self._selected is not None and self._inside(self._selected, node):
+            self.select(node)
+        node.set_open(False)
+        self._changed()
+
+    def toggle(self, node: TreeNode) -> None:
+        if node.expanded:
+            self.collapse(node)
+            return
+        self.expand(node)
+
+    def select(self, node: TreeNode) -> None:
+        """Mark one row; it stays marked until another row is chosen."""
+        if self._selected is not None and self._selected is not node:
+            self._selected.row.set_selected(False, False)
+        self._selected = node
+        node.row.set_selected(True, self.hasFocus())
+        self.ensureWidgetVisible(node.row)
+        self._changed()
+
+    def selected_node(self) -> TreeNode | None:
+        return self._selected
+
+    def node(self, virtual: str) -> TreeNode | None:
+        return self._nodes.get(virtual)
+
+    def _inside(self, node: TreeNode, ancestor: TreeNode) -> bool:
+        while node.parent_node is not None:
+            node = node.parent_node
+            if node is ancestor:
+                return True
+        return False
+
+    def _clicked(self, node: TreeNode) -> None:
+        self.setFocus(Qt.FocusReason.MouseFocusReason)
+        self.select(node)
+        if node.row.is_dir:
+            self.toggle(node)
+
+    def _changed(self) -> None:
+        if not self._quiet:
+            self.state_changed.emit()
+
+    # ---- persistence -----------------------------------------------------
+
+    def expanded_paths(self) -> list[str]:
+        return [path for path, node in self._nodes.items() if node.expanded]
+
+    def selected_path(self) -> str:
+        return self._selected.row.virtual if self._selected else ""
+
+    def restore(self, expanded: list[str], selected: str) -> None:
+        """Re-open saved virtual paths; any the tree no longer returns are dropped."""
+        if self._tree is None:
+            self.reload()
+        self._quiet = True
+        try:
+            for path in sorted(expanded, key=lambda item: item.count("/")):
+                node = self._nodes.get(path)
+                if node is not None:
+                    self.expand(node, animated=False)
+            target = self._nodes.get(selected)
+            if target is not None:
+                self.select(target)
+        finally:
+            self._quiet = False
+
+    # ---- keyboard --------------------------------------------------------
+
+    def _visible(self) -> list[TreeNode]:
+        rows: list[TreeNode] = []
+
+        def walk(node: TreeNode) -> None:
+            rows.append(node)
+            if node.expanded:
+                for child in node.child_nodes:
+                    walk(child)
+
+        for root in self._roots:
+            walk(root)
+        return rows
+
+    def focusInEvent(self, event: QFocusEvent) -> None:  # noqa: N802
+        super().focusInEvent(event)
+        if self._selected is None and event.reason() in _FOCUS_TAB_REASONS:
+            rows = self._visible()
+            if rows:
+                self.select(rows[0])
+        if self._selected is not None:
+            self._selected.row.set_selected(True, True)
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:  # noqa: N802
+        super().focusOutEvent(event)
+        if self._selected is not None:
+            self._selected.row.set_selected(True, False)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        key = event.key()
+        rows = self._visible()
+        if not rows:
+            super().keyPressEvent(event)
+            return
+        current = self._selected
+        if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            self._step(rows, current, 1 if key == Qt.Key.Key_Down else -1)
+        elif key == Qt.Key.Key_Right and current is not None:
+            self._right(current)
+        elif key == Qt.Key.Key_Left and current is not None:
+            self._left(current)
+        elif key in _TOGGLE_KEYS and current is not None:
+            if current.row.is_dir:
+                self.toggle(current)
+        elif event.text().isprintable() and event.text().strip():
+            self._jump(rows, current, event.text())
+        else:
+            super().keyPressEvent(event)
+            return
+        event.accept()
+
+    def _step(self, rows: list[TreeNode], current: TreeNode | None, delta: int) -> None:
+        if current is None:
+            self.select(rows[0] if delta > 0 else rows[-1])
+            return
+        index = rows.index(current) + delta
+        if 0 <= index < len(rows):
+            self.select(rows[index])
+
+    def _right(self, node: TreeNode) -> None:
+        if not node.row.is_dir:
+            return
+        if not node.expanded:
+            self.expand(node)
+            return
+        if node.child_nodes:
+            self.select(node.child_nodes[0])
+
+    def _left(self, node: TreeNode) -> None:
+        if node.expanded:
+            self.collapse(node)
+            return
+        if node.parent_node is not None:
+            self.select(node.parent_node)
+
+    def _jump(self, rows: list[TreeNode], current: TreeNode | None, text: str) -> None:
+        now = time.monotonic()
+        fresh = now - self._typed_at > GUI_FILES_TYPE_RESET_S
+        self._typed = text.casefold() if fresh else self._typed + text.casefold()
+        self._typed_at = now
+        start = rows.index(current) if current in rows else -1
+        # A single letter moves on to the next match; a longer prefix may stay.
+        first = start + 1 if len(self._typed) == 1 else max(start, 0)
+        ordered = rows[first:] + rows[:first]
+        for node in ordered:
+            if node.row.name.casefold().startswith(self._typed):
+                self.select(node)
+                return

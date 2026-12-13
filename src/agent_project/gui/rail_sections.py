@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from agent_project.consts import (
+    GUI_FILES_SHORTCUT,
     GUI_LOCKED_BUTTON,
     GUI_LOCKED_ENABLE,
     GUI_LOCKED_HINT,
@@ -17,10 +18,12 @@ from agent_project.consts import (
     GUI_RAIL_DEVICES_TIP,
     GUI_RAIL_MENU_SECTION_TIP,
     GUI_RAIL_PORTS_TIP,
+    GUI_RAIL_WORKSPACE_TIP,
     GUI_SECTION_EMPTY,
     SECTION_BLUETOOTH,
     SECTION_CHATS,
     SECTION_DEVICES,
+    SECTION_FILES,
     SECTION_MENU,
     SECTION_PORTS,
 )
@@ -88,6 +91,7 @@ def build_sections(
     ports_panel: QWidget | None = None,
     bluetooth_panel: QWidget | None = None,
     menu_panel: QWidget | None = None,
+    files_panel: QWidget | None = None,
 ) -> list[RailSection]:
     """The default sections, in rail order. Chats is always on."""
     return [
@@ -134,6 +138,15 @@ def build_sections(
             4,
             "Ctrl+Alt+5",
             lambda: menu_panel or EmptySection(GUI_RAIL_MENU_SECTION_TIP),
+            lambda _settings: True,
+        ),
+        RailSection(
+            SECTION_FILES,
+            "workspace",
+            GUI_RAIL_WORKSPACE_TIP,
+            5,
+            GUI_FILES_SHORTCUT,
+            lambda: files_panel or EmptySection(GUI_RAIL_WORKSPACE_TIP),
             lambda _settings: True,
         ),
     ]

@@ -1,4 +1,4 @@
-"""Left icon rail: new chat, side-panel sections, workspaces, milestones, settings."""
+"""Left icon rail: new chat, side-panel sections, files, milestones, settings."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from agent_project.consts import (
     GUI_RAIL_MILESTONES_TIP,
     GUI_RAIL_NEW_CHAT_TIP,
     GUI_RAIL_SETTINGS_TIP,
-    GUI_RAIL_WORKSPACE_TIP,
     SECTION_CHATS,
+    SECTION_FILES,
     SECTION_MENU,
     SECTION_NONE,
 )
@@ -51,7 +51,6 @@ class IconRail(GlassPanel):
 
     def __init__(
         self,
-        workspace_menu: QMenu,
         app_menu: QMenu | None,
         sections: list[RailSection],
     ) -> None:
@@ -62,8 +61,6 @@ class IconRail(GlassPanel):
         self._buttons: dict[str, AnimatedButton] = {}
         self._shortcuts: dict[str, QShortcut] = {}
         self._new = _button("new-chat", GUI_RAIL_NEW_CHAT_TIP)
-        self._workspaces = _button("workspace", GUI_RAIL_WORKSPACE_TIP)
-        self._workspaces.setMenu(workspace_menu)
         self._milestones = _button(
             "milestones", GUI_RAIL_MILESTONES_TIP, shortcut=MILESTONES_SHORTCUT
         )
@@ -83,13 +80,13 @@ class IconRail(GlassPanel):
         layout.addWidget(self._new, 0, centre)
         by_id = {section.id: section for section in self._sections}
         for section in self._sections:
-            if section.id == SECTION_MENU:
+            if section.id in (SECTION_MENU, SECTION_FILES):
                 continue
             self._add_section(section, layout)
             if section.id == SECTION_CHATS:
-                layout.addWidget(self._workspaces, 0, centre)
-                if SECTION_MENU in by_id:
-                    self._add_section(by_id[SECTION_MENU], layout)
+                for slot_id in (SECTION_FILES, SECTION_MENU):
+                    if slot_id in by_id:
+                        self._add_section(by_id[slot_id], layout)
                 layout.addWidget(self._divider(), 0, centre)
         layout.addStretch(1)
         layout.addWidget(self._dot, 0, centre)

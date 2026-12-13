@@ -47,6 +47,11 @@ _SHAPES: dict[str, tuple[str, str]] = {
         '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2'
         'H5a2 2 0 0 1-2-2z"/>',
     ),
+    "file": (
+        _STROKE,
+        '<path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>'
+        '<path d="M14 3v5h5"/>',
+    ),
     "settings": (
         _STROKE,
         '<path d="M4 8h16M4 16h16"/><circle cx="9" cy="8" r="2.2"/>'

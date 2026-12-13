@@ -11,6 +11,7 @@ from agent_project.consts import (
     SECTION_BLUETOOTH,
     SECTION_CHATS,
     SECTION_DEVICES,
+    SECTION_FILES,
     SECTION_MENU,
     SECTION_NONE,
     SECTION_PORTS,
@@ -18,7 +19,14 @@ from agent_project.consts import (
 from agent_project.gui.rail_sections import LockedSection
 from agent_project.settings_store import load_ui
 
-ALL = [SECTION_CHATS, SECTION_DEVICES, SECTION_PORTS, SECTION_BLUETOOTH, SECTION_MENU]
+ALL = [
+    SECTION_CHATS,
+    SECTION_DEVICES,
+    SECTION_PORTS,
+    SECTION_BLUETOOTH,
+    SECTION_MENU,
+    SECTION_FILES,
+]
 
 
 def test_every_section_has_button_shortcut_and_accessible_name(make_window) -> None:

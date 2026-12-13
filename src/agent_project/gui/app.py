@@ -110,15 +110,14 @@ from agent_project.devices.backends.base import BackendError
 from agent_project.devices.factory import device_hub
 from agent_project.devices.hub import DeviceHub
 from agent_project.errors import is_settings_problem
+from agent_project.files.tree import FileTree
 from agent_project.gui import open_actions, paint_debug
 from agent_project.gui.actions import (
     EXPORT_ACTIONS,
     USAGE_EXPORT_ACTIONS,
-    WORKSPACE_ACTIONS,
     fill_edit_menu,
     fill_menu,
     make_actions,
-    subset_menu,
 )
 from agent_project.gui.activity import ActivityPanel, step_record
 from agent_project.gui.backdrop import BackdropBlur
@@ -135,6 +134,7 @@ from agent_project.gui.drag_region import DragRegion
 from agent_project.gui.empty_state import EmptyState
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.file_card import FileCard
+from agent_project.gui.file_tree_panel import FileTreePanel
 from agent_project.gui.glass import GlassController
 from agent_project.gui.glass import reduce_motion as system_reduce_motion
 from agent_project.gui.glass_sleep import install_glass_sleep
@@ -294,6 +294,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._show_section(self._rail.current_section())
         self._voice.speak_action.toggled.connect(lambda _on: self._save_ui())
         self._rail.section_changed.connect(lambda _id: self._save_ui())
+        self._files_panel.state_changed.connect(self._save_ui)
         self._usage.period_changed.connect(lambda _period: self._save_ui())
 
     @property
@@ -326,7 +327,6 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             [self._actions[key] for key in USAGE_EXPORT_ACTIONS],
         )
         self._build_pill()
-        workspace_menu = subset_menu(self, self._actions, WORKSPACE_ACTIONS)
         app_menu = None if _IS_MAC else self._app_menu()
         self._chat_list = ChatListPanel()
         self._devices_panel = DevicesPanel(self._hub_or_none)
@@ -335,15 +335,17 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             bluetooth_service, is_simulated, set_simulated
         )
         self._menu_panel = MenuPanel()
+        self._files_panel = FileTreePanel(self._file_tree)
         sections = build_sections(
             self._chat_list,
             self._devices_panel,
             self._ports_panel,
             self._bluetooth_panel,
             self._menu_panel,
+            self._files_panel,
         )
         self._dock = SideDock(sections)
-        self._rail = IconRail(workspace_menu, app_menu, sections)
+        self._rail = IconRail(app_menu, sections)
         self._rail.new_chat.connect(self._new_chat)
         self._rail.settings.connect(self._open_settings)
         self._rail.milestones.connect(self._open_milestones)
@@ -388,6 +390,9 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._apply_appearance()
         self._init_demo()
         self._update_status()
+
+    def _file_tree(self) -> FileTree:
+        return FileTree(self._chat.store, self._hub_or_none())
 
     def _hub_or_none(self) -> DeviceHub | None:
         try:
