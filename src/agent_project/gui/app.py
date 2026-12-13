@@ -112,7 +112,7 @@ from agent_project.devices.factory import device_hub
 from agent_project.devices.hub import DeviceHub
 from agent_project.errors import is_settings_problem
 from agent_project.files.tree import FileTree
-from agent_project.files.unsaved import UnsavedFiles
+from agent_project.files.unsaved import UnsavedFiles, attach_for_chat
 from agent_project.files.viewer import (
     MODE_EDITING,
     MODE_READING,
@@ -143,6 +143,7 @@ from agent_project.gui.empty_state import EmptyState
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.file_actions_panel import FileActionsPanel
 from agent_project.gui.file_card import FileCard
+from agent_project.gui.file_drag import dragged_file
 from agent_project.gui.file_editing import FileEditing
 from agent_project.gui.file_tree_panel import FileTreePanel
 from agent_project.gui.glass import GlassController
@@ -252,6 +253,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._chat = ChatController(_GuiListener(self), global_scope(), load_settings())
         self._pending: list[str] = []
         self._unsaved = UnsavedFiles()
+        self._attached_from: dict[str, str] = {}
         self._solid = True
         self._active_goal = ""
         self._active_attachments: list[dict[str, str]] = []
@@ -340,6 +342,8 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._chips = self._composer.chips
         self._send_button = self._composer.send_button
         self._chips.removed.connect(self._remove_attachment)
+        self._prompt.file_dragged.connect(self._composer.set_highlight)
+        self._prompt.file_dropped.connect(self._drop_file)
         self._prompt.submitted.connect(self._send)
         self._prompt.textChanged.connect(self._draft_timer.start)
         self._prompt.image_pasted.connect(self._paste_image)
@@ -450,6 +454,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._rail.setParent(self)
         self._unsaved_dock = UnsavedDock()
         self._unsaved_dock.file_requested.connect(self._open_file)
+        self._unsaved_dock.reordered.connect(self._reorder_unsaved)
         self._shell = ShellLayout(
             self, self._rail, self._dock, self._column, self._unsaved_dock
         )
@@ -872,16 +877,66 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._paste_image(image)
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        if dragged_file(event.mimeData()):
+            self._track_file_drag(event)
+            return
         if event.mimeData().hasUrls():
             self._composer.set_highlight(True)
             event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        if dragged_file(event.mimeData()):
+            self._track_file_drag(event)
+            return
+        super().dragMoveEvent(event)
 
     def dragLeaveEvent(self, event) -> None:  # noqa: N802
         self._composer.set_highlight(False)
         super().dragLeaveEvent(event)
 
+    def _chat_visible(self) -> bool:
+        return not (self._viewer_shown or self._usage_shown)
+
+    def _track_file_drag(self, event) -> None:
+        """A dragged file is welcome over the chat column, and only while it shows."""
+        over_chat = self._chat_visible() and self._column.geometry().contains(
+            event.position().toPoint()
+        )
+        self._composer.set_highlight(over_chat)
+        if over_chat:
+            event.acceptProposedAction()
+            return
+        event.ignore()
+
+    def _drop_file(self, virtual: str) -> None:
+        """Attach a dragged file. Anything that cannot be attached is ignored."""
+        earlier = self._attached_from.get(virtual)
+        if earlier in self._pending:
+            return
+        try:
+            attached = attach_for_chat(
+                self._chat.scope,
+                self._chat.store,
+                self._hub_or_none(),
+                self._unsaved,
+                virtual,
+            )
+        except (StorePathError, OSError, BackendError):
+            return
+        self._attached_from[virtual] = attached
+        if attached not in self._pending:
+            self._pending.append(attached)
+        self._refresh_chips()
+
     def dropEvent(self, event) -> None:  # noqa: N802
         self._composer.set_highlight(False)
+        virtual = dragged_file(event.mimeData())
+        if virtual:
+            self._track_file_drag(event)
+            self._composer.set_highlight(False)
+            if event.isAccepted():
+                self._drop_file(virtual)
+            return
         for url in event.mimeData().urls():
             if url.isLocalFile():
                 self._attach_path(Path(url.toLocalFile()))

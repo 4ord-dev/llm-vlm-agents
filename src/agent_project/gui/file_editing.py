@@ -286,6 +286,10 @@ class FileEditing:
         self._adopt_buffer_stamp(stamp)
         self._refresh_unsaved_dock()
 
+    def _reorder_unsaved(self, virtuals: list[str]) -> None:
+        self._unsaved.reorder(virtuals)
+        self._refresh_unsaved_dock()
+
     def _refresh_unsaved_dock(self) -> None:
         """The dock lists unsaved files other than the one on screen."""
         opened = self._viewer.open_file if self._viewer_shown else None

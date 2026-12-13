@@ -8,6 +8,10 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import (
     QColor,
+    QDragEnterEvent,
+    QDragLeaveEvent,
+    QDragMoveEvent,
+    QDropEvent,
     QImage,
     QKeyEvent,
     QLinearGradient,
@@ -22,6 +26,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QFrame, QPlainTextEdit
 
+from agent_project.gui.file_drag import dragged_file
 from agent_project.gui.theme import TOKENS, qt_color
 
 _ENTER_KEYS = (Qt.Key.Key_Return, Qt.Key.Key_Enter)
@@ -38,6 +43,8 @@ class Composer(QPlainTextEdit):
     submitted = Signal()
     image_pasted = Signal(QImage)
     files_pasted = Signal(list)
+    file_dragged = Signal(bool)
+    file_dropped = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()
@@ -69,6 +76,32 @@ class Composer(QPlainTextEdit):
             self.submitted.emit()
             return
         super().keyPressEvent(event)
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
+        if not dragged_file(event.mimeData()):
+            super().dragEnterEvent(event)
+            return
+        self.file_dragged.emit(True)
+        event.acceptProposedAction()
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:  # noqa: N802
+        if not dragged_file(event.mimeData()):
+            super().dragMoveEvent(event)
+            return
+        event.acceptProposedAction()
+
+    def dragLeaveEvent(self, event: QDragLeaveEvent) -> None:  # noqa: N802
+        self.file_dragged.emit(False)
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
+        virtual = dragged_file(event.mimeData())
+        if not virtual:
+            super().dropEvent(event)
+            return
+        self.file_dragged.emit(False)
+        self.file_dropped.emit(virtual)
+        event.acceptProposedAction()
 
     def canInsertFromMimeData(self, source) -> bool:  # noqa: N802
         return (

@@ -16,6 +16,7 @@ from agent_project.consts import (
     GUI_FILES_ROW_HEIGHT,
     GUI_FILES_ROW_RADIUS,
 )
+from agent_project.gui.file_drag import DragArm, start_file_drag
 from agent_project.gui.icons import icon_pixmap
 from agent_project.gui.motion import animate, hover_fade, hover_level
 from agent_project.gui.theme import TOKENS, qt_color
@@ -43,6 +44,7 @@ class TreeRow(QWidget):
         self.selected = False
         self.ring = False
         self._open = 0.0
+        self._arm = DragArm()
         self.setFixedHeight(GUI_FILES_ROW_HEIGHT)
         self.setToolTip(virtual)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -64,7 +66,23 @@ class TreeRow(QWidget):
         self.update()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
+        if event.button() != Qt.MouseButton.LeftButton:
+            event.accept()
+            return
+        if self.is_dir:
+            self.clicked.emit()
+        else:
+            self._arm.press(event.position().toPoint())
+        event.accept()
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if not self.is_dir and self._arm.travelled(event.position().toPoint()):
+            start_file_drag(self, self.virtual)
+            self._arm.release()
+        event.accept()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if not self.is_dir and self._arm.release():
             self.clicked.emit()
         event.accept()
 
