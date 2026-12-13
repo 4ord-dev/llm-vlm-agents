@@ -15,6 +15,7 @@ from agent_project.consts import STATUS_INVALID, STATUS_OK
 from agent_project.llm import MockClient
 from agent_project.printing import spool as spool_module
 from agent_project.printing.spool import PrintSpool
+from agent_project.reply_language import LANG_EN, spoken_failure
 from agent_project.tools import execute_tool
 
 ATTACHED = "/data/attachments/b1a78256db7b.png"
@@ -170,9 +171,13 @@ def test_after_two_refusals_the_run_stops_with_the_last_error(
     store, failing_tool
 ) -> None:
     client = MockClient([_reply([_call(i, ARGS)]) for i in range(10)])
-    result = run_agent("make a file", client, store)
+    messages: list[dict] = []
+    result = run_agent("make a file", client, store, messages=messages)
     assert len(failing_tool) == 2
-    assert "mounted store" in result.answer
+    assert result.answer == spoken_failure(LANG_EN)
+    tool_texts = [item["content"] for item in messages if item.get("role") == "tool"]
+    assert any("mounted store" in text for text in tool_texts)
+    assert "mounted store" not in result.answer
     assert "step model limit" not in result.answer
     assert result.answer.count("failed twice") == 0
     assert result.steps == 4
