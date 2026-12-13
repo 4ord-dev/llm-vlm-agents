@@ -22,6 +22,7 @@ from agent_project.devices.models import Device
 ROOT = Path(__file__).resolve().parent.parent
 CODE = "424242"
 DESK = "desk-test"
+ONE_BYTE = 1
 
 
 def _load_companion():
@@ -356,6 +357,21 @@ def test_home_mode_maps_a_virtual_path(tmp_path: Path) -> None:
     assert space.list_paths() == [{"path": "/home", "kind": "dir", "read_only": False}]
     assert space.resolve("/home/x") == (home / "x").resolve()
     assert space.read_file("/home/x") == "hi"
+
+
+def test_read_bytes_returns_an_image_and_refuses_a_huge_one(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    payload = b"\x89PNG\r\n\x1a\npx"
+    (home / "shot.png").write_bytes(payload)
+    space = _space(home)
+    assert space.read_bytes("/home/shot.png") == payload
+    huge = home / "big.png"
+    huge.write_bytes(payload)
+    with huge.open("ab") as handle:
+        handle.truncate(companion_module.IMAGE_READ_MAX + ONE_BYTE)
+    with pytest.raises(companion_module.PathDenied):
+        space.read_bytes("/home/big.png")
 
 
 def test_dotdot_and_a_symlink_cannot_leave_the_mount(tmp_path: Path) -> None:

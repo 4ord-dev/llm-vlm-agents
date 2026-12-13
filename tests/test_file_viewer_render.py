@@ -21,7 +21,7 @@ from agent_project.files.viewer import (
 from agent_project.gui.viewer_body import build_body, format_size
 
 DATA_ROOT = "/data"
-PNG_BYTES = b"\x89PNG\r\n\x1a\nsecret-pixels"
+ZIP_BYTES = b"PK\x03\x04secret-pixels"
 LONG_LINE = "x" * 400
 
 
@@ -32,7 +32,7 @@ def window(make_window):
     host = Path(host)
     (host / "a.md").write_text("# Heading\n\n- one\n- two\n\n[l](http://x.test)\n")
     (host / "code.py").write_text(f"def f():\n    return 1\n\n{LONG_LINE}\n")
-    (host / "pic.png").write_bytes(PNG_BYTES)
+    (host / "pack.zip").write_bytes(ZIP_BYTES)
     (host / "big.txt").write_bytes(b"a" * (VIEWER_MAX_BYTES + 1))
     window.show()
     window._rail.select_section(SECTION_FILES)
@@ -70,11 +70,11 @@ def test_code_is_monospace_unwrapped_and_keeps_whitespace(window) -> None:
 
 
 def test_binary_file_shows_the_placeholder_not_the_bytes(window) -> None:
-    body = _open(window, "pic.png")
+    body = _open(window, "pack.zip")
     texts = _labels(body)
     assert BINARY_MESSAGE in texts
-    assert "pic.png" in texts
-    assert format_size(len(PNG_BYTES)) in texts
+    assert "pack.zip" in texts
+    assert format_size(len(ZIP_BYTES)) in texts
     assert not body.findChildren(QPlainTextEdit)
     assert not any("secret-pixels" in text for text in texts)
 

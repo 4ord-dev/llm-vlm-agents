@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import hashlib
 import hmac
 import ipaddress
@@ -116,6 +117,10 @@ BUILTIN_DENY = (".ssh", ".gnupg", ".aws", ".env", "Library/Keychains")
 DEFAULT_ALLOW = ("ping", "info", "list_tools", "list_paths")
 LIST_DIR_MAX = 200
 READ_FILE_MAX = 256 * 1024
+IMAGE_MAX_MIB = 25
+_BYTES_PER_MIB = 1024 * 1024
+IMAGE_READ_MAX = IMAGE_MAX_MIB * _BYTES_PER_MIB
+ENCODING_BASE64 = "base64"
 WRITE_FILE_MAX = 32 * 1024
 MOUNT_NAME = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 PARAM_NAME = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -628,6 +633,25 @@ class PathSpace:
         if b"\x00" in chunk:
             raise PathDenied("That file is not text.")
         return chunk.decode("utf-8", errors="replace")
+
+    def read_bytes(
+        self, virtual: str, offset: int = 0, limit: int | None = None
+    ) -> bytes:
+        """Raw bytes, including images. A file over the image cap is refused."""
+        path = self.resolve(virtual)
+        if not path.is_file():
+            raise PathDenied("That path is not a file.")
+        start = max(int(offset), 0)
+        if limit is None:
+            cap = IMAGE_READ_MAX
+        else:
+            cap = min(max(int(limit), 0), IMAGE_READ_MAX)
+        size = path.stat().st_size
+        if size - start > cap:
+            raise PathDenied("Too large.")
+        with path.open("rb") as handle:
+            handle.seek(start)
+            return handle.read(cap)
 
     def resolve_new(self, virtual: str) -> Path:
         """A path whose parent exists inside the mount. The last name may be new."""
@@ -1665,6 +1689,10 @@ class Companion:
         offset = args.get("offset", 0)
         limit = args.get("limit")
         cap = None if limit is None else int(limit)
+        if str(args.get("encoding", "")) == ENCODING_BASE64:
+            raw = space.read_bytes(path, int(offset or 0), cap)
+            coded = base64.b64encode(raw).decode("ascii")
+            return {"encoding": ENCODING_BASE64, "data": coded, "note": ""}
         text = space.read_file(path, int(offset or 0), cap)
         return {"text": text, "note": ""}
 

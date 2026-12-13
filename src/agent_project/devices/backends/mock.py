@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import copy
 import hashlib
 from typing import Any
@@ -30,8 +31,10 @@ from agent_project.devices.constants import (
     CMD_RUN_SKILL,
     CMD_SHOW_TEXT,
     CMD_WRITE_FILE,
+    IMAGE_MAX_BYTES,
     MANUAL_KEY_PREFIX,
     MOCK_CODE,
+    READ_ENCODING_BASE64,
 )
 from agent_project.devices.models import Device, Found
 
@@ -296,7 +299,7 @@ class MockBackend:
         if command == CMD_LIST_DIR:
             return self._list_dir(device, str(args.get("path", "")))
         if command == CMD_READ_FILE:
-            return self._read_file(device, str(args.get("path", "")))
+            return self._read_file(device, args)
         if command == CMD_WRITE_FILE:
             return self._write_file(args)
         if command == CMD_MKDIR:
@@ -412,10 +415,20 @@ class MockBackend:
         folder = path.rstrip("/")
         return folder in self.files or folder in self.dirs or self._has_child(folder)
 
-    def _read_file(self, device: Device, path: str) -> dict[str, Any]:
+    def _read_file(self, device: Device, args: dict[str, Any]) -> dict[str, Any]:
+        path = str(args.get("path", ""))
         if self._root(path, self._roots(device)) is None or path not in self.files:
             raise BackendError("denied")
-        return {"text": self.files[path], "note": ""}
+        payload = self.files[path]
+        raw = payload if isinstance(payload, bytes) else str(payload).encode("utf-8")
+        if str(args.get("encoding", "")) == READ_ENCODING_BASE64:
+            if len(raw) > IMAGE_MAX_BYTES:
+                raise BackendError("Too large.")
+            coded = base64.b64encode(raw).decode("ascii")
+            return {"encoding": READ_ENCODING_BASE64, "data": coded, "note": ""}
+        if isinstance(payload, bytes):
+            raise BackendError("That file is not text.")
+        return {"text": str(payload), "note": ""}
 
     def _write_file(self, args: dict[str, Any]) -> dict[str, Any]:
         path = str(args.get("path", ""))

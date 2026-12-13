@@ -118,6 +118,7 @@ from agent_project.files.viewer import (
     MODE_EDITING,
     MODE_READING,
     ViewerState,
+    load_modes,
     load_trust,
 )
 from agent_project.gui import open_actions, paint_debug
@@ -372,7 +373,13 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         )
         self._menu_panel = MenuPanel()
         self._files_panel = FileTreePanel(self._file_tree)
-        self._viewer = ViewerState(self._chat.store, self._hub_or_none(), load_trust())
+        self._viewer = ViewerState(
+            self._chat.store,
+            self._hub_or_none(),
+            load_trust(),
+            load_modes(),
+            self._save_viewer_modes,
+        )
         self._attach_file_actions()
         sections = build_sections(
             self._chat_list,
@@ -1703,13 +1710,20 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._apply_scope(scope)
         self._save_ui()
 
+    def _save_viewer_modes(self) -> None:
+        self._viewer.modes.save(self._chat.settings)
+
     def _apply_scope(self, scope: RuntimeScope, reset_chat: bool = True) -> None:
         if reset_chat:
             self._save_chat_with_draft()
         self._chat.set_scope(scope)
         self._close_viewer()
         self._viewer = ViewerState(
-            self._chat.store, self._hub_or_none(), self._viewer.trust
+            self._chat.store,
+            self._hub_or_none(),
+            self._viewer.trust,
+            self._viewer.modes,
+            self._save_viewer_modes,
         )
         use_catalog(scope.mcp_catalog())
         self.setWindowTitle(window_title(scope))

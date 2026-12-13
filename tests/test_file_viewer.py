@@ -12,11 +12,13 @@ from agent_project.devices.hub import DeviceHub
 from agent_project.files.viewer import (
     FILE_BINARY,
     FILE_ERROR,
+    FILE_IMAGE,
     FILE_MARKDOWN,
     FILE_TEXT,
     FILE_TOO_LARGE,
     MODE_EDITING,
     MODE_READING,
+    MODE_VIEW,
     VIEWER_MAX_BYTES,
     TrustStore,
     ViewerState,
@@ -66,10 +68,15 @@ def test_binary_and_too_large_are_not_returned_as_text(
 ) -> None:
     host = tmp_path / "data"
     (host / "pic.png").write_bytes(b"\x89PNG\r\n")
+    (host / "pack.zip").write_bytes(b"PK\x03\x04")
     (host / "bad.txt").write_bytes(b"hello\x00there")
     (host / "huge.txt").write_bytes(b"x" * (VIEWER_MAX_BYTES + ONE_BYTE))
     viewer = ViewerState(store)
-    binary = viewer.open("/data/pic.png")
+    image = viewer.open("/data/pic.png")
+    assert image.kind == FILE_IMAGE
+    assert image.mode == MODE_VIEW
+    assert viewer.text == ""
+    binary = viewer.open("/data/pack.zip")
     assert binary.kind == FILE_BINARY
     assert viewer.text == ""
     nul = viewer.open("/data/bad.txt")

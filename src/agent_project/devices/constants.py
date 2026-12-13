@@ -97,6 +97,10 @@ MAN_UNAVAILABLE = (
     "man_unavailable: port_man is not in [tools].allow on {name}"
 )
 WRITE_FILE_MAX = 32 * 1024
+IMAGE_MAX_MIB = 25
+_BYTES_PER_MIB = 1024 * 1024
+IMAGE_MAX_BYTES = IMAGE_MAX_MIB * _BYTES_PER_MIB
+READ_ENCODING_BASE64 = "base64"
 COMMAND_CLASSES = {
     CMD_PING: CLASS_READ,
     CMD_INFO: CLASS_READ,
