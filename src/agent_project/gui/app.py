@@ -77,6 +77,7 @@ from agent_project.consts import (
     GUI_EXPORT_FILTER_MARKDOWN,
     GUI_EXPORT_USAGE_DONE,
     GUI_EXPORT_USAGE_TITLE,
+    GUI_FILES_GONE,
     GUI_INTERNAL_ERROR,
     GUI_MCP_START,
     GUI_MCP_STOP,
@@ -714,6 +715,9 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
 
     def _open_file(self, virtual: str) -> None:
         """Show a file where the chat is. A path the viewer refuses stays shut."""
+        if self._local_file_missing(virtual):
+            self._file_vanished(virtual)
+            return
         try:
             opened = self._viewer.open(virtual)
         except StorePathError:
@@ -732,6 +736,14 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         )
         self._begin_file_session(virtual)
         self._bind_buffer(opened)
+
+    def _file_vanished(self, virtual: str) -> None:
+        """A row led to a file that is gone: drop the row and say so, in English."""
+        self._files_panel.forget(virtual)
+        self._toast.show_message(GUI_FILES_GONE)
+        opened = self._viewer.open_file
+        if self._viewer_shown and opened is not None and opened.virtual == virtual:
+            self._close_viewer()
 
     def _close_viewer(self, show_chat: bool = True) -> None:
         """Drop the file; the chat and the composer come back unless Usage follows."""

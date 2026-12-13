@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import time
+import weakref
 from collections.abc import Callable
 
+import shiboken6
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFocusEvent, QKeyEvent
+from PySide6.QtGui import QFocusEvent, QKeyEvent, QKeySequence, QResizeEvent, QShortcut
 from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from agent_project.consts import (
@@ -14,12 +16,20 @@ from agent_project.consts import (
     GUI_FILES_EMPTY,
     GUI_FILES_INDENT,
     GUI_FILES_PAD,
+    GUI_FILES_REFRESH_KEYS,
     GUI_FILES_TYPE_RESET_S,
 )
-from agent_project.files.tree import FileTree, Root
+from agent_project.files.tree import (
+    FileTree,
+    Root,
+    folder_changes,
+    parent_virtual,
+)
+from agent_project.gui.file_tree_header import FilesHeader
+from agent_project.gui.file_tree_redraw import FolderRedraw
 from agent_project.gui.file_tree_rows import TreeNode, TreeRow
 from agent_project.gui.theme import TOKENS
-from agent_project.mounts import StorePathError
+from agent_project.mounts import StorePathError, normalize_virtual_path
 
 _TOGGLE_KEYS = (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space)
 _FOCUS_TAB_REASONS = (
@@ -28,11 +38,30 @@ _FOCUS_TAB_REASONS = (
 )
 
 
-class FileTreePanel(QScrollArea):
+def _relay(panel_ref: weakref.ref) -> Callable[[str], None]:
+    """A `folder_changed` listener that may run on an agent thread.
+
+    The signal carries the folder to the GUI thread. A closed panel is skipped.
+    """
+
+    def listener(folder: str) -> None:
+        panel = panel_ref()
+        if panel is None or not shiboken6.isValid(panel):
+            return
+        try:
+            panel._folder_changed.emit(folder)
+        except RuntimeError:
+            return
+
+    return listener
+
+
+class FileTreePanel(FolderRedraw, QScrollArea):
     """Virtual roots and their folders. It only reads; a file click is a signal."""
 
     state_changed = Signal()
     file_activated = Signal(str)
+    _folder_changed = Signal(str)
 
     def __init__(self, tree_source: Callable[[], FileTree]) -> None:
         super().__init__()
@@ -44,6 +73,8 @@ class FileTreePanel(QScrollArea):
         self._typed = ""
         self._typed_at = 0.0
         self._quiet = False
+        self._show_hidden = False
+        self._root_keys: list[tuple[str, bool]] = []
         self.setObjectName("file-tree")
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setWidgetResizable(True)
@@ -55,6 +86,20 @@ class FileTreePanel(QScrollArea):
         self._column.setSpacing(0)
         self._column.addStretch(1)
         self.setWidget(holder)
+        self.header = FilesHeader()
+        self.header.setParent(self)
+        self.setViewportMargins(0, self.header.height(), 0, 0)
+        self.header.refresh_button.clicked.connect(self.refresh)
+        self.header.hidden_button.toggled.connect(self._hidden_toggled)
+        self._refresh_keys = QShortcut(QKeySequence(GUI_FILES_REFRESH_KEYS), self)
+        self._refresh_keys.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._refresh_keys.activated.connect(self.refresh)
+        self._folder_changed.connect(self._on_folder_changed)
+        folder_changes().subscribe(_relay(weakref.ref(self)))
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.header.setGeometry(0, 0, self.viewport().width(), self.header.height())
 
     # ---- loading ---------------------------------------------------------
 
@@ -74,9 +119,78 @@ class FileTreePanel(QScrollArea):
         self._roots.clear()
         self._selected = None
         self._tree = self._tree_source()
-        for root in self._tree.list_roots():
+        if self._show_hidden:
+            self._tree.set_show_hidden(True)
+        roots = self._tree.list_roots()
+        self._root_keys = [(root.virtual, root.online) for root in roots]
+        for root in roots:
             self._add_root(root)
         self.restore(expanded, selected)
+
+    # ---- refresh ---------------------------------------------------------
+
+    def refresh(self) -> None:
+        """List every opened folder again. Open folders and the selection stay."""
+        self.header.refresh_button.spin()
+        if self._tree is None:
+            self.reload()
+            return
+        self._tree.refresh_all()
+        roots = [(root.virtual, root.online) for root in self._tree.list_roots()]
+        if roots != self._root_keys:
+            self.reload()
+            return
+        self._redraw_loaded()
+
+    def refresh_folder(self, folder: str) -> None:
+        """Read one opened folder again and redraw its rows. Others stay as they are."""
+        if self._tree is None:
+            return
+        try:
+            cleaned = normalize_virtual_path(folder)
+            self._tree.refresh(cleaned)
+        except (StorePathError, OSError):
+            return
+        node = self._nodes.get(cleaned)
+        if node is None or not node.loaded:
+            return
+        self._redraw_children(node)
+        self._changed()
+
+    def forget(self, virtual: str) -> None:
+        """A path that no longer exists: its folder is read again, the row removed."""
+        try:
+            self.refresh_folder(parent_virtual(virtual))
+        except StorePathError:
+            return
+        node = self._nodes.get(virtual)
+        if node is None or node.parent_node is None:
+            return
+        parent = node.parent_node
+        parent.child_nodes.remove(node)
+        self._drop(node)
+        self._rebuild_body(parent, parent.child_nodes, parent.row.depth + 1)
+        self._changed()
+
+    def _on_folder_changed(self, folder: str) -> None:
+        self.refresh_folder(folder)
+
+    def show_hidden(self) -> bool:
+        return self._show_hidden
+
+    def set_show_hidden(self, show: bool) -> None:
+        """Backups and .DS_Store rows appear or go. Denied names never appear."""
+        if show != self.header.hidden_button.isChecked():
+            self.header.hidden_button.setChecked(show)
+            return
+        self._show_hidden = show
+        if self._tree is not None:
+            self._tree.set_show_hidden(show)
+            self._redraw_loaded()
+        self._changed()
+
+    def _hidden_toggled(self, show: bool) -> None:
+        self.set_show_hidden(show)
 
     def _add_root(self, root: Root) -> None:
         row = TreeRow(root.label, root.virtual, True, 0, root.online)

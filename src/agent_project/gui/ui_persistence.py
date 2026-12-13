@@ -25,6 +25,7 @@ UI_DESK_MCP = "desk_mcp"
 UI_USAGE_PERIOD = "usage_period"
 UI_FILES_EXPANDED = "files_expanded"
 UI_FILES_SELECTED = "files_selected"
+UI_FILES_HIDDEN = "files_show_hidden"
 UI_LINE_NUMBERS = "line_numbers"
 
 
@@ -82,6 +83,7 @@ class UiPersistence:
             UI_USAGE_PERIOD: self._usage.period(),
             UI_FILES_EXPANDED: self._files_panel.expanded_paths(),
             UI_FILES_SELECTED: self._files_panel.selected_path(),
+            UI_FILES_HIDDEN: self._files_panel.show_hidden(),
             UI_LINE_NUMBERS: self._line_numbers_on,
         }
 
@@ -122,6 +124,8 @@ class UiPersistence:
             self._refresh_mcp()
 
     def _restore_files(self, ui: dict[str, Any]) -> None:
+        if ui.get(UI_FILES_HIDDEN) is True:
+            self._files_panel.set_show_hidden(True)
         expanded = ui.get(UI_FILES_EXPANDED)
         selected = ui.get(UI_FILES_SELECTED)
         if not isinstance(expanded, list) or not isinstance(selected, str):
