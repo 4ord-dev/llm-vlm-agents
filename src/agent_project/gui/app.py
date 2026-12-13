@@ -117,8 +117,10 @@ from agent_project.files.unsaved import UnsavedFiles, attach_for_chat
 from agent_project.files.viewer import (
     EDITING_MODES,
     FILE_IMAGE,
+    FILE_MARKDOWN,
     FILE_SVG,
     MODE_EDITING,
+    MODE_SPLIT,
     MODE_VISUAL,
     OpenFile,
     ViewerState,
@@ -337,6 +339,8 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._rail.section_changed.connect(lambda _id: self._save_ui())
         self._files_panel.state_changed.connect(self._save_ui)
         self._actions_panel.line_numbers_toggled.connect(lambda _on: self._save_ui())
+        self._actions_panel.sync_scroll_toggled.connect(lambda _on: self._save_ui())
+        self._viewer_page.split_ratio_changed.connect(lambda _ratio: self._save_ui())
         self._usage.period_changed.connect(lambda _period: self._save_ui())
 
     @property
@@ -428,6 +432,8 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._viewer_page.editing_requested.connect(
             lambda: self._request_mode(MODE_EDITING)
         )
+        self._viewer_page.split_ratio_changed.connect(self._set_split_ratio)
+        self._actions_panel.sync_scroll_toggled.connect(self._set_sync_scroll)
         self._mode_hint = ModeHint(self, self._topbar.mode_pill)
         self._mode_hint.clicked.connect(lambda: self._request_mode(MODE_EDITING))
         self._topbar.mode_pill.clicked.connect(self._mode_hint.dismiss)
@@ -831,7 +837,15 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         zoom = opened.kind == FILE_IMAGE or (
             opened.kind == FILE_SVG and opened.mode == MODE_VISUAL
         )
-        self._actions_panel.show_tools(zoom, not zoom)
+        sync = opened.kind == FILE_MARKDOWN and opened.mode == MODE_SPLIT
+        self._actions_panel.show_tools(zoom, not zoom, sync)
+
+    def _set_split_ratio(self, ratio: float) -> None:
+        self._split_ratio = ratio
+
+    def _set_sync_scroll(self, on: bool) -> None:
+        self._sync_scroll_on = on
+        self._viewer_page.set_sync_scroll(on)
 
     def _set_line_numbers(self, on: bool) -> None:
         self._line_numbers_on = on

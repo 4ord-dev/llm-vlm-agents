@@ -13,6 +13,7 @@ from agent_project.consts import (
     WINDOW_STRIP_MIN_HEIGHT_PX,
     WINDOW_STRIP_MIN_WIDTH_PX,
 )
+from agent_project.gui.split_consts import SPLIT_DEFAULT_RATIO
 from agent_project.mcp_service import desk_service
 from agent_project.settings_store import load_ui, save_ui
 
@@ -27,6 +28,8 @@ UI_FILES_EXPANDED = "files_expanded"
 UI_FILES_SELECTED = "files_selected"
 UI_FILES_HIDDEN = "files_show_hidden"
 UI_LINE_NUMBERS = "line_numbers"
+UI_SPLIT_RATIO = "split_ratio"
+UI_SYNC_SCROLL = "sync_scroll"
 
 
 def clamp_to_screens(rect: QRect, screens: list[QRect]) -> QRect:
@@ -70,6 +73,8 @@ class UiPersistence:
 
     _workspace_file: Path | None = None
     _line_numbers_on = False
+    _split_ratio = SPLIT_DEFAULT_RATIO
+    _sync_scroll_on = True
 
     def _ui_snapshot(self) -> dict[str, Any]:
         geometry = bytes(self.saveGeometry().toBase64().data()).decode("ascii")
@@ -85,6 +90,8 @@ class UiPersistence:
             UI_FILES_SELECTED: self._files_panel.selected_path(),
             UI_FILES_HIDDEN: self._files_panel.show_hidden(),
             UI_LINE_NUMBERS: self._line_numbers_on,
+            UI_SPLIT_RATIO: self._split_ratio,
+            UI_SYNC_SCROLL: self._sync_scroll_on,
         }
 
     def _save_ui(self) -> None:
@@ -111,6 +118,7 @@ class UiPersistence:
         self._restore_files(ui)
         if ui.get(UI_LINE_NUMBERS) is True:
             self._actions_panel.line_numbers_button.setChecked(True)
+        self._restore_split(ui)
         period = ui.get(UI_USAGE_PERIOD)
         if isinstance(period, str):
             self._usage.set_period(period)
@@ -122,6 +130,14 @@ class UiPersistence:
         if ui.get(UI_DESK_MCP) is True and not desk_service().running():
             desk_service().start()
             self._refresh_mcp()
+
+    def _restore_split(self, ui: dict[str, Any]) -> None:
+        ratio = ui.get(UI_SPLIT_RATIO)
+        if isinstance(ratio, float) and 0.0 < ratio < 1.0:
+            self._split_ratio = ratio
+            self._viewer_page.set_split_ratio(ratio)
+        if ui.get(UI_SYNC_SCROLL) is False:
+            self._actions_panel.sync_button.setChecked(False)
 
     def _restore_files(self, ui: dict[str, Any]) -> None:
         if ui.get(UI_FILES_HIDDEN) is True:

@@ -20,6 +20,7 @@ from agent_project.files.viewer import (
     FILE_ERROR,
     FILE_MARKDOWN,
     FILE_SVG,
+    MODE_SPLIT,
     OpenFile,
 )
 from agent_project.gui.code_editor import CodeEditor
@@ -28,6 +29,8 @@ from agent_project.gui.live_diff import LiveDiff
 from agent_project.gui.markdown_live import MarkdownLive
 from agent_project.gui.panels import GlassPanel
 from agent_project.gui.reading_keys import ReadingKeys
+from agent_project.gui.split_consts import SPLIT_DEFAULT_RATIO
+from agent_project.gui.split_view import SplitView
 from agent_project.gui.svg_error import SvgError
 from agent_project.gui.svg_view import SvgView
 from agent_project.gui.theme import TOKENS
@@ -53,6 +56,7 @@ class ViewerPage(QWidget):
     content_changed = Signal()
     typing_attempted = Signal()
     editing_requested = Signal()
+    split_ratio_changed = Signal(float)
 
     def __init__(self) -> None:
         super().__init__()
@@ -65,6 +69,9 @@ class ViewerPage(QWidget):
         self._markdown_live.finished.connect(self.content_changed)
         self._shown: OpenFile | None = None
         self._line_numbers = False
+        self._split: SplitView | None = None
+        self._split_ratio = SPLIT_DEFAULT_RATIO
+        self._sync_scroll = True
         self._top = 0
         self._bottom = 0
         self.back_button = QPushButton(VIEWER_BACK)
@@ -143,6 +150,8 @@ class ViewerPage(QWidget):
     def _body_for(self, opened: OpenFile, editing: bool) -> QWidget:
         """The editor to type in, or the rendering that stands for the source."""
         source = self.text() or ""
+        if opened.mode == MODE_SPLIT:
+            return self._split_body(opened)
         if editing:
             return self._source_editor(True)
         if opened.kind == FILE_MARKDOWN:
@@ -150,6 +159,35 @@ class ViewerPage(QWidget):
         if opened.kind == FILE_SVG:
             return self._svg_body(source)
         return self._source_editor(False)
+
+    def _split_body(self, opened: OpenFile) -> SplitView:
+        edit = self._edit
+        assert edit is not None
+        edit.set_editing(True)
+        edit.setObjectName(BODY_NAME)
+        view = SplitView(edit, opened, self._split_ratio, self._sync_scroll)
+        view.ratio_changed.connect(self._split_moved)
+        self._split = view
+        return view
+
+    def _split_moved(self, ratio: float) -> None:
+        self._split_ratio = ratio
+        self.split_ratio_changed.emit(ratio)
+
+    def set_split_ratio(self, ratio: float) -> None:
+        """The share of the width the source pane gets in Split."""
+        self._split_ratio = ratio
+        if self._split is not None:
+            self._split.set_ratio(ratio)
+
+    def set_sync_scroll(self, on: bool) -> None:
+        """Whether scrolling one pane of Split scrolls the other."""
+        self._sync_scroll = on
+        if self._split is not None:
+            self._split.set_sync_scroll(on)
+
+    def split_view(self) -> SplitView | None:
+        return self._split
 
     def _source_editor(self, editing: bool) -> CodeEditor:
         edit = self._edit
@@ -200,6 +238,9 @@ class ViewerPage(QWidget):
             return
         old = self._edit.toPlainText()
         self._live.apply(text)
+        if self._split is not None:
+            self._split.refresh()
+            return
         if self._body is self._edit or self._shown is None:
             return
         if self._shown.kind == FILE_MARKDOWN and isinstance(self._body, QScrollArea):
@@ -253,10 +294,9 @@ class ViewerPage(QWidget):
         body.show()
         for watched in self._key_targets(body):
             watched.installEventFilter(self.keys)
-        if isinstance(body, QAbstractScrollArea):
-            body.verticalScrollBar().valueChanged.connect(
-                self.scrolled, Qt.ConnectionType.UniqueConnection
-            )
+        bar = self._bar()
+        if bar is not None:
+            bar.valueChanged.connect(self.scrolled, Qt.ConnectionType.UniqueConnection)
         self.content_changed.emit()
 
     @staticmethod
@@ -281,6 +321,9 @@ class ViewerPage(QWidget):
         if body is None:
             return
         self._body = None
+        if isinstance(body, SplitView):
+            self._split = None
+            body.release_editor()
         body.setParent(None)
         if body is not self._edit:
             body.deleteLater()
@@ -297,6 +340,8 @@ class ViewerPage(QWidget):
             bar.setValue(round(bar.maximum() * ratio))
 
     def _bar(self):
+        if isinstance(self._body, SplitView) and self._edit is not None:
+            return self._edit.verticalScrollBar()
         if not isinstance(self._body, QAbstractScrollArea):
             return None
         return self._body.verticalScrollBar()
