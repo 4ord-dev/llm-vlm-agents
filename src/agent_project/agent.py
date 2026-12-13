@@ -20,7 +20,6 @@ from agent_project.consts import (
     DONE_CLAIM_WORDS,
     FINISH_LENGTH,
     GOAL_PREFIX,
-    HONESTY_LINE,
     INVALID_REPEAT_LIMIT,
     MAX_ATTACHED_IMAGES,
     MAX_MODEL_STEPS,
@@ -49,12 +48,10 @@ from agent_project.consts import (
     STOP_CANCELLED,
     STOP_COMPLETED,
     STOP_EMPTY_REPLY,
-    STOP_FAILING_CALL,
     STOP_MAX_COST,
     STOP_MAX_STEPS,
     STOP_MAX_TIME,
     STOP_MAX_TOKENS,
-    STOP_MESSAGES,
     STOP_REPEATED_TOOLS,
     TOOL_ACTIONS,
     TOOL_SENSITIVITY,
@@ -78,6 +75,14 @@ from agent_project.llm import ModelClient, image_part, profile_of
 from agent_project.mounts import Store, StorePathError
 from agent_project.policy import PolicyState
 from agent_project.ports.constants import PORT_TOOL_ACTIONS
+from agent_project.reply_language import (
+    LANG_EN,
+    reply_language,
+    spoken_failure,
+    spoken_honesty,
+    spoken_notice,
+    spoken_stop,
+)
 from agent_project.results import ToolObservation, observation
 from agent_project.tools import execute_tool, specs_for
 from agent_project.tracing import append_trace
@@ -145,7 +150,9 @@ read_clock for the current time. To change an existing .md or .txt file,
 use write_text_file; create_document only makes new files.
 Use the command signatures listed for device_ports; if unsure, call device_ports man.
 Cite every virtual
-path or image field you used. Stop when you can answer."""
+path or image field you used. Stop when you can answer.
+Always answer in the language of the user's last message, including when
+you cannot do something, when a tool fails or when you refuse."""
 )
 
 
@@ -186,6 +193,7 @@ class _Run:
     messages: list[dict[str, Any]]
     trace_path: Path | None
     log: Any | None
+    language: str = LANG_EN
     started: float = field(default_factory=time.perf_counter)
     steps: int = 0
     cost_usd: float = 0.0
@@ -214,13 +222,13 @@ class _Run:
         return time.perf_counter() - self.started
 
     def stop(self, reason: str) -> AgentResult:
-        return self.finish(STOP_MESSAGES[reason], reason)
+        return self.finish(spoken_stop(reason, self.language), reason)
 
     def finish(
         self, answer: str, reason: str, system_line: str = ""
     ) -> AgentResult:
         if self.notice:
-            answer = f"{self.notice}\n\n{answer}"
+            answer = f"{spoken_notice(self.notice, self.language)}\n\n{answer}"
         summary = "; ".join(f"{name} {status}" for name, status in self.tool_log)
         self.messages.append({"role": "assistant", "content": answer})
         if self.log is not None:
@@ -434,6 +442,7 @@ def run_agent(
         messages=messages,
         trace_path=trace_path,
         log=reporter or (StderrReporter() if verbose else None),
+        language=_run_language(goal, messages),
         cited_paths=list(images),
     )
     if images and not profile.supports_vision:
@@ -532,14 +541,32 @@ def run_agent(
                 max_steps,
             )
             if run.halt_error:
-                return run.finish(
-                    STOP_FAILING_CALL.format(error=run.halt_error),
-                    STOP_REPEATED_TOOLS,
-                )
+                return run.finish(spoken_failure(run.language), STOP_REPEATED_TOOLS)
         if run.refusals >= REFUSAL_STOP_LIMIT:
-            return run.finish(
-                STOP_FAILING_CALL.format(error=run.last_error), STOP_REPEATED_TOOLS
-            )
+            return run.finish(spoken_failure(run.language), STOP_REPEATED_TOOLS)
+
+
+def _run_language(goal: str, messages: list[dict[str, Any]]) -> str:
+    """The reply language for this run, from the goal and earlier user turns."""
+    earlier = [
+        _plain_content(message.get("content"))
+        for message in messages
+        if message.get("role") == "user"
+    ]
+    return reply_language(goal, earlier)
+
+
+def _plain_content(content: Any) -> str:
+    if isinstance(content, str):
+        return unwrap_goal(content)
+    if not isinstance(content, list):
+        return ""
+    chunks = [
+        str(item.get("text") or "")
+        for item in content
+        if isinstance(item, dict) and item.get("type") == "text"
+    ]
+    return unwrap_goal("\n".join(chunks))
 
 
 def _owner_answer(
@@ -733,7 +760,7 @@ def _honesty_line(answer: str, run: _Run) -> str:
     """A done-claim with no successful change is not left standing alone."""
     if run.changed or not _claims_done(answer):
         return ""
-    return HONESTY_LINE
+    return spoken_honesty(run.language)
 
 
 def _claims_done(answer: str) -> bool:

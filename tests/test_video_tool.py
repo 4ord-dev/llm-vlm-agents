@@ -66,7 +66,7 @@ def test_missing_ffmpeg_is_a_clear_status(store, clip, tmp_path, monkeypatch) ->
     assert result.status == STATUS_UNSUPPORTED
     assert FRAMES_UNAVAILABLE in result.text
     assert "install" not in result.text
-    assert "не знайдено" in result.owner_note
+    assert "was not found" in result.owner_note
 
 
 def test_frame_count_is_capped(store, clip, tmp_path, monkeypatch) -> None:

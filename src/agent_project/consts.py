@@ -75,9 +75,9 @@ VIDEO_FRAME_NAME = "frame-%02d.jpg"
 VIDEO_FRAMES_SUFFIX = "-frames"
 ENV_FFMPEG = "AGENTIC_FFMPEG"
 FRAMES_UNAVAILABLE = "video frames unavailable"
-FRAMES_OWNER = "Кадри відео недоступні: {detail}."
-FRAMES_DETAIL_MISSING = "файл ffmpeg не знайдено"
-FRAMES_DETAIL_EMPTY = "кадри не прочитано"
+FRAMES_OWNER = "Video frames are unavailable: {detail}."
+FRAMES_DETAIL_MISSING = "the ffmpeg program was not found"
+FRAMES_DETAIL_EMPTY = "no frames were read"
 DEFAULT_FRAME_RATE = "1"
 CORPUS_VIRTUAL_ROOT = "/corpus"
 OPEN_TRAILING_PUNCTUATION = ".,;:!?)]}'\"`"
@@ -445,13 +445,10 @@ CALL_FAILED_TWICE = (
     "This exact call already failed twice: {error} "
     "Change the arguments or tell the owner what is wrong."
 )
-STOP_FAILING_CALL = (
-    "Stopped: the same call kept failing and I could not fix it. Last error: {error}"
-)
 SAME_ERROR_NOTE_AT = 2
 SAME_ERROR_STOP_AT = 3
 SAME_ERROR_NOTE = "{error} Change the arguments or tell the user it failed."
-HONESTY_LINE = "Жодних змін не виконано в цьому кроці."
+HONESTY_LINE = "No changes were made in this step."
 DONE_CLAIM_WORDS = (
     "встановлено",
     "створено",

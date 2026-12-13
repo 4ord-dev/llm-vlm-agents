@@ -39,7 +39,10 @@ def test_repeated_create_document_stops_at_three(store) -> None:
     )
     assert result.steps == 3
     assert result.stop_reason == STOP_REPEATED_TOOLS
-    assert "already exists" in result.answer
+    assert "already exists" not in result.answer
+    assert "Stopped: the same call" not in result.answer
+    transcript = " ".join(str(item.get("content")) for item in messages)
+    assert "already exists" in transcript
     notes = [item.get("content") for item in messages if item.get("role") == "user"]
     assert any("tell the user it failed" in str(note) for note in notes)
 

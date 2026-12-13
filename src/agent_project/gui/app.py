@@ -70,7 +70,6 @@ from agent_project.consts import (
     GUI_ANSWER_ROW,
     GUI_BUSY_HINT,
     GUI_DRAFT_SAVE_MS,
-    GUI_EMPTY_REPLY,
     GUI_EXPORT_DONE,
     GUI_EXPORT_FAILED,
     GUI_EXPORT_FILTER_CSV,
@@ -205,6 +204,7 @@ from agent_project.printing.constants import ALLOW_COUNTDOWN_S, OWNER_CANCELLED_
 from agent_project.printing.constants import LEVEL_ALLOW as PRINT_LEVEL_ALLOW
 from agent_project.printing.printers import list_printers
 from agent_project.printing.spool import print_spool
+from agent_project.reply_language import empty_reply_text, reply_language
 from agent_project.scope import RuntimeScope, global_scope
 from agent_project.session import (
     apply_title,
@@ -1165,7 +1165,9 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
     def _answer_arrived(self, result: AgentResult) -> None:
         """An empty model reply is a failure the owner can retry, not an answer."""
         if result.stop_reason == STOP_EMPTY_REPLY and not self._turn_widgets:
-            self._show_error(RuntimeError(GUI_EMPTY_REPLY))
+            self._show_error(
+                RuntimeError(empty_reply_text(reply_language(self._active_goal)))
+            )
             return
         self._show_answer(result)
 
