@@ -28,6 +28,9 @@ class ViewerPage(QWidget):
         super().__init__()
         self._body: QWidget | None = None
         self._edit: CodeEditor | None = None
+        self._line_numbers = False
+        self._top = 0
+        self._bottom = 0
         self.back_button = QPushButton(VIEWER_BACK)
         self.back_button.setObjectName("pill")
         self.back_button.clicked.connect(self.back_requested.emit)
@@ -41,17 +44,28 @@ class ViewerPage(QWidget):
         self._box_layout.setSpacing(TOKENS.spacing.sm)
         self._box_layout.addLayout(header)
         self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(self._margin(0))
+        self._layout.setContentsMargins(self._margin())
         self._layout.addWidget(self.box)
 
-    @staticmethod
-    def _margin(top: int) -> QMargins:
+    def _margin(self) -> QMargins:
         side = TOKENS.spacing.lg
-        return QMargins(side, top + side, side, side)
+        return QMargins(side, self._top + side, side, self._bottom + side)
 
     def set_top_inset(self, top: int) -> None:
         """Keep the box clear of the window's top bar."""
-        self._layout.setContentsMargins(self._margin(top))
+        self._top = top
+        self._layout.setContentsMargins(self._margin())
+
+    def set_bottom_inset(self, bottom: int) -> None:
+        """Keep the box clear of the quick-actions panel that floats below it."""
+        self._bottom = bottom
+        self._layout.setContentsMargins(self._margin())
+
+    def set_line_numbers(self, on: bool) -> None:
+        """The gutter for the monospace views. Markdown Reading has none."""
+        self._line_numbers = on
+        if self._edit is not None:
+            self._edit.set_line_numbers(on)
 
     def show_file(self, opened: OpenFile, text: str) -> None:
         """Swap in the body for this file. Text files keep one editor for life."""
@@ -61,6 +75,7 @@ class ViewerPage(QWidget):
             return
         self._edit = CodeEditor()
         self._edit.load(text)
+        self._edit.set_line_numbers(self._line_numbers)
         self._edit.document().modificationChanged.connect(self.modified_changed)
         self.show_mode(opened)
 

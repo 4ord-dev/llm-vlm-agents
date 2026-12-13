@@ -22,11 +22,19 @@ class ChatColumn(QWidget):
     insets_changed = Signal(int, int)
     glass_changed = Signal(int, int)
 
-    def __init__(self, body: QWidget, topbar: QWidget, composer: QWidget) -> None:
+    def __init__(
+        self,
+        body: QWidget,
+        topbar: QWidget,
+        composer: QWidget,
+        actions: QWidget | None = None,
+    ) -> None:
         super().__init__()
         self._body, self._topbar, self._composer = body, topbar, composer
+        self._actions = actions
         self._top_rect = QRect()
         self._composer_rect = QRect()
+        self._actions_rect = QRect()
         body.setParent(self)
         body.lower()
         composer.setMaximumWidth(
@@ -39,6 +47,9 @@ class ChatColumn(QWidget):
         for control in (self._topbar, self._composer):
             control.setParent(window)
             control.show()
+        if self._actions is not None:
+            self._actions.setParent(window)
+            self._actions.hide()
         self.relayout()
 
     def content_height(self) -> int:
@@ -63,6 +74,8 @@ class ChatColumn(QWidget):
         origin = self.pos()
         self._topbar.setGeometry(self._top_rect.translated(origin))
         self._composer.setGeometry(self._composer_rect.translated(origin))
+        if self._actions is not None:
+            self._actions.setGeometry(self._actions_rect.translated(origin))
 
     def relayout(self) -> None:
         width, height = self.width(), self.height()
@@ -79,8 +92,16 @@ class ChatColumn(QWidget):
             composer_width,
             composer_height,
         )
+        self._actions_rect = self._over_composer(composer_width)
         self._place_controls()
         shadow = TOKENS.layout.shadow_blur
         left = (width - composer_width) // 2 + shadow
         self.glass_changed.emit(left, left + composer_width - 2 * shadow)
         self.insets_changed.emit(top, composer_height)
+
+    def _over_composer(self, width: int) -> QRect:
+        """The file actions stand in the composer's column, at its bottom edge."""
+        if self._actions is None:
+            return QRect()
+        height = self._actions.sizeHint().height()
+        return QRect((self.width() - width) // 2, self.height() - height, width, height)

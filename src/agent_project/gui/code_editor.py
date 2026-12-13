@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontDatabase, QKeyEvent
-from PySide6.QtWidgets import QFrame, QPlainTextEdit
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QFontDatabase, QKeyEvent, QPainter, QPaintEvent
+from PySide6.QtWidgets import QFrame, QPlainTextEdit, QWidget
 
+from agent_project.gui.theme import TOKENS, qt_color
 from agent_project.gui.viewer_consts import TAB_SPACES
 
 BARE_STYLE = "background: transparent; border: none;"
@@ -28,6 +29,18 @@ def buffer_text(raw: str) -> str:
     return raw.removeprefix(_BOM).replace("\r\n", "\n").replace("\r", "\n")
 
 
+class LineGutter(QWidget):
+    """A strip beside the text that shows line numbers. It is not in the document."""
+
+    def __init__(self, editor: CodeEditor) -> None:
+        super().__init__(editor)
+        self._editor = editor
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt naming
+        self._editor.paint_line_numbers(self, event.rect())
+
+
 class CodeEditor(QPlainTextEdit):
     """Plain text, no wrapping. Tab inserts spaces unless the file uses tabs."""
 
@@ -39,7 +52,79 @@ class CodeEditor(QPlainTextEdit):
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self._tab_text = " " * TAB_SPACES
+        self._numbered = False
+        self._gutter = LineGutter(self)
+        self._gutter.hide()
+        self.blockCountChanged.connect(self._fit_gutter)
+        self.updateRequest.connect(self._scroll_gutter)
         self.set_editing(False)
+
+    def gutter(self) -> LineGutter:
+        return self._gutter
+
+    def line_numbers_on(self) -> bool:
+        return self._numbered
+
+    def set_line_numbers(self, on: bool) -> None:
+        """Show or hide the gutter. The document and a copy never change."""
+        self._numbered = on
+        self._gutter.setVisible(on)
+        self._fit_gutter()
+
+    def paint_line_numbers(self, gutter: QWidget, dirty: QRect) -> None:
+        """Draw one number per line, aligned right, for the lines in `dirty`."""
+        painter = QPainter(gutter)
+        painter.setFont(self.font())
+        painter.setPen(qt_color(TOKENS.text_muted))
+        pad = TOKENS.spacing.sm
+        height = self.fontMetrics().height()
+        block = self.firstVisibleBlock()
+        number = block.blockNumber()
+        top = round(
+            self.blockBoundingGeometry(block).translated(self.contentOffset()).top()
+        )
+        while block.isValid() and top <= dirty.bottom():
+            bottom = top + round(self.blockBoundingRect(block).height())
+            if block.isVisible() and bottom >= dirty.top():
+                painter.drawText(
+                    0,
+                    top,
+                    gutter.width() - pad,
+                    height,
+                    Qt.AlignmentFlag.AlignRight,
+                    str(number + 1),
+                )
+            block = block.next()
+            top = bottom
+            number += 1
+        painter.end()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        super().resizeEvent(event)
+        self._place_gutter()
+
+    def _gutter_width(self) -> int:
+        if not self._numbered:
+            return 0
+        digits = len(str(max(1, self.blockCount())))
+        pad = TOKENS.spacing.sm
+        return self.fontMetrics().horizontalAdvance("9") * digits + 2 * pad
+
+    def _fit_gutter(self) -> None:
+        self.setViewportMargins(self._gutter_width(), 0, 0, 0)
+        self._place_gutter()
+
+    def _place_gutter(self) -> None:
+        area = self.contentsRect()
+        self._gutter.setGeometry(
+            QRect(area.left(), area.top(), self._gutter_width(), area.height())
+        )
+
+    def _scroll_gutter(self, rect: QRect, delta: int) -> None:
+        if delta:
+            self._gutter.scroll(0, delta)
+            return
+        self._gutter.update(0, rect.y(), self._gutter.width(), rect.height())
 
     def load(self, text: str) -> None:
         """Replace everything with a fresh, unmodified text. Undo starts over."""

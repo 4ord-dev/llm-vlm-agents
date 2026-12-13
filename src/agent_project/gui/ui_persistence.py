@@ -25,6 +25,7 @@ UI_DESK_MCP = "desk_mcp"
 UI_USAGE_PERIOD = "usage_period"
 UI_FILES_EXPANDED = "files_expanded"
 UI_FILES_SELECTED = "files_selected"
+UI_LINE_NUMBERS = "line_numbers"
 
 
 def clamp_to_screens(rect: QRect, screens: list[QRect]) -> QRect:
@@ -67,6 +68,7 @@ class UiPersistence:
     """Mixin for AgenticWindow: collect, save and restore the UI state."""
 
     _workspace_file: Path | None = None
+    _line_numbers_on = False
 
     def _ui_snapshot(self) -> dict[str, Any]:
         geometry = bytes(self.saveGeometry().toBase64().data()).decode("ascii")
@@ -80,6 +82,7 @@ class UiPersistence:
             UI_USAGE_PERIOD: self._usage.period(),
             UI_FILES_EXPANDED: self._files_panel.expanded_paths(),
             UI_FILES_SELECTED: self._files_panel.selected_path(),
+            UI_LINE_NUMBERS: self._line_numbers_on,
         }
 
     def _save_ui(self) -> None:
@@ -104,6 +107,8 @@ class UiPersistence:
         elif ui.get(UI_CHATS_VISIBLE) is False:
             self._rail.select_section(SECTION_NONE)
         self._restore_files(ui)
+        if ui.get(UI_LINE_NUMBERS) is True:
+            self._actions_panel.line_numbers_button.setChecked(True)
         period = ui.get(UI_USAGE_PERIOD)
         if isinstance(period, str):
             self._usage.set_period(period)

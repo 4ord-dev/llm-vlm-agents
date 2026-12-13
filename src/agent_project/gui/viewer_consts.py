@@ -34,3 +34,6 @@ TAB_SPACES = 4
 NEXT_TICK_MS = 0
 SAVE_FAILED = "That file could not be saved."
 SAVE_NO_BASELINE = "That file cannot be saved right now."
+
+LABEL_LINE_NUMBERS = "Line numbers"
+LINE_NUMBERS_BUTTON_NAME = "line-numbers-toggle"

@@ -140,6 +140,7 @@ from agent_project.gui.devices_panel import DevicesPanel
 from agent_project.gui.drag_region import DragRegion
 from agent_project.gui.empty_state import EmptyState
 from agent_project.gui.error_bubble import ErrorBubble
+from agent_project.gui.file_actions_panel import FileActionsPanel
 from agent_project.gui.file_card import FileCard
 from agent_project.gui.file_editing import FileEditing
 from agent_project.gui.file_tree_panel import FileTreePanel
@@ -313,6 +314,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._voice.speak_action.toggled.connect(lambda _on: self._save_ui())
         self._rail.section_changed.connect(lambda _id: self._save_ui())
         self._files_panel.state_changed.connect(self._save_ui)
+        self._actions_panel.line_numbers_toggled.connect(lambda _on: self._save_ui())
         self._usage.period_changed.connect(lambda _period: self._save_ui())
 
     @property
@@ -328,6 +330,8 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._composer = ComposerPanel(self._voice.mic_button, self._voice.status_label)
         self._voice.state_changed.connect(self._composer.mic_level.on_state)
         self._voice.level_changed.connect(self._composer.mic_level.set_level)
+        self._actions_panel = FileActionsPanel()
+        self._actions_panel.line_numbers_toggled.connect(self._set_line_numbers)
         self._prompt = self._composer.prompt
         self._chips = self._composer.chips
         self._send_button = self._composer.send_button
@@ -425,7 +429,9 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
             return None
 
     def _lay_out(self) -> None:
-        self._column = ChatColumn(self._body, self._topbar, self._composer)
+        self._column = ChatColumn(
+            self._body, self._topbar, self._composer, self._actions_panel
+        )
         self._column.resized.connect(self._composer.fit_to)
         self._column.insets_changed.connect(self._log.set_insets)
         self._column.glass_changed.connect(self._log.set_column_edges)
@@ -434,6 +440,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._backdrop.solid_of = lambda: self._solid_look
         self._backdrop.ready_of = lambda: self._painted_since_show
         self._composer.set_backdrop(self._backdrop)
+        self._actions_panel.set_backdrop(self._backdrop)
         self._topbar.set_backdrop(self._backdrop)
         self._column.setParent(self)
         self._rail.setParent(self)
@@ -499,7 +506,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
     # ---- glass and chrome -------------------------------------------------
 
     def _panels(self) -> list:
-        return [self._rail, self._dock, self._composer]
+        return [self._rail, self._dock, self._composer, self._actions_panel]
 
     def _apply_appearance(self) -> None:
         """Everything the Appearance tab controls, from the saved settings."""
@@ -697,6 +704,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._viewer_page.show_file(opened, self._viewer.text)
         self._stack.setCurrentWidget(self._viewer_page)
         self._composer.hide()
+        self._show_actions()
         self._topbar.show_file(
             opened.name,
             opened.mode == MODE_EDITING,
@@ -713,10 +721,21 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._end_file_session()
         self._viewer_page.clear()
         self._topbar.hide_file()
+        self._actions_panel.hide()
         if not show_chat:
             return
         self._composer.show()
         self._show_empty(self._chat_empty)
+
+    def _show_actions(self) -> None:
+        """The quick actions take the composer's place; the draft stays in it."""
+        self._viewer_page.set_bottom_inset(self._actions_panel.sizeHint().height())
+        self._actions_panel.show()
+        self._actions_panel.raise_()
+
+    def _set_line_numbers(self, on: bool) -> None:
+        self._line_numbers_on = on
+        self._viewer_page.set_line_numbers(on)
 
     def _popup_file_menu(self) -> None:
         opened = self._viewer.open_file
