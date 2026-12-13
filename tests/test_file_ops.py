@@ -26,6 +26,7 @@ from agent_project.files.ops import (
     OP_UNSUPPORTED,
     FileOps,
 )
+from agent_project.files.save import file_changes, path_moves, path_removals
 from agent_project.files.tree import FileTree, folder_changes
 from agent_project.files.viewer import TrustStore
 from agent_project.mounts import Store
@@ -233,3 +234,37 @@ def test_a_device_without_copy_and_an_offline_device(
     offline = ops.delete(f"{HOME}/note.txt")
     assert offline.status == OP_OFFLINE
     assert hub.backend.files["/home/note.txt"] == "hello from the phone"
+
+
+def test_a_rename_moves_the_path_and_an_exact_trust(
+    store: Store, tmp_path: Path
+) -> None:
+    trust = TrustStore()
+    trust.trust_file("/data")
+    trust.trust_file("/data/inbox.md")
+    trust.trust_path("/data/kept")
+    ops = FileOps(store, None, trust)
+    moved: list[tuple[str, str]] = []
+    removed: list[str] = []
+    content: list[str] = []
+    path_moves().subscribe(lambda old, new: moved.append((old, new)))
+    path_removals().subscribe(removed.append)
+    file_changes().subscribe(content.append)
+    renamed = ops.rename("/data/inbox.md", "letter.md")
+    assert renamed.status == OP_OK
+    assert moved == [("/data/inbox.md", "/data/letter.md")]
+    assert removed == []
+    assert content == []
+    assert trust.is_trusted("/data/letter.md")
+    assert not trust.is_trusted("/data/inbox.md")
+    assert trust.is_trusted("/data/kept/note.md")
+    host = tmp_path / "data"
+    (host / "kept").mkdir()
+    (host / "kept" / "note.md").write_text("x", encoding="utf-8")
+    copied = ops.copy("/data/letter.md", "/data/kept")
+    assert copied.status == OP_OK
+    assert moved == [("/data/inbox.md", "/data/letter.md")]
+    deleted = ops.delete("/data/letter.md")
+    assert deleted.status == OP_OK
+    assert removed == ["/data/letter.md"]
+    assert content == []

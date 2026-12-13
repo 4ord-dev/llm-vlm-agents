@@ -249,6 +249,8 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
     _widget = Signal(str, object)
     _legacy = Signal(str, str)
     _file_changed = Signal(str)
+    _path_moved = Signal(str, str)
+    _path_removed = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()

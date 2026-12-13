@@ -19,11 +19,16 @@ def write_png(path: Path) -> None:
 @pytest.fixture(autouse=True)
 def clear_folder_events():
     """A previous test's tree must not refresh this test's folders."""
+    from agent_project.files.save import path_moves, path_removals
     from agent_project.files.tree import folder_changes
 
     folder_changes().clear()
+    path_moves().clear()
+    path_removals().clear()
     yield
     folder_changes().clear()
+    path_moves().clear()
+    path_removals().clear()
 
 
 @pytest.fixture(autouse=True)

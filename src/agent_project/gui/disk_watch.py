@@ -24,19 +24,28 @@ class DiskWatch(QObject):
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(CHANGE_DEBOUNCE_MS)
+        self._quiet = False
         self._timer.timeout.connect(self._announce)
         self._watcher.fileChanged.connect(self._kick)
         self._watcher.directoryChanged.connect(self._kick)
 
-    def follow(self, virtual: str, host: Path) -> None:
-        """Watch this file. A previous file is dropped first."""
+    def follow(self, virtual: str, host: Path, *, quiet: bool = False) -> None:
+        """Watch this file. A previous file is dropped first.
+
+        `quiet` swallows the directory event a rename just caused, so that
+        move is not announced as a content change.
+        """
         self.stop()
         self._virtual = virtual
         self._host = host
+        self._quiet = quiet
         self._arm()
+        if quiet:
+            self._timer.start()
 
     def stop(self) -> None:
         self._timer.stop()
+        self._quiet = False
         self._virtual = ""
         self._host = None
         self._watcher.removePaths(self._watcher.files())
@@ -78,5 +87,9 @@ class DiskWatch(QObject):
             self._watcher.addPath(file_path)
 
     def _announce(self) -> None:
+        if self._quiet:
+            self._quiet = False
+            self._arm()
+            return
         if self._virtual:
             emit_file_changed(self._virtual)

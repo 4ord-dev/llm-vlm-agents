@@ -120,6 +120,25 @@ def is_denied_path(virtual: str) -> bool:
     return _denied_path(cleaned)
 
 
+def moved_path(path: str, old: str, new: str) -> str | None:
+    """Where `path` goes when `old` is renamed or moved to `new`.
+
+    A path outside `old` is left alone. The caller keeps prefix trusts as they are.
+    """
+    try:
+        path = normalize_virtual_path(path)
+        old = normalize_virtual_path(old)
+        new = normalize_virtual_path(new)
+    except StorePathError:
+        return None
+    if path == old:
+        return new
+    head = f"{old}/"
+    if path.startswith(head):
+        return f"{new}/{path[len(head):]}"
+    return None
+
+
 def parent_virtual(virtual: str) -> str:
     """The folder that contains this path. A root's parent is `/`."""
     cleaned = normalize_virtual_path(virtual)

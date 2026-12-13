@@ -32,18 +32,21 @@ from agent_project.gui.motion import hover_fade, hover_level
 from agent_project.gui.panels import GlassPanel
 from agent_project.gui.theme import TOKENS, qt_color
 
+DOCK_DELETED = "deleted"
+
 
 class UnsavedItem(QWidget):
     """A file icon with its elided name underneath. Hover shows the virtual path."""
 
     clicked = Signal(str)
 
-    def __init__(self, virtual: str) -> None:
+    def __init__(self, virtual: str, *, deleted: bool = False) -> None:
         super().__init__()
         self.virtual = virtual
+        self.deleted = deleted
         self.name = virtual.rsplit("/", 1)[-1]
         self.setFixedHeight(GUI_UNSAVED_ITEM_HEIGHT)
-        self.setToolTip(virtual)
+        self.setToolTip(f"{virtual}\n{DOCK_DELETED}" if deleted else virtual)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._arm = DragArm()
         hover_fade(self)
@@ -130,9 +133,12 @@ class UnsavedDock(GlassPanel):
     def items(self) -> list[UnsavedItem]:
         return list(self._items)
 
-    def set_files(self, virtuals: list[str]) -> None:
+    def set_files(self, virtuals: list[str], deleted: set[str] | None = None) -> None:
         """Show these files, in this order. An unchanged list is left alone."""
-        if virtuals == [item.virtual for item in self._items]:
+        gone = deleted or set()
+        marks = [(path, path in gone) for path in virtuals]
+        current = [(item.virtual, item.deleted) for item in self._items]
+        if marks == current:
             return
         for item in self._items:
             self._column.removeWidget(item)
@@ -140,7 +146,7 @@ class UnsavedDock(GlassPanel):
             item.deleteLater()
         self._items = []
         for virtual in virtuals:
-            item = UnsavedItem(virtual)
+            item = UnsavedItem(virtual, deleted=virtual in gone)
             item.clicked.connect(self.file_requested)
             self._column.insertWidget(len(self._items), item)
             self._items.append(item)

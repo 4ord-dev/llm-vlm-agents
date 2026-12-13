@@ -37,6 +37,7 @@ from agent_project.files.tree import (
     FileTree,
     Root,
     folder_changes,
+    moved_path,
     parent_virtual,
 )
 from agent_project.gui.file_tree_actions import TreeActions, TreeServices
@@ -87,6 +88,7 @@ class FileTreePanel(FolderRedraw, QScrollArea):
         self._nodes: dict[str, TreeNode] = {}
         self._roots: list[TreeNode] = []
         self._selected: TreeNode | None = None
+        self._follow_path = ""
         self._typed = ""
         self._typed_at = 0.0
         self._quiet = False
@@ -242,8 +244,37 @@ class FileTreePanel(FolderRedraw, QScrollArea):
         self._rebuild_body(parent, parent.child_nodes, parent.row.depth + 1)
         self._changed()
 
+    def note_move(self, old: str, new: str) -> None:
+        """Point open rows at `new` before the folder redraw, and keep the selection."""
+        if self._tree is None:
+            return
+        selected = self.selected_path()
+        follow = moved_path(selected, old, new) if selected else None
+        self._follow_path = follow or ""
+        self._retarget_nodes(old, new)
+
+    def _retarget_nodes(self, old: str, new: str) -> None:
+        for path, node in list(self._nodes.items()):
+            updated = moved_path(path, old, new)
+            if updated is None or updated == path:
+                continue
+            self._nodes.pop(path, None)
+            node.row.virtual = updated
+            node.row.name = updated.rsplit("/", 1)[-1] or updated
+            node.row.update()
+            self._nodes[updated] = node
+
     def _on_folder_changed(self, folder: str) -> None:
         self.refresh_folder(folder)
+        follow = self._follow_path
+        if not follow:
+            return
+        self._follow_path = ""
+        node = self.node(follow)
+        if node is None:
+            self.reveal(follow)
+            return
+        self.select(node)
 
     def show_hidden(self) -> bool:
         return self._show_hidden

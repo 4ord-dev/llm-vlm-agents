@@ -99,6 +99,75 @@ def emit_file_changed(virtual: str) -> None:
     _CHANGES.emit(cleaned)
 
 
+class PathMoves:
+    """Listeners for `path_moved(old, new)`. A rename is not a content write."""
+
+    def __init__(self) -> None:
+        self._listeners: list[Callable[[str, str], None]] = []
+
+    def subscribe(self, listener: Callable[[str, str], None]) -> None:
+        self._listeners.append(listener)
+
+    def emit(self, old: str, new: str) -> None:
+        for listener in list(self._listeners):
+            listener(old, new)
+
+    def clear(self) -> None:
+        self._listeners.clear()
+
+
+class PathRemovals:
+    """Listeners for a tree delete. The bytes sit in `.trash`; the old path is gone."""
+
+    def __init__(self) -> None:
+        self._listeners: list[Callable[[str], None]] = []
+
+    def subscribe(self, listener: Callable[[str], None]) -> None:
+        self._listeners.append(listener)
+
+    def emit(self, virtual: str) -> None:
+        for listener in list(self._listeners):
+            listener(virtual)
+
+    def clear(self) -> None:
+        self._listeners.clear()
+
+
+_MOVES = PathMoves()
+_REMOVALS = PathRemovals()
+
+
+def path_moves() -> PathMoves:
+    """The process-wide list for renames and moves."""
+    return _MOVES
+
+
+def path_removals() -> PathRemovals:
+    """The process-wide list for deletes from the tree."""
+    return _REMOVALS
+
+
+def emit_path_moved(old: str, new: str) -> None:
+    """A path changed name or folder. This does not emit `file_changed`."""
+    try:
+        previous = normalize_virtual_path(old)
+        current = normalize_virtual_path(new)
+    except StorePathError:
+        return
+    if previous == current:
+        return
+    _MOVES.emit(previous, current)
+
+
+def emit_path_removed(virtual: str) -> None:
+    """The tree deleted `virtual`. Content listeners are not told."""
+    try:
+        cleaned = normalize_virtual_path(virtual)
+    except StorePathError:
+        return
+    _REMOVALS.emit(cleaned)
+
+
 class OpenWatch:
     """The open file's baseline. `poll` reads it; remote polls stay on the timer."""
 

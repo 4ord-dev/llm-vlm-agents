@@ -20,6 +20,7 @@ from agent_project.files.tree import (
     FileTree,
     Location,
     is_denied_path,
+    moved_path,
 )
 from agent_project.mounts import Store, StorePathError, normalize_virtual_path
 from agent_project.settings import AppSettings
@@ -116,6 +117,21 @@ class TrustStore:
     def trust_path(self, prefix: str) -> None:
         """Trust a folder and everything under it, by path components."""
         self._prefixes.add(self._clean(prefix))
+
+    def retarget_files(self, old: str, new: str) -> bool:
+        """Move exact file trusts under `old` to `new`. Prefix trusts stay put."""
+        updated: set[str] = set()
+        changed = False
+        for path in self._files:
+            shifted = moved_path(path, old, new)
+            if shifted is None or shifted == path:
+                updated.add(path)
+                continue
+            updated.add(shifted)
+            changed = True
+        if changed:
+            self._files = updated
+        return changed
 
     def save(self, settings: AppSettings, root: Path | None = None) -> None:
         """Write the lists into the UI store. Nothing is written to `.env`."""

@@ -22,11 +22,18 @@ from agent_project.files.save import (
     FileStamp,
     OpenWatch,
     file_changes,
+    path_moves,
+    path_removals,
     save_file,
     take_stamp,
 )
-from agent_project.files.tree import KIND_LOCAL, FileTree
-from agent_project.files.viewer import FILE_MARKDOWN, FILE_TEXT, OpenFile
+from agent_project.files.tree import KIND_DEVICE, KIND_LOCAL, FileTree, moved_path
+from agent_project.files.viewer import (
+    FILE_MARKDOWN,
+    FILE_TEXT,
+    MODE_EDITING,
+    OpenFile,
+)
 from agent_project.gui.code_editor import buffer_text
 from agent_project.gui.disk_watch import DiskWatch
 from agent_project.gui.quit_dialog import (
@@ -61,6 +68,36 @@ def _relay(window_ref: weakref.ref) -> Callable[[str], None]:
     return listener
 
 
+def _move_relay(window_ref: weakref.ref) -> Callable[[str, str], None]:
+    """Hand `path_moved` to the window. A closed window is skipped."""
+
+    def listener(old: str, new: str) -> None:
+        window = window_ref()
+        if window is None or not shiboken6.isValid(window):
+            return
+        try:
+            window._path_moved.emit(old, new)
+        except RuntimeError:
+            return
+
+    return listener
+
+
+def _remove_relay(window_ref: weakref.ref) -> Callable[[str], None]:
+    """Hand a tree delete to the window. A closed window is skipped."""
+
+    def listener(virtual: str) -> None:
+        window = window_ref()
+        if window is None or not shiboken6.isValid(window):
+            return
+        try:
+            window._path_removed.emit(virtual)
+        except RuntimeError:
+            return
+
+    return listener
+
+
 class FileEditing:
     """Mixin for AgenticWindow. The window owns `_viewer`, `_viewer_page`, `_toast`."""
 
@@ -79,7 +116,11 @@ class FileEditing:
         self._watch_timer.timeout.connect(self._poll_open_file)
         self._disk_watch = DiskWatch(self)
         file_changes().subscribe(_relay(weakref.ref(self)))
+        path_moves().subscribe(_move_relay(weakref.ref(self)))
+        path_removals().subscribe(_remove_relay(weakref.ref(self)))
         self._file_changed.connect(self._on_file_changed)
+        self._path_moved.connect(self._on_path_moved)
+        self._path_removed.connect(self._on_path_removed)
         bar = self._viewer_page.conflict_bar
         bar.keep_requested.connect(self._keep_my_edits)
         bar.load_requested.connect(self._load_agent_version)
@@ -101,7 +142,7 @@ class FileEditing:
         self._file_watch = None
         self._pending_change = None
 
-    def _follow_disk(self, virtual: str) -> None:
+    def _follow_disk(self, virtual: str, *, quiet: bool = False) -> None:
         """A local file is watched on disk. A device file stays on the poll timer."""
         self._disk_watch.stop()
         try:
@@ -110,7 +151,7 @@ class FileEditing:
             return
         if location.kind != KIND_LOCAL or not location.host:
             return
-        self._disk_watch.follow(virtual, Path(location.host))
+        self._disk_watch.follow(virtual, Path(location.host), quiet=quiet)
 
     def _set_modified(self, modified: bool) -> None:
         opened = self._viewer.open_file
@@ -330,13 +371,79 @@ class FileEditing:
         self._refresh_unsaved_dock()
 
     def _refresh_unsaved_dock(self) -> None:
-        """The dock lists unsaved files other than the one on screen."""
+        """The dock lists unsaved files other than the one on screen.
+
+        A deleted file with edits stays listed, even while its placeholder is open.
+        """
         opened = self._viewer.open_file if self._viewer_shown else None
         shown = opened.virtual if opened is not None else ""
-        files = [item for item in self._unsaved.unsaved() if item != shown]
-        self._unsaved_dock.set_files(files)
+        files = [
+            item
+            for item in self._unsaved.unsaved()
+            if item != shown or self._unsaved.is_deleted(item)
+        ]
+        deleted = {item for item in files if self._unsaved.is_deleted(item)}
+        self._unsaved_dock.set_files(files, deleted)
         self._shell.set_right_open(bool(files))
         self._backdrop.touch()
+
+    def _on_path_moved(self, old: str, new: str) -> None:
+        """A rename or move. Buffers, the open label, and exact trusts follow."""
+        self._unsaved.retarget(old, new)
+        self._viewer.trust.save(self._chat.settings)
+        self._files_panel.note_move(old, new)
+        opened = self._viewer.open_file
+        if opened is not None:
+            updated = moved_path(opened.virtual, old, new)
+            if updated is not None:
+                self._retarget_open(opened, updated)
+        self._refresh_unsaved_dock()
+
+    def _on_path_removed(self, virtual: str) -> None:
+        """A tree delete. Unsaved edits stay in the dock, marked deleted."""
+        opened = self._viewer.open_file
+        self._unsaved.mark_deleted(virtual)
+        hit = opened is not None and moved_path(opened.virtual, virtual, virtual)
+        if hit and self._unsaved.is_deleted(opened.virtual):
+            self._disk_watch.stop()
+            self._viewer_page.show_placeholder(FILE_DELETED)
+            self._refresh_unsaved_dock()
+            return
+        if hit:
+            self._close_viewer()
+            self._toast.show_message(FILE_DELETED)
+            return
+        self._refresh_unsaved_dock()
+
+    def _retarget_open(self, opened: OpenFile, updated: str) -> None:
+        name = updated.rsplit("/", 1)[-1] or updated
+        real, device_id = self._real_of(updated, opened)
+        fresh = replace(
+            opened, virtual=updated, real=real, name=name, device_id=device_id
+        )
+        self._viewer.open_file = fresh
+        self._viewer_page.note_path(fresh)
+        if self._viewer_shown:
+            self._topbar.show_file(
+                name,
+                fresh.mode == MODE_EDITING,
+                self._viewer.trust.is_trusted(updated),
+            )
+            self._topbar.model_pill.set_file_modified(fresh.modified)
+        watch = self._file_watch
+        if watch is not None:
+            watch.virtual = updated
+            watch.stamp = replace(watch.stamp, virtual=updated)
+        self._follow_disk(updated, quiet=True)
+
+    def _real_of(self, virtual: str, opened: OpenFile) -> tuple[str, str]:
+        try:
+            location = FileTree(self._chat.store, self._hub_or_none()).locate(virtual)
+        except StorePathError:
+            return opened.real, opened.device_id
+        if location.kind == KIND_DEVICE:
+            return f"{location.device_id}:{location.companion}", location.device_id
+        return location.host, ""
 
     # ---- quitting ----------------------------------------------------------
 

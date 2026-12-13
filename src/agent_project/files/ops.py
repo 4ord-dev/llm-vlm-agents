@@ -22,6 +22,7 @@ from agent_project.devices.constants import (
 )
 from agent_project.devices.hub import DeviceHub
 from agent_project.devices.namespace import show_path
+from agent_project.files.save import emit_path_moved, emit_path_removed
 from agent_project.files.tree import (
     KIND_DEVICE,
     KIND_LOCAL,
@@ -140,6 +141,7 @@ class FileOps:
         moved = self._relocate(cleaned, destination, replacing=False)
         if moved is not None:
             return moved
+        emit_path_removed(cleaned)
         notify_parents(cleaned, destination)
         return OpResult(OP_OK, "", destination)
 
@@ -236,6 +238,9 @@ class FileOps:
             failed = self._duplicate(cleaned, decided, replacing=replacing)
         if failed is not None:
             return failed
+        if moving:
+            self._trust.retarget_files(cleaned, decided)
+            emit_path_moved(cleaned, decided)
         notify_parents(cleaned, decided)
         return OpResult(OP_OK, "", decided)
 

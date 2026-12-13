@@ -141,6 +141,14 @@ class ViewerPage(QWidget):
             return None
         return self._edit.toPlainText()
 
+    def note_path(self, opened: OpenFile) -> None:
+        """The file moved. The editor text stays under the new name."""
+        if self._shown is None:
+            return
+        self._shown = replace(
+            self._shown, virtual=opened.virtual, real=opened.real, name=opened.name
+        )
+
     def show_placeholder(self, message: str) -> None:
         """The file is gone. The editor and its text stay, so unsaved edits stay too."""
         shown = self._shown

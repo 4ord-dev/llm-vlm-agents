@@ -15,7 +15,13 @@ from agent_project.devices.backends.base import BackendError
 from agent_project.devices.constants import CMD_READ_FILE
 from agent_project.devices.hub import DeviceHub
 from agent_project.files.save import NEWLINE_LF, FileStamp
-from agent_project.files.tree import KIND_DEVICE, OFFLINE_NOTE, FileTree, Location
+from agent_project.files.tree import (
+    KIND_DEVICE,
+    OFFLINE_NOTE,
+    FileTree,
+    Location,
+    moved_path,
+)
 from agent_project.files.viewer import MODE_READING, READ_OFFSET
 from agent_project.mounts import Store, StorePathError, normalize_virtual_path
 from agent_project.scope import RuntimeScope
@@ -34,6 +40,7 @@ class Buffer:
     mode: str
     bom: bool
     newline: str
+    deleted: bool = False
 
 
 class UnsavedFiles:
@@ -119,6 +126,36 @@ class UnsavedFiles:
                 wanted.append(virtual)
         self._order = wanted
 
+    def retarget(self, old: str, new: str) -> None:
+        """Point buffers under `old` at `new`. The text and the loaded stamp stay."""
+        planned: list[tuple[str, str]] = []
+        for path in list(self._buffers):
+            shifted = moved_path(path, old, new)
+            if shifted is None or shifted == path or shifted in self._buffers:
+                continue
+            planned.append((path, shifted))
+        for path, shifted in planned:
+            buffer = self._buffers.pop(path)
+            buffer.virtual = shifted
+            self._buffers[shifted] = buffer
+            self._order = [shifted if item == path else item for item in self._order]
+
+    def mark_deleted(self, virtual: str) -> None:
+        """A tree delete. Modified buffers stay and are marked. Clean ones go."""
+        for path in self._covered(virtual):
+            buffer = self._buffers.get(path)
+            if buffer is None:
+                continue
+            if not buffer.modified:
+                self._drop(path)
+                continue
+            buffer.deleted = True
+
+    def is_deleted(self, virtual: str) -> bool:
+        """True when this buffer was deleted from the tree and still has edits."""
+        buffer = self.get(virtual)
+        return buffer is not None and buffer.deleted
+
     def get(self, virtual: str) -> Buffer | None:
         try:
             cleaned = normalize_virtual_path(virtual)
@@ -131,6 +168,20 @@ class UnsavedFiles:
         if buffer is None:
             raise StorePathError("That file is not open.")
         return buffer
+
+    def _covered(self, virtual: str) -> list[str]:
+        try:
+            root = normalize_virtual_path(virtual)
+        except StorePathError:
+            return []
+        head = f"{root}/"
+        return [
+            path for path in self._buffers if path == root or path.startswith(head)
+        ]
+
+    def _drop(self, virtual: str) -> None:
+        self._buffers.pop(virtual, None)
+        self._order = [item for item in self._order if item != virtual]
 
     def _sync(self, buffer: Buffer) -> None:
         if buffer.modified and buffer.virtual not in self._order:
