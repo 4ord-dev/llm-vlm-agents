@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from agent_project.agent import AgentResult
 from agent_project.attachments import (
     import_host_file,
+    is_video_path,
     resolve_typed_image,
 )
 from agent_project.bluetooth.factory import (
@@ -68,6 +69,7 @@ from agent_project.consts import (
     GUI_ACTION_USAGE_CSV,
     GUI_ACTION_USAGE_JSON,
     GUI_ANSWER_ROW,
+    GUI_ATTACH_CANT_OPEN,
     GUI_BUSY_HINT,
     GUI_DRAFT_SAVE_MS,
     GUI_EXPORT_DONE,
@@ -117,6 +119,7 @@ from agent_project.files.tree import FileTree
 from agent_project.files.unsaved import UnsavedFiles, attach_for_chat
 from agent_project.files.viewer import (
     EDITING_MODES,
+    FILE_BINARY,
     FILE_IMAGE,
     FILE_MARKDOWN,
     FILE_SVG,
@@ -367,6 +370,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._chips = self._composer.chips
         self._send_button = self._composer.send_button
         self._chips.removed.connect(self._remove_attachment)
+        self._chips.opened.connect(self._open_attachment)
         self._prompt.file_dragged.connect(self._composer.set_highlight)
         self._prompt.file_dropped.connect(self._drop_file)
         self._prompt.submitted.connect(self._send)
@@ -1815,6 +1819,26 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
     def _remove_attachment(self, virtual: str) -> None:
         self._pending = [item for item in self._pending if item != virtual]
         self._refresh_chips()
+
+    def _open_attachment(self, virtual: str) -> None:
+        """Images and text open in the viewer; videos and the rest, in the OS."""
+        host = self._host_for(virtual)
+        if host is None:
+            self._toast.show_message(GUI_ATTACH_CANT_OPEN)
+            return
+        if is_video_path(host):
+            open_actions.open_host(host)
+            return
+        try:
+            opened = self._viewer.open(virtual)
+        except StorePathError:
+            open_actions.open_host(host)
+            return
+        if opened.kind != FILE_BINARY:
+            self._open_file(virtual)
+            return
+        self._viewer.close()
+        open_actions.open_host(host)
 
     def _refresh_chips(self) -> None:
         items: list[tuple[str, Path | None]] = []

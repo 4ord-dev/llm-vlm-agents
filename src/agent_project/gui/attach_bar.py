@@ -4,13 +4,25 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolTip, QWidget
 
 from agent_project.attachments import is_image_path
-from agent_project.consts import GUI_ATTACH_TILE_PX, GUI_ATTACH_TILE_RADIUS
-from agent_project.gui.stroke import StrokedFrame
+from agent_project.consts import (
+    GUI_ATTACH_HOVER_SHADE,
+    GUI_ATTACH_REMOVE_DIAMETER_PX,
+    GUI_ATTACH_REMOVE_FILL,
+    GUI_ATTACH_REMOVE_GLYPH_PX,
+    GUI_ATTACH_REMOVE_HIT_PX,
+    GUI_ATTACH_REMOVE_MARGIN_PX,
+    GUI_ATTACH_REMOVE_TIP,
+    GUI_ATTACH_TILE_PX,
+    GUI_ATTACH_TILE_RADIUS,
+)
+from agent_project.gui.motion import hover_fade, hover_level
+from agent_project.gui.stroke import STROKE_WIDTH, StrokedFrame, stroke_rounded
+from agent_project.gui.theme import TOKENS, qt_color
 
 
 class AttachTile(StrokedFrame):
@@ -24,18 +36,18 @@ class AttachTile(StrokedFrame):
         self._virtual = virtual
         self._removable = removable
         self.setObjectName("attach-tile")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(Path(virtual).name or virtual)
         if removable:
-            self.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.setToolTip("Click to remove")
-        else:
-            self.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.setToolTip(virtual)
+            self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFixedSize(GUI_ATTACH_TILE_PX, GUI_ATTACH_TILE_PX)
+        hover_fade(self)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         preview = QLabel()
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview.setObjectName("attach-ext")
+        preview.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         thumb = _tile_pixmap(host) if host is not None else QPixmap()
         if not thumb.isNull():
             preview.setPixmap(thumb)
@@ -46,16 +58,87 @@ class AttachTile(StrokedFrame):
     def stroke_radius(self) -> float:
         return float(GUI_ATTACH_TILE_RADIUS)
 
-    def mousePressEvent(self, event) -> None:
-        if self._removable and event.button() == Qt.MouseButton.LeftButton:
+    def remove_visible(self) -> bool:
+        """The round [x] shows on hover and while the tile has focus."""
+        if not self._removable:
+            return False
+        return hover_level(self) > 0 or self.hasFocus()
+
+    def remove_hit_rect(self) -> QRectF:
+        half = GUI_ATTACH_REMOVE_HIT_PX / 2
+        center = self._remove_circle().center()
+        return QRectF(center.x() - half, center.y() - half, 2 * half, 2 * half)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        level = hover_level(self)
+        if level > 0:
+            shade = qt_color(GUI_ATTACH_HOVER_SHADE)
+            shade.setAlphaF(shade.alphaF() * level)
+            clip = QPainterPath()
+            radius = float(GUI_ATTACH_TILE_RADIUS)
+            clip.addRoundedRect(QRectF(self.rect()), radius, radius)
+            painter.fillPath(clip, shade)
+        if self.remove_visible():
+            self._paint_remove(painter)
+        painter.end()
+
+    def event(self, event: QEvent) -> bool:
+        if event.type() != QEvent.Type.ToolTip or not self._removable:
+            return super().event(event)
+        if self.remove_hit_rect().contains(QPointF(event.pos())):
+            QToolTip.showText(event.globalPos(), GUI_ATTACH_REMOVE_TIP, self)
+            return True
+        return super().event(event)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mousePressEvent(event)
+            return
+        event.accept()
+        if self._removable and self.remove_hit_rect().contains(event.position()):
+            self.removed.emit(self._virtual)
+            return
+        self.opened.emit(self._virtual)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        keys = (Qt.Key.Key_Delete, Qt.Key.Key_Backspace)
+        if self._removable and event.key() in keys:
             self.removed.emit(self._virtual)
             event.accept()
             return
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.opened.emit(self._virtual)
-            event.accept()
-            return
-        super().mousePressEvent(event)
+        super().keyPressEvent(event)
+
+    def focusInEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        super().focusOutEvent(event)
+        self.update()
+
+    def _remove_circle(self) -> QRectF:
+        size = GUI_ATTACH_REMOVE_DIAMETER_PX
+        left = self.width() - GUI_ATTACH_REMOVE_MARGIN_PX - size
+        return QRectF(left, GUI_ATTACH_REMOVE_MARGIN_PX, size, size)
+
+    def _paint_remove(self, painter: QPainter) -> None:
+        circle = self._remove_circle()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(qt_color(GUI_ATTACH_REMOVE_FILL))
+        painter.drawEllipse(circle)
+        stroke_rounded(painter, circle, circle.width() / 2, TOKENS.chrome_stroke)
+        painter.setPen(QPen(qt_color(TOKENS.text_primary), STROKE_WIDTH))
+        reach = GUI_ATTACH_REMOVE_GLYPH_PX
+        center = circle.center()
+        painter.drawLine(
+            center + QPointF(-reach, -reach), center + QPointF(reach, reach)
+        )
+        painter.drawLine(
+            center + QPointF(-reach, reach), center + QPointF(reach, -reach)
+        )
 
 
 class AttachStrip(QWidget):
