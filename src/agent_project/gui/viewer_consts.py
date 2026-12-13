@@ -35,6 +35,12 @@ NEXT_TICK_MS = 0
 SAVE_FAILED = "That file could not be saved."
 SAVE_NO_BASELINE = "That file cannot be saved right now."
 FILE_DELETED = "File was deleted"
+MODE_HINT_TEXT = "Click here to switch to editing"
+MODE_HINT_NAME = "mode-hint"
+MODE_HINT_MS = 3000
+MODE_PULSE_MS = 300
+MODE_PULSE_COUNT = 2
+MODE_PULSE_KEY = "mode-pulse"
 
 LABEL_LINE_NUMBERS = "Line numbers"
 LINE_NUMBERS_BUTTON_NAME = "line-numbers-toggle"

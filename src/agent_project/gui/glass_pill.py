@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QPushButton
 
 from agent_project.gui.backdrop import BackdropBlur, paint_glass
-from agent_project.gui.theme import TOKENS, pill_radius
+from agent_project.gui.theme import TOKENS, pill_radius, qt_color
+
+_RING_WIDTH = 2.0
 
 
 class GlassPill(QPushButton):
@@ -18,6 +20,24 @@ class GlassPill(QPushButton):
         self.setObjectName("pill")
         self._backdrop: BackdropBlur | None = None
         self._solid = False
+        self._pulse = 0.0
+        self._highlighted = False
+
+    def set_pulse(self, level: float) -> None:
+        """0..1: how strongly the accent ring shows while a pulse plays."""
+        self._pulse = level
+        self.update()
+
+    def set_highlighted(self, on: bool) -> None:
+        """A steady accent ring, for when motion is reduced."""
+        self._highlighted = on
+        self.update()
+
+    def highlighted(self) -> bool:
+        return self._highlighted
+
+    def pulse_level(self) -> float:
+        return self._pulse
 
     def set_backdrop(self, backdrop: BackdropBlur) -> None:
         self._backdrop = backdrop
@@ -55,3 +75,17 @@ class GlassPill(QPushButton):
             )
             painter.end()
         super().paintEvent(event)
+        self._paint_ring()
+
+    def _paint_ring(self) -> None:
+        level = 1.0 if self._highlighted else self._pulse
+        if level <= 0:
+            return
+        color = QColor(qt_color(TOKENS.accent))
+        color.setAlpha(round(color.alpha() * level))
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(color, _RING_WIDTH))
+        radius = pill_radius(self.height())
+        painter.drawRoundedRect(self._glass_rect(), radius, radius)
+        painter.end()

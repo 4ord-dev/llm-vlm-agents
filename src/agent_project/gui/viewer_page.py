@@ -26,6 +26,7 @@ from agent_project.gui.conflict_bar import ConflictBar
 from agent_project.gui.live_diff import LiveDiff
 from agent_project.gui.markdown_live import MarkdownLive
 from agent_project.gui.panels import GlassPanel
+from agent_project.gui.reading_keys import ReadingKeys
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.viewer_body import build_body
 from agent_project.gui.viewer_consts import BODY_NAME, NEXT_TICK_MS, VIEWER_BACK
@@ -38,12 +39,15 @@ class ViewerPage(QWidget):
     modified_changed = Signal(bool)
     scrolled = Signal()
     content_changed = Signal()
+    typing_attempted = Signal()
 
     def __init__(self) -> None:
         super().__init__()
         self._body: QWidget | None = None
         self._edit: CodeEditor | None = None
         self._live: LiveDiff | None = None
+        self.keys = ReadingKeys(self, self._reading)
+        self.keys.attempted.connect(self.typing_attempted)
         self._markdown_live = MarkdownLive(self)
         self._markdown_live.finished.connect(self.content_changed)
         self._shown: OpenFile | None = None
@@ -97,6 +101,7 @@ class ViewerPage(QWidget):
         self._edit = CodeEditor()
         self._edit.load(text)
         self._edit.set_line_numbers(self._line_numbers)
+        self._edit.installEventFilter(self.keys)
         self._live = LiveDiff(self._edit)
         self._live.finished.connect(self.content_changed)
         self._edit.textChanged.connect(self.content_changed)
@@ -186,11 +191,28 @@ class ViewerPage(QWidget):
         self._body = body
         self._box_layout.addWidget(body, 1)
         body.show()
+        for watched in self._key_targets(body):
+            watched.installEventFilter(self.keys)
         if isinstance(body, QAbstractScrollArea):
             body.verticalScrollBar().valueChanged.connect(
                 self.scrolled, Qt.ConnectionType.UniqueConnection
             )
         self.content_changed.emit()
+
+    @staticmethod
+    def _key_targets(body: QWidget) -> list[QWidget]:
+        """The body and the parts of it that can hold the keyboard focus."""
+        if not isinstance(body, QAbstractScrollArea):
+            return [body]
+        inner = body.widget() if hasattr(body, "widget") else None
+        return [body, body.viewport(), *([inner] if inner is not None else [])]
+
+    def _reading(self) -> bool:
+        """A text or markdown file is on show and is not in Editing mode."""
+        shown = self._shown
+        if shown is None or self._edit is None or shown.mode == MODE_EDITING:
+            return False
+        return isinstance(self._body, QAbstractScrollArea)
 
     def _release_body(self) -> None:
         """Take the body off the page. The editor is kept, anything else dropped."""

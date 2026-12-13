@@ -607,6 +607,12 @@ QLabel#toast {{
     border-radius: {r.control + 2}px;
     padding: {s.sm}px {s.md + 2}px;
 }}
+QLabel#mode-hint {{
+    background: {c["chrome_fill"]};
+    border: 1px solid {c["chrome_stroke"]};
+    border-radius: {r.control + 2}px;
+    padding: {s.xs}px {s.md}px;
+}}
 QFrame#bubble-error {{
     background: {c["danger_fill"]};
     border: 1px solid {c["danger_stroke"]};

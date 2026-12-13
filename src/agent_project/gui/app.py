@@ -152,6 +152,7 @@ from agent_project.gui.glass_sleep import install_glass_sleep
 from agent_project.gui.grant_card import GrantCard
 from agent_project.gui.icon_rail import IconRail
 from agent_project.gui.menu_panel import MenuPanel
+from agent_project.gui.mode_hint import ModeHint
 from agent_project.gui.motion import (
     fade_out,
     install_press_pulse,
@@ -399,6 +400,11 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._viewer_page = ViewerPage()
         self._stack.addWidget(self._viewer_page)
         self._viewer_page.back_requested.connect(self._close_viewer)
+        self._mode_hint = ModeHint(self, self._topbar.mode_pill)
+        self._mode_hint.clicked.connect(self._toggle_mode)
+        self._topbar.mode_pill.clicked.connect(self._mode_hint.dismiss)
+        self._viewer_page.typing_attempted.connect(self._mode_hint.attempt)
+        self.installEventFilter(self._viewer_page.keys)
         self._init_file_editing()
         self._files_panel.file_activated.connect(self._open_file)
         self._menu_panel.usage_requested.connect(self._show_usage)
@@ -759,6 +765,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
             return
         self._viewer.close()
         self._viewer_shown = False
+        self._mode_hint.dismiss()
         self._end_file_session()
         self._refresh_unsaved_dock()
         self._viewer_page.clear()
@@ -846,6 +853,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
 
     def _set_mode(self, mode: str) -> None:
         self._viewer.set_mode(mode)
+        self._mode_hint.dismiss()
         opened = self._viewer.open_file
         if opened is not None:
             self._topbar.set_editing(opened.mode == MODE_EDITING)
