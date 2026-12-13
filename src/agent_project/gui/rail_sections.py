@@ -16,9 +16,9 @@ from agent_project.consts import (
     GUI_RAIL_BLUETOOTH_TIP,
     GUI_RAIL_CHATS_TIP,
     GUI_RAIL_DEVICES_TIP,
+    GUI_RAIL_FILES_TIP,
     GUI_RAIL_MENU_SECTION_TIP,
     GUI_RAIL_PORTS_TIP,
-    GUI_RAIL_WORKSPACE_TIP,
     GUI_SECTION_EMPTY,
     SECTION_BLUETOOTH,
     SECTION_CHATS,
@@ -143,10 +143,10 @@ def build_sections(
         RailSection(
             SECTION_FILES,
             "workspace",
-            GUI_RAIL_WORKSPACE_TIP,
+            GUI_RAIL_FILES_TIP,
             5,
             GUI_FILES_SHORTCUT,
-            lambda: files_panel or EmptySection(GUI_RAIL_WORKSPACE_TIP),
+            lambda: files_panel or EmptySection(GUI_RAIL_FILES_TIP),
             lambda _settings: True,
         ),
     ]

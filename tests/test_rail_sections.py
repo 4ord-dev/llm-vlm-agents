@@ -109,14 +109,14 @@ def test_unknown_section_is_ignored(make_window) -> None:
     assert window._rail.current_section() == SECTION_CHATS
 
 
-def test_the_insights_button_follows_the_workspace_button(make_window) -> None:
+def test_the_insights_button_follows_the_files_button(make_window) -> None:
     window = make_window()
     window.show()
     rail = window._rail
     layout = rail.layout()
     widgets = [layout.itemAt(i).widget() for i in range(layout.count())]
     names = [w.accessibleName() if w is not None else "" for w in widgets]
-    assert names.index("Insights") == names.index("Workspaces") + 1
+    assert names.index("Insights") == names.index("Files") + 1
     button = rail.section_button(SECTION_MENU)
     assert button.accessibleName() == "Insights"
     button.click()
