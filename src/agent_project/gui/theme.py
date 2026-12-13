@@ -555,6 +555,16 @@ QScrollBar::handle:vertical {{
 }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+QScrollBar:horizontal {{ background: transparent; height: {s.sm + 2}px; margin: 0; }}
+QScrollBar::handle:horizontal {{
+    background: {c["glass_stroke"]};
+    border-radius: {s.xs}px;
+    min-width: {s.xl}px;
+}}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
+    background: transparent;
+}}
 QScrollArea {{ background: transparent; border: none; }}
 QScrollArea > QWidget, QScrollArea > QWidget > QWidget {{ background: transparent; }}
 QStackedWidget, QTabWidget > QWidget {{ background: transparent; }}
