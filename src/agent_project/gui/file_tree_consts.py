@@ -53,6 +53,7 @@ TEXT_TRUST = "Changing “{name}” needs your trust. This does not give the age
 TEXT_DELETE = "Move “{name}” to Trash?"
 TEXT_DELETE_FOLDER = "Move the folder “{name}” and its contents to Trash?"
 TEXT_COPYING = "Copying “{name}”…"
+TEXT_KEPT_ORIGINAL = "Transfer cancelled. The original was kept."
 TEXT_CANCELLING = "Finishing the copy, the original stays…"
 DIALOG_WIDTH = 380
 

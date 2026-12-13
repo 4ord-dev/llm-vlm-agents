@@ -46,6 +46,7 @@ class TreeRow(QWidget):
 
     clicked = Signal()
     context_requested = Signal(QPoint)
+    drag_finished = Signal()
 
     def __init__(
         self,
@@ -117,6 +118,7 @@ class TreeRow(QWidget):
         if self.draggable and self._arm.travelled(event.position().toPoint()):
             start_tree_drag(self, self.virtual, self.is_dir)
             self._arm.release()
+            self.drag_finished.emit()
         event.accept()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802

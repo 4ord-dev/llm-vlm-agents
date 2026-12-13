@@ -40,9 +40,11 @@ from agent_project.files.tree import (
     parent_virtual,
 )
 from agent_project.gui.file_tree_actions import TreeActions, TreeServices
+from agent_project.gui.file_tree_drop import TreeDrop
 from agent_project.gui.file_tree_header import FilesHeader
 from agent_project.gui.file_tree_redraw import FolderRedraw
 from agent_project.gui.file_tree_rows import TreeNode, TreeRow
+from agent_project.gui.file_tree_transfer import TreeTransfer
 from agent_project.gui.theme import TOKENS
 from agent_project.mounts import StorePathError, normalize_virtual_path
 
@@ -91,6 +93,7 @@ class FileTreePanel(FolderRedraw, QScrollArea):
         self._show_hidden = False
         self._root_keys: list[tuple[str, bool]] = []
         self._actions: TreeActions | None = None
+        self._drop_zone: TreeDrop | None = None
         self.setObjectName("file-tree")
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setWidgetResizable(True)
@@ -122,7 +125,14 @@ class FileTreePanel(FolderRedraw, QScrollArea):
     def attach(self, services: TreeServices) -> TreeActions:
         """Let the window lend the store, hub and trust that the menu writes with."""
         self._actions = TreeActions(self, services)
+        transfer = TreeTransfer(self, services, self._actions.runner)
+        self._drop_zone = TreeDrop(self, transfer)
+        for node in self._nodes.values():
+            self._drop_zone.watch(node.row)
         return self._actions
+
+    def drop(self) -> TreeDrop | None:
+        return self._drop_zone
 
     def actions(self) -> TreeActions | None:
         return self._actions
@@ -266,6 +276,8 @@ class FileTreePanel(FolderRedraw, QScrollArea):
         node = TreeNode(row, parent)
         self._nodes[row.virtual] = node
         row.clicked.connect(lambda node=node: self._clicked(node))
+        if self._drop_zone is not None:
+            self._drop_zone.watch(row)
         row.context_requested.connect(lambda pos, node=node: self.popup_menu(node, pos))
         return node
 

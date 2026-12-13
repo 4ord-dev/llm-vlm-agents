@@ -177,12 +177,14 @@ def test_travel_starts_a_drag_and_does_not_open(window, monkeypatch) -> None:
     assert not window._viewer_shown
 
 
-def test_tree_file_drag_needs_travel_and_folders_never_drag(
+def test_tree_file_drag_needs_travel_and_roots_never_drag(
     window, monkeypatch
 ) -> None:
     started: list[str] = []
     monkeypatch.setattr(
-        file_tree_rows, "start_file_drag", lambda _src, virtual: started.append(virtual)
+        file_tree_rows,
+        "start_tree_drag",
+        lambda _src, virtual, _is_dir: started.append(virtual),
     )
     window._files_panel.reveal(FIRST_VIRTUAL)
     QApplication.processEvents()
