@@ -25,7 +25,7 @@ from agent_project.consts import (
     TOOL_WRITE_TEXT_FILE,
     TRANSLUCENCY_AUTO,
 )
-from agent_project.devices.constants import TOOL_DEVICE_PORTS
+from agent_project.devices.constants import TOOL_DEVICE_PORTS, UPDATE_ACTION
 from agent_project.gui.glass_dialog import GlassDialog
 
 _ACTION_TEXT = {
@@ -40,10 +40,12 @@ _ACTION_TEXT = {
     TOOL_CALL_MCP_TOOL: "Call a tool on another MCP server.",
     TOOL_DEVICE_PORTS: "Send one serial command to a paired device.",
     TOOL_WRITE_TEXT_FILE: "Replace the text of an existing .md or .txt file.",
+    UPDATE_ACTION: "Send the bundled companion program to a paired device.",
 }
 _SUBJECT_LABEL = {
     TOOL_RUN_SHELL: "Folder and exact command",
     TOOL_DEVICE_PORTS: "Device, port, command and arguments",
+    UPDATE_ACTION: "Device",
 }
 _DEFAULT_SUBJECT_LABEL = "Files that will be affected"
 

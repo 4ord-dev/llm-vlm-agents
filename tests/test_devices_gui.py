@@ -208,7 +208,12 @@ def test_discover_pair_ping_and_send_from_the_panel(qapp, hub, monkeypatch) -> N
     )
     panel.row_buttons["dev-1"]["pair"].click()
     _settle()
-    assert list(panel.row_buttons["dev-1"]) == ["ping", "message", "disconnect"]
+    assert list(panel.row_buttons["dev-1"]) == [
+        "ping",
+        "message",
+        "disconnect",
+        "update",
+    ]
 
     panel.row_buttons["dev-1"]["ping"].click()
     _settle()
@@ -242,7 +247,12 @@ def test_offline_paired_device_offers_connect_and_connect_calls_the_hub(
     _settle()
     assert calls == ["dev-1"]
     assert hub.device("dev-1").online
-    assert list(panel.row_buttons["dev-1"]) == ["ping", "message", "disconnect"]
+    assert list(panel.row_buttons["dev-1"]) == [
+        "ping",
+        "message",
+        "disconnect",
+        "update",
+    ]
 
 
 def test_details_show_tools_mode_paths_and_local_tools(qapp, hub) -> None:

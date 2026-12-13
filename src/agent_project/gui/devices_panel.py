@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import sys
 from collections.abc import Callable
 
@@ -19,10 +21,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from agent_project.confirm import ConfirmationGate
 from agent_project.consts import (
     GUI_ADD_BY_ADDRESS_LABEL,
     GUI_ADD_BY_ADDRESS_PROMPT,
     GUI_ADD_BY_ADDRESS_TITLE,
+    GUI_COMPANION_VERSION_UNKNOWN,
+    GUI_COMPANION_VERSIONS,
     GUI_CONNECT_LABEL,
     GUI_DETAILS_HIDE_LABEL,
     GUI_DETAILS_LOCAL_TOOLS,
@@ -61,8 +66,20 @@ from agent_project.consts import (
     GUI_SEND_MESSAGE_LABEL,
     GUI_SIM_BADGE,
     GUI_TOOLS_UPDATED,
+    GUI_UPDATE_COMPANION_LABEL,
+    GUI_UPDATE_GOAL,
+    GUI_UPDATE_MANUAL_HINT,
+    GUI_UPDATE_PROGRESS,
+    GUI_UPDATE_RESULT_FIELD,
+    GUI_UPDATE_SUBJECT,
+    STATUS_OK,
 )
 from agent_project.devices.backends.base import BackendError
+from agent_project.devices.companion_update import (
+    MANUAL_UPDATE,
+    bundled_version,
+    push_update,
+)
 from agent_project.devices.constants import (
     CMD_LIST_PATHS,
     CMD_LIST_TOOLS,
@@ -71,6 +88,7 @@ from agent_project.devices.constants import (
     DISCOVER_DEFAULT_S,
     PING_TOOLS_MS,
     TOOLS_UPDATED,
+    UPDATE_ACTION,
 )
 from agent_project.devices.hub import DeviceHub
 from agent_project.devices.models import Device
@@ -79,6 +97,7 @@ from agent_project.gui.activity_bar import ActivityBar
 from agent_project.gui.background import run_in_background
 from agent_project.gui.companion_help import CompanionHelp
 from agent_project.gui.flow_layout import FlowLayout
+from agent_project.gui.grant_card import GrantCard
 from agent_project.gui.theme import TOKENS
 
 ACTIVITY_LINES = 6
@@ -131,6 +150,16 @@ def _command_parts(command: str | dict) -> tuple[str, str]:
     return str(command), ""
 
 
+def _version_key(version: str) -> tuple[int, ...]:
+    """Numbers of a version string; no digits sorts before every version."""
+    return tuple(int(part) for part in re.findall(r"\d+", version))
+
+
+def update_available(device: Device, bundled: str) -> bool:
+    """The companion reports an older version than the bundled one."""
+    return _version_key(device.companion_version) < _version_key(bundled)
+
+
 def status_text(device: Device) -> str:
     if device.online:
         return GUI_DEVICE_ONLINE
@@ -152,6 +181,9 @@ class DevicesPanel(QWidget):
         self._open: set[str] = set()
         self._info: dict[str, dict] = {}
         self._tools_note: dict[str, str] = {}
+        self._update_note: dict[str, str] = {}
+        self._update_gate = ConfirmationGate()
+        self._grant_card: GrantCard | None = None
         self._ping_timer = QTimer(self)
         self._ping_timer.setInterval(PING_TOOLS_MS)
         self._ping_timer.timeout.connect(self._ping_online)
@@ -171,6 +203,8 @@ class DevicesPanel(QWidget):
         outer.addLayout(top)
         self.spinner = ActivityBar()
         outer.addWidget(self.spinner)
+        self._grant_slot = QVBoxLayout()
+        outer.addLayout(self._grant_slot)
         self._notice = QLabel(GUI_DEVICES_EXTRA_MISSING)
         self._notice.setObjectName("hint")
         self._notice.setWordWrap(True)
@@ -268,6 +302,8 @@ class DevicesPanel(QWidget):
         if note:
             layout.addWidget(_wrapping(note, "hint"))
         buttons: dict[str, QPushButton] = {}
+        if device.paired:
+            self._add_version_lines(layout, device)
         actions = FlowLayout(spacing=TOKENS.spacing.sm)
         if device.paired:
             link = (
@@ -287,11 +323,36 @@ class DevicesPanel(QWidget):
             button.clicked.connect(lambda _c=False, run=handler: run(device))
             buttons[key] = button
             actions.addWidget(button)
+        known = device.online or device.companion_version
+        if device.paired and known and update_available(device, bundled_version()):
+            buttons["update"] = self._update_button(device)
+            actions.addWidget(buttons["update"])
         layout.addLayout(actions)
         self.row_buttons[device.id] = buttons
         if device.paired:
             layout.addWidget(self._details(device))
         return card
+
+    def _add_version_lines(self, layout: QVBoxLayout, device: Device) -> None:
+        """Companion and bundled versions, the manual hint and the update note."""
+        bundled = bundled_version()
+        version = device.companion_version or GUI_COMPANION_VERSION_UNKNOWN
+        text = GUI_COMPANION_VERSIONS.format(version=version, bundled=bundled)
+        layout.addWidget(_wrapping(text, "hint"))
+        if device.online and not device.can_update:
+            hint = _wrapping(GUI_UPDATE_MANUAL_HINT + MANUAL_UPDATE, "hint")
+            layout.addWidget(hint)
+        note = self._update_note.get(device.id, "")
+        if note:
+            layout.addWidget(_wrapping(note, "hint"))
+
+    def _update_button(self, device: Device) -> QPushButton:
+        button = QPushButton(GUI_UPDATE_COMPANION_LABEL)
+        button.setEnabled(device.online and device.can_update)
+        if not device.can_update:
+            button.setToolTip(MANUAL_UPDATE)
+        button.clicked.connect(lambda _c=False: self.update_companion(device))
+        return button
 
     def _details(self, device: Device) -> QWidget:
         """A Details toggle and, when open, tools, mode, paths, local tools."""
@@ -505,3 +566,35 @@ class DevicesPanel(QWidget):
         hub = self.hub()
         if hub is not None:
             self._run(lambda: hub.disconnect(device.id))
+
+    def update_companion(self, device: Device) -> None:
+        """Ask on a glass grant card; nothing is sent before Allow."""
+        if self.hub() is None or not device.can_update:
+            return
+        if self._grant_card is not None:
+            self._grant_card.block()
+            self._grant_card.deleteLater()
+        subject = GUI_UPDATE_SUBJECT.format(name=device.name)
+        card = GrantCard(UPDATE_ACTION, subject, GUI_UPDATE_GOAL)
+        card.decided.connect(lambda yes: self._update_decided(device, subject, yes))
+        self._grant_card = card
+        self._grant_slot.addWidget(card)
+
+    def _update_decided(self, device: Device, subject: str, allowed: bool) -> None:
+        hub = self.hub()
+        if hub is None or not allowed:
+            return
+        self._update_gate.grant(UPDATE_ACTION, subject)
+        self._update_note[device.id] = GUI_UPDATE_PROGRESS
+        self.refresh()
+
+        def keep(result, error: str) -> None:
+            self.spinner.stop()
+            text = error or json.loads(result.text).get(GUI_UPDATE_RESULT_FIELD, "")
+            self._update_note[device.id] = text
+            if not error and result.status != STATUS_OK:
+                self.message.emit(GUI_DEVICE_ERROR.format(message=text))
+            self.refresh()
+
+        self.spinner.start()
+        run_in_background(lambda: push_update(hub, device.id, self._update_gate), keep)
