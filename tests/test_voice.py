@@ -164,7 +164,12 @@ def test_gui_speaks_answers_only_when_switched_on(qapp, window, monkeypatch) -> 
 
     window._prompt.setText("one")
     window._send()
-    _wait_for(qapp, lambda: not window._chat.busy and window._chat.session["turns"])
+    _wait_for(
+        qapp,
+        lambda: not window._chat.busy
+        and window._chat.session["turns"]
+        and window._chat.session["turns"][-1].get("answer"),
+    )
     assert fake.spoken == []
 
     window._voice.speak_action.setChecked(True)
