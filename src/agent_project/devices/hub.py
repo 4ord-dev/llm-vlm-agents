@@ -259,6 +259,8 @@ class DeviceHub:
                 ports = [item for item in raw if isinstance(item, dict)]
         with self._lock:
             device.path_mode = str(info.get("path_mode", ""))
+            device.companion_version = str(info.get("companion_version", ""))
+            device.can_update = info.get("can_update") is True
             device.ports = ports
             prefix = spec_key(device_id, "")
             self.port_specs = {

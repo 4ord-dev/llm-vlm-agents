@@ -45,10 +45,17 @@ import threading
 import time
 import tomllib
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 VERSION = "2"
+COMPANION_VERSION = "3"
+UPDATE_COMMAND = "update_companion"
+UPDATE_STAGING = "update-staging"
+UPDATE_BACKUP = "update-backup"
+UPDATE_KEEP = ("companion.toml", "pairs.json", "ports-cache.json")
+UPDATE_FILES = ("agentic_companion.py", "companion_tui.py")
 SERVICE_TYPE = "_agentic._tcp.local."
 DEFAULT_PORT = 7788
 CODE_DIGITS = 6
@@ -489,9 +496,7 @@ def config_issues(config_text: str) -> list[str]:
         if not Path(mount["real"]).is_dir():
             issues.append(f"Folder {mount['real']} is missing.")
     writes = [name for name in WRITE_TOOLS if name in config["allow"]]
-    writable = [
-        mount for mount in config["mounts"] if not mount["read_only"]
-    ]
+    writable = [mount for mount in config["mounts"] if not mount["read_only"]]
     no_folder = config["virtual"] and not writable
     if writes and no_folder:
         issues.append(
@@ -1541,7 +1546,7 @@ class Companion:
         command = body.get("command")
         args = body.get("args") if isinstance(body.get("args"), dict) else {}
         reply: dict[str, Any] = {"re": message["id"]}
-        if command not in self.capabilities():
+        if command != UPDATE_COMMAND and command not in self.capabilities():
             return {
                 "type": "error",
                 "code": "denied",
@@ -1588,6 +1593,8 @@ class Companion:
                 "caps": self.capabilities(),
                 "text": f"{self.name} is ready.",
                 "tools_hash": self._tools_hash(),
+                "companion_version": COMPANION_VERSION,
+                "can_update": True,
             }
         if command == "list_tools":
             return self._list_tools()
@@ -1628,6 +1635,8 @@ class Companion:
         if command == "clipboard_set":
             await asyncio.to_thread(self._clipboard_set, text)
             return {"delivered": True}
+        if command == UPDATE_COMMAND:
+            return _run_update(self.state_dir, args, restart_service)
         if command == "list_skills":
             return {"skills": sorted(self._skills)}
         if command == "list_ports":
@@ -2103,17 +2112,25 @@ def service_state(home: Path | None = None) -> str:
     return STATE_RUNNING if active else STATE_INSTALLED
 
 
-def restart_service() -> None:
-    """Ask the OS to stop the companion service and start it again."""
+def restart_commands() -> list[list[str]]:
+    """How this machine restarts AgenticCompanion. Nothing is launched here."""
     system = platform.system()
-    if system == DARWIN:
-        _run(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{PLIST_LABEL}"])
-        return
     if system == WINDOWS:
-        _run(["schtasks", "/End", "/TN", TASK_NAME])
-        _run(["schtasks", "/Run", "/TN", TASK_NAME])
-        return
-    _run(["systemctl", "--user", "restart", UNIT_NAME])
+        return [
+            ["schtasks", "/End", "/TN", TASK_NAME],
+            ["schtasks", "/Run", "/TN", TASK_NAME],
+        ]
+    if system == DARWIN:
+        target = f"gui/{os.getuid()}/{PLIST_LABEL}"
+        return [["launchctl", "kickstart", "-k", target]]
+    return [["systemctl", "--user", "restart", UNIT_NAME]]
+
+
+def restart_service() -> bool:
+    """Ask the OS to stop the companion service and start it again."""
+    for argv in restart_commands():
+        _run(argv)
+    return True
 
 
 def probe_running(port: int, host: str = "127.0.0.1") -> bool:
@@ -2162,6 +2179,115 @@ def ensure_port_man(config_path: Path) -> None:
         allow.append(PORT_MAN)
     config["allow"] = tuple(allow)
     config_path.write_text(dump_config(config), encoding="utf-8")
+
+
+def begin_update(state_dir: Path, version: str, files: list[dict[str, Any]]) -> None:
+    """Clear the staging folder and remember the expected hashes."""
+    staging = state_dir / UPDATE_STAGING
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    clean: list[dict[str, Any]] = []
+    for item in files:
+        name = str(item.get("name", ""))
+        if name in UPDATE_KEEP or name not in UPDATE_FILES:
+            raise ValueError(f"Refusing to replace {name}.")
+        clean.append(
+            {
+                "name": name,
+                "sha256": str(item.get("sha256", "")),
+                "size": int(item.get("size", 0)),
+            }
+        )
+    manifest = {"version": version, "files": clean}
+    (staging / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def write_update_chunk(state_dir: Path, name: str, offset: int, data: bytes) -> None:
+    """Write one slice of a staged file. Names outside the two scripts are refused."""
+    if name not in UPDATE_FILES:
+        raise ValueError(f"Refusing to replace {name}.")
+    target = state_dir / UPDATE_STAGING / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    mode = "r+b" if target.exists() else "w+b"
+    with target.open(mode) as handle:
+        handle.seek(max(int(offset), 0))
+        handle.write(data)
+
+
+def finish_update(
+    state_dir: Path, restart: Callable[[], bool], *, paired: bool = True
+) -> dict[str, Any]:
+    """Check hashes, swap the scripts, restart. A failed start restores the backup."""
+    if not paired:
+        raise ValueError("This desk is not paired.")
+    staging = state_dir / UPDATE_STAGING
+    manifest = json.loads((staging / "manifest.json").read_text(encoding="utf-8"))
+    files = manifest.get("files")
+    if not isinstance(files, list) or not files:
+        raise ValueError("The update is empty.")
+    for item in files:
+        name = str(item.get("name", ""))
+        if name in UPDATE_KEEP or name not in UPDATE_FILES:
+            raise ValueError(f"Refusing to replace {name}.")
+        data = (staging / name).read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        if len(data) != int(item.get("size", -1)) or digest != item.get("sha256"):
+            raise ValueError("The file hash does not match.")
+    backup = state_dir / UPDATE_BACKUP
+    if backup.exists():
+        shutil.rmtree(backup)
+    backup.mkdir()
+    for item in files:
+        name = str(item["name"])
+        current = state_dir / name
+        if current.is_file():
+            shutil.copy2(current, backup / name)
+        shutil.copy2(staging / name, current)
+    if not restart():
+        _restore_backup(state_dir, files)
+        raise ValueError(
+            "The new companion did not start. The previous copy was restored."
+        )
+    return {"version": str(manifest.get("version", "")), "restarted": True}
+
+
+def _restore_backup(state_dir: Path, files: list[dict[str, Any]]) -> None:
+    backup = state_dir / UPDATE_BACKUP
+    for item in files:
+        name = str(item.get("name", ""))
+        saved = backup / name
+        target = state_dir / name
+        if saved.is_file():
+            shutil.copy2(saved, target)
+        elif target.is_file():
+            target.unlink()
+
+
+def _run_update(
+    state_dir: Path, args: dict[str, Any], restart: Callable[[], bool]
+) -> dict[str, Any]:
+    op = str(args.get("op", ""))
+    if op == "begin":
+        files = args.get("files")
+        if not isinstance(files, list):
+            raise ValueError("The update is empty.")
+        begin_update(state_dir, str(args.get("version", "")), files)
+        return {"staged": True}
+    if op == "chunk":
+        raw = args.get("data")
+        if not isinstance(raw, str):
+            raise ValueError("The update chunk is empty.")
+        write_update_chunk(
+            state_dir,
+            str(args.get("name", "")),
+            int(args.get("offset", 0)),
+            base64.b64decode(raw, validate=True),
+        )
+        return {"written": True}
+    if op == "finish":
+        return finish_update(state_dir, restart)
+    raise ValueError("Unknown update step.")
 
 
 def install_service(

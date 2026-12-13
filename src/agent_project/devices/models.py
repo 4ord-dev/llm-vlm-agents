@@ -33,6 +33,8 @@ class Device:
     ports: list[dict[str, Any]] = field(default_factory=list)
     tools_hash: str = ""
     tool_catalog: list[dict[str, Any]] = field(default_factory=list)
+    companion_version: str = ""
+    can_update: bool = False
 
     @property
     def address_redacted(self) -> str:
@@ -61,6 +63,7 @@ class Device:
             "path_mode": self.path_mode,
             "ports": [dict(item) for item in self.ports],
             "tool_schemas": [dict(item) for item in self.tool_catalog],
+            "companion_version": self.companion_version,
         }
 
     def to_record(self) -> dict[str, Any]:

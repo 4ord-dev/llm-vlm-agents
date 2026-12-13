@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
+import importlib.util
+from pathlib import Path
 from typing import Any
 
 from agent_project.devices.backends.base import BackendError
@@ -30,6 +32,7 @@ from agent_project.devices.constants import (
     CMD_READ_FILE,
     CMD_RUN_SKILL,
     CMD_SHOW_TEXT,
+    CMD_UPDATE,
     CMD_WRITE_FILE,
     IMAGE_MAX_BYTES,
     MANUAL_KEY_PREFIX,
@@ -73,9 +76,7 @@ CLOCK_PORT = "COM3"
 CLOCK_VID = "2341:0043"
 CLOCK_NAME = "desk-clock"
 _SHOW_PATTERN = "^[0-9_-]{1,4}$"
-_TIME_PATTERN = (
-    "^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$"
-)
+_TIME_PATTERN = "^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$"
 CLOCK_SPEC = (
     {
         "name": "get_time",
@@ -188,6 +189,24 @@ _DOCS_ROOT = "/docs"
 SKILLS = ("lock-screen",)
 
 
+def _companion_module():
+    """The standalone companion, loaded by path. It must not import this package."""
+    global _COMPANION
+    if _COMPANION is not None:
+        return _COMPANION
+    path = Path(__file__).resolve().parents[4] / "companion" / "agentic_companion.py"
+    spec = importlib.util.spec_from_file_location("agentic_companion_update", path)
+    if spec is None or spec.loader is None:
+        raise BackendError("The bundled companion is missing.")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _COMPANION = module
+    return module
+
+
+_COMPANION = None
+
+
 def _key_for(name: str) -> bytes:
     return hashlib.sha256(name.encode("utf-8")).digest()
 
@@ -213,6 +232,11 @@ class MockBackend:
         self.extra_tools: dict[str, tuple[str, ...]] = {}
         self.extra_ports: dict[str, tuple[str, ...]] = {}
         self.hide_hash = False
+        self.companion_version = "2"
+        self.hide_update = False
+        self.update_dir: Path | None = None
+        self.restart_fails = False
+        self.restart_calls: list[str] = []
         self.files = dict(HOME_FILES)
         self.files["/test/a.txt"] = "writable"
         self.files["/docs/ro.txt"] = "locked"
@@ -260,6 +284,24 @@ class MockBackend:
         self._paired.add(device.key)
         return _key_for(device.name)
 
+    def _apply_update(self, args: dict[str, Any]) -> dict[str, Any]:
+        if self.update_dir is None:
+            raise BackendError("The companion has nowhere to stage an update.")
+        module = _companion_module()
+        try:
+            result = module._run_update(self.update_dir, args, self._restart)
+        except (OSError, ValueError) as error:
+            raise BackendError(str(error)) from error
+        if isinstance(result, dict) and result.get("restarted") is True:
+            version = result.get("version")
+            if isinstance(version, str) and version:
+                self.companion_version = version
+        return result if isinstance(result, dict) else {"ok": True}
+
+    def _restart(self) -> bool:
+        self.restart_calls.append("restart")
+        return not self.restart_fails
+
     def _tools_hash(self, device: Device) -> str | None:
         """Hash of allowed tools plus any extra tools or ports. None hides it."""
         if self.hide_hash:
@@ -282,6 +324,11 @@ class MockBackend:
             raise BackendError("The device did not answer.")
         if device.key not in self._paired or key != _key_for(device.name):
             raise BackendError("The device does not know this desk. Pair it first.")
+        if command == CMD_UPDATE:
+            if self.hide_update:
+                raise BackendError(f"The device does not support {command}.")
+            self.delivered.append((device.name, command, dict(args)))
+            return self._apply_update(args)
         if command not in device.capabilities:
             if command in FILE_COMMANDS:
                 raise BackendError("denied")
@@ -307,6 +354,9 @@ class MockBackend:
             digest = self._tools_hash(device)
             if digest is not None:
                 info[TOOLS_HASH_KEY] = digest
+            if not self.hide_update:
+                info["companion_version"] = self.companion_version
+                info["can_update"] = True
             return info
         if command == CMD_LIST_TOOLS:
             extra = self.extra_tools.get(device.key, ())

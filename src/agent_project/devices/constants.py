@@ -84,6 +84,9 @@ CMD_LIST_PORTS = "list_ports"
 CMD_DESCRIBE_PORT = "describe_port"
 CMD_PORT_CALL = "port_call"
 CMD_PORT_MAN = "port_man"
+CMD_UPDATE = "update_companion"
+UPDATE_CHUNK_BYTES = 24 * 1024
+UPDATE_ACTION = "update_companion"
 PORT_OP_LIST = "list"
 PORT_OP_DESCRIBE = "describe"
 PORT_OP_CALL = "call"
@@ -98,9 +101,7 @@ PORT_READ_PREFIX = "get_"
 STATUS_BAD_ARGS = "bad_args"
 STATUS_ALREADY_DONE = "already_done"
 STATUS_MAN_UNAVAILABLE = "man_unavailable"
-MAN_UNAVAILABLE = (
-    "man_unavailable: port_man is not in [tools].allow on {name}"
-)
+MAN_UNAVAILABLE = "man_unavailable: port_man is not in [tools].allow on {name}"
 WRITE_FILE_MAX = 32 * 1024
 IMAGE_MAX_MIB = 25
 _BYTES_PER_MIB = 1024 * 1024
