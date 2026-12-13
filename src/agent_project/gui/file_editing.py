@@ -10,6 +10,7 @@ import shiboken6
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 
+from agent_project.consts import GUI_QUIT_NOT_SAVED
 from agent_project.devices.backends.base import BackendError
 from agent_project.files.diff import line_changes
 from agent_project.files.save import (
@@ -25,6 +26,11 @@ from agent_project.files.save import (
 )
 from agent_project.files.viewer import FILE_MARKDOWN, FILE_TEXT, OpenFile
 from agent_project.gui.code_editor import buffer_text
+from agent_project.gui.quit_dialog import (
+    CHOICE_DISCARD,
+    CHOICE_SAVE_ALL,
+    QuitDialog,
+)
 from agent_project.gui.viewer_consts import SAVE_FAILED, SAVE_NO_BASELINE
 from agent_project.mounts import StorePathError, normalize_virtual_path
 
@@ -297,3 +303,63 @@ class FileEditing:
         files = [item for item in self._unsaved.unsaved() if item != shown]
         self._unsaved_dock.set_files(files)
         self._shell.set_right_open(bool(files))
+
+    # ---- quitting ----------------------------------------------------------
+
+    def _confirm_quit(self) -> bool:
+        """True when the window may close. Unsaved files are asked about first."""
+        pending = self._unsaved.unsaved()
+        if not pending:
+            return True
+        dialog = QuitDialog(
+            [item.rsplit("/", 1)[-1] for item in pending],
+            self,
+            self._chat.settings.translucency,
+        )
+        dialog.exec()
+        if dialog.choice == CHOICE_DISCARD:
+            for virtual in pending:
+                self._unsaved.revert(virtual)
+            return True
+        return dialog.choice == CHOICE_SAVE_ALL and self._save_all_unsaved()
+
+    def _save_all_unsaved(self) -> bool:
+        """Save every unsaved file. The first one that cannot be saved stops it."""
+        for virtual in self._unsaved.unsaved():
+            buffer = self._unsaved.get(virtual)
+            if buffer is None:
+                continue
+            reason = ""
+            try:
+                result = save_file(
+                    self._chat.store,
+                    self._hub_or_none(),
+                    self._viewer.trust,
+                    virtual,
+                    buffer.current,
+                    self._unsaved.stamp_of(virtual),
+                )
+            except (StorePathError, OSError, BackendError) as error:
+                result, reason = None, str(error)
+            if result is not None and result.status == SAVE_OK and result.stamp:
+                self._unsaved.note_saved(
+                    virtual, result.stamp.digest, result.stamp.mtime_ns
+                )
+                self._mark_saved_on_screen(result.stamp)
+                continue
+            reason = reason or (result.message if result else "") or SAVE_FAILED
+            self._toast.show_message(
+                GUI_QUIT_NOT_SAVED.format(
+                    name=virtual.rsplit("/", 1)[-1], reason=reason
+                )
+            )
+            return False
+        return True
+
+    def _mark_saved_on_screen(self, stamp: FileStamp) -> None:
+        opened = self._viewer.open_file
+        if not self._viewer_shown or opened is None or opened.virtual != stamp.virtual:
+            return
+        if self._file_watch is not None:
+            self._file_watch.adopt(stamp)
+        self._viewer_page.mark_clean()

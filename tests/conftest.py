@@ -92,6 +92,9 @@ def make_window(qapp, tmp_path: Path, monkeypatch):
     from PySide6.QtCore import QCoreApplication, QEvent
 
     for window in windows:
+        # An edited file would make close() ask Save all / Discard / Cancel.
+        for virtual in window._unsaved.unsaved():
+            window._unsaved.revert(virtual)
         window.close()
         window.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

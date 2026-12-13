@@ -1433,6 +1433,9 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._reload_chats()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        if not self._confirm_quit():
+            event.ignore()
+            return
         QApplication.instance().removeEventFilter(self)
         self._save_chat_with_draft()
         self._save_ui()
