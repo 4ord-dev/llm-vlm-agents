@@ -98,6 +98,15 @@ def _denied_path(virtual: str) -> bool:
     return _denied(_parts(virtual))
 
 
+def is_denied_path(virtual: str) -> bool:
+    """True when this virtual path is on the companion deny list."""
+    try:
+        cleaned = normalize_virtual_path(virtual)
+    except StorePathError:
+        return False
+    return _denied_path(cleaned)
+
+
 class FileTree:
     """Roots and one level of children. Device reads do not ask for a grant."""
 
