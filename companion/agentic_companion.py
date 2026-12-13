@@ -1572,7 +1572,11 @@ class Companion:
     async def _run(self, command: str, args: dict[str, Any]) -> dict[str, Any]:
         text = str(args.get("text", ""))[:TEXT_MAX]
         if command == "ping":
-            return {"pong": True}
+            return {
+                "pong": True,
+                "version": VERSION,
+                "tools_hash": self._tools_hash(),
+            }
         if command == "info":
             mode = path_mode_of(self.config) if self.config is not None else "home"
             return {
@@ -1583,6 +1587,7 @@ class Companion:
                 "path_mode": mode,
                 "caps": self.capabilities(),
                 "text": f"{self.name} is ready.",
+                "tools_hash": self._tools_hash(),
             }
         if command == "list_tools":
             return self._list_tools()
@@ -1659,6 +1664,26 @@ class Companion:
         if config is None:
             config = load_config("[paths]\nvirtual = false\n")
         return PathSpace(config, home=self._home)
+
+    def _tools_hash(self) -> str:
+        """Hash of allowed tools, their schemas, and the visible ports."""
+        listed = self._list_tools()
+        ports: list[Any] = []
+        if "list_ports" in set(self.capabilities()):
+            try:
+                found = self.hub.list_allowed()
+            except (OSError, PathDenied, ValueError):
+                found = {}
+            raw = found.get("ports") if isinstance(found, dict) else None
+            if isinstance(raw, list):
+                ports = raw
+        blob = {
+            "tools": listed.get("tools", []),
+            "local_tools": listed.get("local_tools", []),
+            "ports": ports,
+        }
+        raw_text = json.dumps(blob, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
 
     def _list_tools(self) -> dict[str, Any]:
         allowed = set(self.capabilities())

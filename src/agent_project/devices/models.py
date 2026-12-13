@@ -31,6 +31,8 @@ class Device:
     allowed_tools: list[str] = field(default_factory=list)
     path_mode: str = ""
     ports: list[dict[str, Any]] = field(default_factory=list)
+    tools_hash: str = ""
+    tool_catalog: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def address_redacted(self) -> str:
@@ -58,6 +60,7 @@ class Device:
             "allowed_tools": list(self.allowed_tools),
             "path_mode": self.path_mode,
             "ports": [dict(item) for item in self.ports],
+            "tool_schemas": [dict(item) for item in self.tool_catalog],
         }
 
     def to_record(self) -> dict[str, Any]:
@@ -65,6 +68,7 @@ class Device:
         record = asdict(self)
         record.pop("online")
         record.pop("ports")
+        record.pop("tool_catalog")
         return record
 
     @classmethod

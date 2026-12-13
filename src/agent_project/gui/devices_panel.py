@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -60,6 +60,7 @@ from agent_project.consts import (
     GUI_PING_LABEL,
     GUI_SEND_MESSAGE_LABEL,
     GUI_SIM_BADGE,
+    GUI_TOOLS_UPDATED,
 )
 from agent_project.devices.backends.base import BackendError
 from agent_project.devices.constants import (
@@ -68,6 +69,8 @@ from agent_project.devices.constants import (
     CMD_NOTIFY,
     CMD_PING,
     DISCOVER_DEFAULT_S,
+    PING_TOOLS_MS,
+    TOOLS_UPDATED,
 )
 from agent_project.devices.hub import DeviceHub
 from agent_project.devices.models import Device
@@ -148,6 +151,10 @@ class DevicesPanel(QWidget):
         self._hub: DeviceHub | None = None
         self._open: set[str] = set()
         self._info: dict[str, dict] = {}
+        self._tools_note: dict[str, str] = {}
+        self._ping_timer = QTimer(self)
+        self._ping_timer.setInterval(PING_TOOLS_MS)
+        self._ping_timer.timeout.connect(self._ping_online)
         self.detail_buttons: dict[str, QPushButton] = {}
         margin = TOKENS.spacing.md
         outer = QVBoxLayout(self)
@@ -222,6 +229,8 @@ class DevicesPanel(QWidget):
     def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().showEvent(event)
         self.refresh()
+        if not self._ping_timer.isActive():
+            self._ping_timer.start()
 
     def refresh(self) -> None:
         """Rebuild the device rows from the hub's registry."""
@@ -255,6 +264,9 @@ class DevicesPanel(QWidget):
         layout.addLayout(head)
         state = _wrapping(status_text(device), "hint")
         layout.addWidget(state)
+        note = self._tools_note.get(device.id, "")
+        if note:
+            layout.addWidget(_wrapping(note, "hint"))
         buttons: dict[str, QPushButton] = {}
         actions = FlowLayout(spacing=TOKENS.spacing.sm)
         if device.paired:
@@ -419,8 +431,53 @@ class DevicesPanel(QWidget):
 
     def ping(self, device: Device) -> None:
         hub = self.hub()
-        if hub is not None:
-            self._run(lambda: hub.send(device.id, CMD_PING, {}))
+        if hub is None:
+            return
+
+        def work() -> str:
+            reply = hub.send(device.id, CMD_PING, {})
+            return hub.sync_tools(device.id, reply)
+
+        self._run(
+            work,
+            with_result=lambda status: self._note_updated(
+                [device.id] if status == TOOLS_UPDATED else []
+            ),
+        )
+
+    def _ping_online(self) -> None:
+        """Ask each live device for its tools hash. A change reloads its tools."""
+        hub = self.hub()
+        if hub is None or not self.isVisible():
+            return
+
+        def work() -> list[str]:
+            updated: list[str] = []
+            for device in hub.list_devices():
+                if not device.online or not device.paired:
+                    continue
+                try:
+                    reply = hub.send(device.id, CMD_PING, {})
+                    status = hub.sync_tools(device.id, reply)
+                except BackendError:
+                    continue
+                if status == TOOLS_UPDATED:
+                    updated.append(device.id)
+            return updated
+
+        run_in_background(work, self._quiet_note)
+
+    def _quiet_note(self, result: object, error: str) -> None:
+        if error or not isinstance(result, list):
+            return
+        self._note_updated([item for item in result if isinstance(item, str)])
+
+    def _note_updated(self, device_ids: list[str]) -> None:
+        if not device_ids:
+            return
+        for device_id in device_ids:
+            self._tools_note[device_id] = GUI_TOOLS_UPDATED
+        self.refresh()
 
     def send_message(self, device: Device) -> None:
         hub = self.hub()

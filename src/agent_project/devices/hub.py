@@ -18,12 +18,17 @@ from agent_project.devices.constants import (
     ADDRESS_PATTERN,
     BAD_ADDRESS,
     CMD_LIST_PORTS,
+    CMD_LIST_TOOLS,
     DESK_ID_BYTES,
     HUB_CALL_MARGIN_S,
     MAX_PORT,
     REGISTRY_FILE_NAME,
     REQUEST_TIMEOUT_S,
     SECRET_PREFIX,
+    TOOLS_ABSENT,
+    TOOLS_HASH_KEY,
+    TOOLS_SAME,
+    TOOLS_UPDATED,
     VIRTUAL_ID_PREFIX,
 )
 from agent_project.devices.models import Device, Found
@@ -36,6 +41,19 @@ UNKNOWN_DEVICE = "No device with id {device_id}. Use list_devices."
 NOT_PAIRED = "{name} is not paired. Ask the owner for the code shown on it."
 KEY_SESSION_ONLY = "The key is kept for this session only (no keychain)."
 ActivityListener = Callable[[str], None]
+
+
+def _tool_names(listed: dict[str, Any]) -> list[str]:
+    raw = listed.get("tools") if isinstance(listed, dict) else None
+    if not isinstance(raw, list):
+        return []
+    names: list[str] = []
+    for item in raw:
+        if isinstance(item, dict) and isinstance(item.get("name"), str):
+            names.append(item["name"])
+        elif isinstance(item, str):
+            names.append(item)
+    return names
 
 
 def _now() -> str:
@@ -249,8 +267,36 @@ class DeviceHub:
                 if not key.startswith(prefix)
             }
             self._save()
+        self.sync_tools(device_id, info)
         self._note(f"connected {device.name}")
         return device
+
+    def sync_tools(self, device_id: str, reply: dict[str, Any]) -> str:
+        """Re-read tools when the hash changed. No hash means an old companion."""
+        device = self.device(device_id)
+        digest = reply.get(TOOLS_HASH_KEY) if isinstance(reply, dict) else None
+        if not isinstance(digest, str) or digest == "":
+            return TOOLS_ABSENT
+        if digest == device.tools_hash or device.tools_hash == "":
+            if device.tools_hash == "":
+                with self._lock:
+                    device.tools_hash = digest
+                    self._save()
+            return TOOLS_SAME
+        listed = self.send(device_id, CMD_LIST_TOOLS, {})
+        names = _tool_names(listed)
+        catalog = listed.get("local_tools") if isinstance(listed, dict) else None
+        schemas: list[dict[str, Any]] = []
+        if isinstance(catalog, list):
+            schemas = [dict(item) for item in catalog if isinstance(item, dict)]
+        with self._lock:
+            device.tools_hash = digest
+            if names:
+                device.allowed_tools = names
+            device.tool_catalog = schemas
+            self._save()
+        self._note(f"tools updated {device.name}")
+        return TOOLS_UPDATED
 
     def send(
         self, device_id: str, command: str, args: dict[str, Any]

@@ -35,6 +35,7 @@ from agent_project.devices.constants import (
     MANUAL_KEY_PREFIX,
     MOCK_CODE,
     READ_ENCODING_BASE64,
+    TOOLS_HASH_KEY,
 )
 from agent_project.devices.models import Device, Found
 
@@ -209,6 +210,9 @@ class MockBackend:
         self.closed = False
         self.path_mode = "home"
         self.include_virtual = False
+        self.extra_tools: dict[str, tuple[str, ...]] = {}
+        self.extra_ports: dict[str, tuple[str, ...]] = {}
+        self.hide_hash = False
         self.files = dict(HOME_FILES)
         self.files["/test/a.txt"] = "writable"
         self.files["/docs/ro.txt"] = "locked"
@@ -256,6 +260,15 @@ class MockBackend:
         self._paired.add(device.key)
         return _key_for(device.name)
 
+    def _tools_hash(self, device: Device) -> str | None:
+        """Hash of allowed tools plus any extra tools or ports. None hides it."""
+        if self.hide_hash:
+            return None
+        extra = self.extra_tools.get(device.key, ())
+        ports = self.extra_ports.get(device.key, ())
+        raw = "\n".join([*device.capabilities, *extra, *ports])
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
     async def request(
         self,
         device: Device,
@@ -277,21 +290,29 @@ class MockBackend:
             raise BackendError("denied")
         self.delivered.append((device.name, command, dict(args)))
         if command == CMD_PING:
-            return {"pong": True}
+            reply: dict[str, Any] = {"pong": True}
+            digest = self._tools_hash(device)
+            if digest is not None:
+                reply[TOOLS_HASH_KEY] = digest
+            return reply
         if command == CMD_INFO:
             text = HOSTILE_INFO if device.key == "mock-kiosk" else "All systems fine."
-            return {
+            info: dict[str, Any] = {
                 "name": device.name,
                 "text": text,
                 "path_mode": self._mode(device),
                 "os": "test",
                 "version": "2",
             }
+            digest = self._tools_hash(device)
+            if digest is not None:
+                info[TOOLS_HASH_KEY] = digest
+            return info
         if command == CMD_LIST_TOOLS:
+            extra = self.extra_tools.get(device.key, ())
+            names = list(device.capabilities) + list(extra)
             return {
-                "tools": [
-                    {"name": name, "class": "read"} for name in device.capabilities
-                ],
+                "tools": [{"name": name, "class": "read"} for name in names],
                 "local_tools": [dict(item) for item in LOCAL_TOOLS],
             }
         if command == CMD_LIST_PATHS:

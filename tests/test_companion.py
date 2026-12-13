@@ -211,7 +211,9 @@ def test_pairing_survives_a_restart(tmp_path: Path) -> None:
     async def send(port: int):
         return await LanBackend().request(_device(port), key, DESK, "ping", {})
 
-    assert _serve(second, send) == {"pong": True}
+    reply = _serve(second, send)
+    assert reply["pong"] is True
+    assert isinstance(reply.get("tools_hash"), str) and reply["tools_hash"]
 
 
 def _serve_in_thread(companion):
