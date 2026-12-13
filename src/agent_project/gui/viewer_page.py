@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import QMargins, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from agent_project.files.viewer import (
+    FILE_ERROR,
     FILE_MARKDOWN,
     FILE_TEXT,
     MODE_EDITING,
@@ -118,6 +121,15 @@ class ViewerPage(QWidget):
         if self._edit is None:
             return None
         return self._edit.toPlainText()
+
+    def show_placeholder(self, message: str) -> None:
+        """The file is gone. The editor and its text stay, so unsaved edits stay too."""
+        shown = self._shown
+        if shown is None or self._edit is None:
+            return
+        self._release_body()
+        notice = replace(shown, kind=FILE_ERROR, message=message)
+        self._place(build_body(notice, ""))
 
     def apply_text(self, text: str) -> None:
         """Bring the buffer to `text`, clean, playing the change if it can be seen."""

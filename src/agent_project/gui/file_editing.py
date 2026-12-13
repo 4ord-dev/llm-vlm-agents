@@ -5,6 +5,7 @@ from __future__ import annotations
 import weakref
 from collections.abc import Callable
 from dataclasses import replace
+from pathlib import Path
 
 import shiboken6
 from PySide6.QtCore import QTimer
@@ -24,14 +25,20 @@ from agent_project.files.save import (
     save_file,
     take_stamp,
 )
+from agent_project.files.tree import KIND_LOCAL, FileTree
 from agent_project.files.viewer import FILE_MARKDOWN, FILE_TEXT, OpenFile
 from agent_project.gui.code_editor import buffer_text
+from agent_project.gui.disk_watch import DiskWatch
 from agent_project.gui.quit_dialog import (
     CHOICE_DISCARD,
     CHOICE_SAVE_ALL,
     QuitDialog,
 )
-from agent_project.gui.viewer_consts import SAVE_FAILED, SAVE_NO_BASELINE
+from agent_project.gui.viewer_consts import (
+    FILE_DELETED,
+    SAVE_FAILED,
+    SAVE_NO_BASELINE,
+)
 from agent_project.mounts import StorePathError, normalize_virtual_path
 
 
@@ -70,6 +77,7 @@ class FileEditing:
         self._watch_timer = QTimer(self)
         self._watch_timer.setInterval(REMOTE_POLL_MS)
         self._watch_timer.timeout.connect(self._poll_open_file)
+        self._disk_watch = DiskWatch(self)
         file_changes().subscribe(_relay(weakref.ref(self)))
         self._file_changed.connect(self._on_file_changed)
         bar = self._viewer_page.conflict_bar
@@ -85,11 +93,26 @@ class FileEditing:
             self._file_watch = None
         self._pending_change = None
         self._watch_timer.start()
+        self._follow_disk(virtual)
 
     def _end_file_session(self) -> None:
         self._watch_timer.stop()
+        self._disk_watch.stop()
         self._file_watch = None
         self._pending_change = None
+
+    def _follow_disk(self, virtual: str) -> None:
+        """A local file is watched on disk. A device file stays on the poll timer."""
+        self._disk_watch.stop()
+        try:
+            location = FileTree(
+                self._chat.store, self._hub_or_none()
+            ).locate(virtual)
+        except StorePathError:
+            return
+        if location.kind != KIND_LOCAL or not location.host:
+            return
+        self._disk_watch.follow(virtual, Path(location.host))
 
     def _set_modified(self, modified: bool) -> None:
         opened = self._viewer.open_file
@@ -153,6 +176,9 @@ class FileEditing:
                 return
         except StorePathError:
             return
+        if self._local_file_missing(opened.virtual):
+            self._viewer_page.show_placeholder(FILE_DELETED)
+            return
         outside = self._read_outside_version(opened)
         if outside is None:
             return
@@ -168,6 +194,15 @@ class FileEditing:
         self._viewer_page.apply_text(text)
         watch.adopt(stamp)
         self._rebase_buffer(stamp)
+
+    def _local_file_missing(self, virtual: str) -> bool:
+        try:
+            location = FileTree(self._chat.store, self._hub_or_none()).locate(virtual)
+        except StorePathError:
+            return False
+        if location.kind != KIND_LOCAL or not location.host:
+            return False
+        return not Path(location.host).is_file()
 
     def _read_outside_version(self, opened: OpenFile) -> tuple[str, FileStamp] | None:
         """The file as it is now and its stamp, or None when it cannot be shown."""
