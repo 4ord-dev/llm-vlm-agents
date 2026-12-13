@@ -21,3 +21,10 @@ LABEL_TRUST_PATH = "Trust the whole virtual path"
 LABEL_TRUST_CANCEL = "Cancel"
 TRUST_PATH_GAP = "  "
 VIRTUAL_ROOT = "/"
+
+BODY_NAME = "viewer-body"
+PLACEHOLDER_ICON = "file"
+PLACEHOLDER_ICON_PX = 48
+SIZE_STEP = 1024
+SIZE_UNITS = ("B", "KB", "MB", "GB")
+SIZE_DECIMALS = {"B": 0, "KB": 1, "MB": 1, "GB": 1}
