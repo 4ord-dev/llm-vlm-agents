@@ -7,6 +7,7 @@ from agent_project.models import ImageFactsArgs
 from agent_project.mounts import Store, StorePathError
 from agent_project.policy import facts_injection_block
 from agent_project.results import ToolObservation
+from agent_project.video_tool import is_video_frame_path
 
 
 def inspect_image(store: Store, path: str) -> ToolObservation:
@@ -17,8 +18,12 @@ def inspect_image(store: Store, path: str) -> ToolObservation:
     if host.suffix.lower() not in IMAGE_SUFFIXES:
         raise StorePathError(f"{virtual} is not an image.")
 
+    if is_video_frame_path(virtual):
+        note = "Do not call image_facts for a video frame or the frame grid."
+    else:
+        note = "Record facts with image_facts, then answer."
     return ToolObservation(
-        text=f"Image ready: {virtual}. Record facts with image_facts, then answer.",
+        text=f"Image ready: {virtual}. {note}",
         virtual_path=virtual,
         image_host_path=host,
     )

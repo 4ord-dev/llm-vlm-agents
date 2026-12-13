@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QFrame, QLabel, QToolButton, QVBoxLayout
 
 from agent_project.consts import (
@@ -17,7 +18,10 @@ from agent_project.consts import (
     GUI_STEPS_WORD,
     STATUS_OK,
 )
+from agent_project.gui.theme import TOKENS
 from agent_project.policy import injection_text
+
+_THUMB_NAME = "activity-thumb"
 
 _SUMMARY_KEYS = ("path", "query", "command", "title", "name", "url")
 _RUNNING = "…"
@@ -115,18 +119,37 @@ class ActivityPanel(QFrame):
             self._rows.append((name, label))
             self._body_layout.addWidget(label)
 
-    def finish_call(self, name: str, arguments: Any, observation: str) -> None:
+    def finish_call(
+        self,
+        name: str,
+        arguments: Any,
+        observation: str,
+        thumb: QPixmap | None = None,
+    ) -> None:
         status = observation_status(observation)
         icon = _DONE if status == STATUS_OK else _FAILED
         text = f"{icon} {name} {summarize_call(arguments)} · {status}"
         for row_name, label in self._rows:
             if row_name == name and label.text().startswith(_RUNNING):
                 label.setText(text)
+                self._add_thumb(thumb)
                 return
         label = QLabel(text)
         label.setObjectName("activity-row")
         self._rows.append((name, label))
         self._body_layout.addWidget(label)
+        self._add_thumb(thumb)
+
+    def _add_thumb(self, thumb: QPixmap | None) -> None:
+        if thumb is None or thumb.isNull():
+            return
+        preview = QLabel()
+        preview.setObjectName(_THUMB_NAME)
+        side = TOKENS.layout.thumbnail
+        preview.setPixmap(
+            thumb.scaledToWidth(side, Qt.TransformationMode.SmoothTransformation)
+        )
+        self._body_layout.addWidget(preview)
 
     def finish(self, steps: int, elapsed_s: float, answered: bool = False) -> None:
         """End the run; the model call that wrote the answer gets its own row."""

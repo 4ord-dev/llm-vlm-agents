@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QImage, QTextCursor
+from PySide6.QtGui import QImage, QPixmap, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -100,6 +100,7 @@ from agent_project.consts import (
     SECTION_NONE,
     STATUS_OK,
     STOP_EMPTY_REPLY,
+    TOOL_EXTRACT_FRAMES,
     TOOL_PRINT_DOCUMENT,
     TOOL_SHOW_INTERACTIVE,
     TOOL_SHOW_WIDGET,
@@ -1207,8 +1208,32 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
             self._show_print_result(arguments, observation)
         self._show_file_card(observation)
         if self._activity is not None:
-            self._activity.finish_call(name, arguments, observation)
+            self._activity.finish_call(
+                name, arguments, observation, self._frame_thumb(name, observation)
+            )
         self._remember_step(name, arguments, observation)
+
+    def _frame_thumb(self, name: str, observation: str) -> QPixmap | None:
+        """The frame grid, shown under the extract_frames step. Other tools skip."""
+        if name != TOOL_EXTRACT_FRAMES:
+            return None
+        try:
+            payload = json.loads(observation)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(payload, dict):
+            return None
+        path = payload.get("path")
+        if not isinstance(path, str) or path == "":
+            return None
+        try:
+            _virtual, host = self._chat.store.resolve(path)
+        except StorePathError:
+            return None
+        pixmap = QPixmap(str(host))
+        if pixmap.isNull():
+            return None
+        return pixmap
 
     def _show_print_result(self, arguments: Any, observation: str) -> None:
         """Tell the card what `lp` answered."""

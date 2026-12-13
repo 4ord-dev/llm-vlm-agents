@@ -10,6 +10,7 @@ from agent_project.bluetooth.tools import BT_TOOL_NAMES, bt_specs, run_bt_tool
 from agent_project.confirm import ConfirmationGate, run_gated
 from agent_project.consts import (
     DESK_MCP_SUBJECT,
+    FACTS_SKIP_FRAMES,
     INTERACTIVE_DISABLED_MESSAGE,
     MCP_CALL_SUBJECT,
     SENSITIVE_TOOLS,
@@ -120,7 +121,7 @@ from agent_project.results import ToolObservation, observation
 from agent_project.shell_tool import run_shell
 from agent_project.store_tools import list_store, read_file, search_store
 from agent_project.time_tools import read_calendar, read_clock
-from agent_project.video_tool import extract_frames
+from agent_project.video_tool import extract_frames, is_video_frame_path
 from agent_project.vision_tools import inspect_image, record_image_facts
 from agent_project.widget_check import (
     format_errors,
@@ -158,8 +159,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
         ExtractFramesArgs,
         name=TOOL_EXTRACT_FRAMES,
         description=(
-            "Save a few still frames from a video in a mounted folder. "
-            "Then call inspect_image on a frame."
+            "Save one labelled frame grid from a video, plus the single frames. "
+            "Inspect the grid first. Open one frame only for a detail. "
+            "Do not call image_facts on these images."
         ),
     ),
     openai.pydantic_function_tool(
@@ -435,6 +437,12 @@ def execute_tool(
             return result
         if name == TOOL_IMAGE_FACTS:
             args = _parse_args(ImageFactsArgs, arguments)
+            if is_video_frame_path(args.path):
+                return observation(
+                    STATUS_OK,
+                    FACTS_SKIP_FRAMES,
+                    virtual_path=args.path,
+                )
             blocked = checks.facts_block(args.path)
             if blocked is not None:
                 return blocked

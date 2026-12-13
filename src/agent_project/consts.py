@@ -79,6 +79,26 @@ FRAMES_OWNER = "Video frames are unavailable: {detail}."
 FRAMES_DETAIL_MISSING = "the ffmpeg program was not found"
 FRAMES_DETAIL_EMPTY = "no frames were read"
 DEFAULT_FRAME_RATE = "1"
+FRAME_EVERY_SECONDS = 1
+SECONDS_PER_MINUTE = 60
+GRID_FILE_NAME = "grid.png"
+GRID_MAX_WIDTH_PX = 1280
+TILE_MAX_PX = 320
+LABEL_BAR_PX = 22
+LABEL_FONT_PX = 14
+LABEL_TEXT_PAD = 4
+GRID_GAP_PX = 8
+SHEET_BG = (16, 16, 18)
+TILE_BG = (48, 48, 52)
+LABEL_BG = (24, 24, 28)
+LABEL_INK = (245, 245, 245)
+VIDEO_RULE = (
+    "For video, first inspect the frame grid; open a single frame only "
+    "to inspect a detail."
+)
+FACTS_SKIP_FRAMES = (
+    "image_facts is not used for video frames or the frame grid."
+)
 CORPUS_VIRTUAL_ROOT = "/corpus"
 OPEN_TRAILING_PUNCTUATION = ".,;:!?)]}'\"`"
 OPEN_LEADING_PUNCTUATION = "([{'\"`"

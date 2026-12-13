@@ -57,6 +57,7 @@ from agent_project.consts import (
     TOOL_SENSITIVITY,
     TOOL_SHOW_WIDGET,
     TRUNCATED_CALL_MESSAGE,
+    VIDEO_RULE,
     WIDGET_HELP_INVALID_LIMIT,
     WIDGET_IDENTICAL_MESSAGE,
     WIDGET_MAX_INVALID,
@@ -141,7 +142,8 @@ confirmation_required, Python asks the owner; do not claim it ran. Prefer
 list_store, read_file and search_store when they are enough.
 ask_corpus answers factual questions about the bundled reference documents
 and cites its sources. Do not use it for the owner's own files.
-extract_frames saves a few stills from a video; inspect_image them afterwards.
+extract_frames saves one labelled frame grid from a video.
+For video, first inspect the frame grid; open a single frame only to inspect a detail.
 If one file is not enough, keep looking in the store. Device files are
 /device/<device_id>/<path>, e.g. /device/dev-1/home/...; ask device_tools
 first. /port and /bluetooth are reserved and empty. Serial hardware on a
@@ -360,8 +362,7 @@ def _attachment_line(virtual: str, vision: bool) -> str:
     if not vision:
         return f"Video: {virtual}"
     return (
-        f"Video: {virtual}. Call extract_frames, then inspect_image "
-        "on the frames you need."
+        f"Video: {virtual}. Call extract_frames. {VIDEO_RULE}"
     )
 
 
