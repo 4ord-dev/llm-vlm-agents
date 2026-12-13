@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from PySide6.QtCore import QMargins, Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
     QHBoxLayout,
@@ -30,6 +31,8 @@ from agent_project.gui.reading_keys import ReadingKeys
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.viewer_body import build_body
 from agent_project.gui.viewer_consts import BODY_NAME, NEXT_TICK_MS, VIEWER_BACK
+from agent_project.gui.zoom_consts import KEY_ACTUAL, KEY_FIT
+from agent_project.gui.zoom_view import ZoomView
 
 
 class ViewerPage(QWidget):
@@ -71,6 +74,8 @@ class ViewerPage(QWidget):
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(self._margin())
         self._layout.addWidget(self.box)
+        self._fit_key = QShortcut(QKeySequence(KEY_FIT), self, self.zoom_fit)
+        self._actual_key = QShortcut(QKeySequence(KEY_ACTUAL), self, self.zoom_actual)
 
     def _margin(self) -> QMargins:
         side = TOKENS.spacing.lg
@@ -92,11 +97,11 @@ class ViewerPage(QWidget):
         if self._edit is not None:
             self._edit.set_line_numbers(on)
 
-    def show_file(self, opened: OpenFile, text: str) -> None:
+    def show_file(self, opened: OpenFile, text: str, data: bytes = b"") -> None:
         """Swap in the body for this file. Text files keep one editor for life."""
         self.clear()
         if opened.kind not in (FILE_TEXT, FILE_MARKDOWN):
-            self._place(build_body(opened, text))
+            self._place(build_body(opened, text, data))
             return
         self._edit = CodeEditor()
         self._edit.load(text)
@@ -183,6 +188,22 @@ class ViewerPage(QWidget):
     def body(self) -> QWidget | None:
         return self._body
 
+    def zoom_view(self) -> ZoomView | None:
+        """The picture on show, when the body is one."""
+        if isinstance(self._body, ZoomView):
+            return self._body
+        return None
+
+    def zoom_fit(self) -> None:
+        view = self.zoom_view()
+        if view is not None:
+            view.fit()
+
+    def zoom_actual(self) -> None:
+        view = self.zoom_view()
+        if view is not None:
+            view.actual_size()
+
     def clear(self) -> None:
         self.conflict_bar.close_bar()
         self._release_body()
@@ -245,6 +266,6 @@ class ViewerPage(QWidget):
             bar.setValue(round(bar.maximum() * ratio))
 
     def _bar(self):
-        if self._body is None:
+        if not isinstance(self._body, QAbstractScrollArea):
             return None
         return self._body.verticalScrollBar()

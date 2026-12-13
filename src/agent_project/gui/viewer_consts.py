@@ -2,9 +2,22 @@
 
 from __future__ import annotations
 
+from agent_project.files.viewer import (
+    MODE_EDITING,
+    MODE_READING,
+    MODE_SPLIT,
+    MODE_VISUAL,
+)
+
 VIEWER_BACK = "Back"
 VIEWER_MODE_READING = "Reading"
 VIEWER_MODE_EDITING = "Editing"
+VIEWER_MODE_LABELS = {
+    MODE_READING: VIEWER_MODE_READING,
+    MODE_EDITING: VIEWER_MODE_EDITING,
+    MODE_VISUAL: "Visual",
+    MODE_SPLIT: "Split",
+}
 VIEWER_LOCK_NAME = "viewer-lock"
 
 ITEM_COPY_VIRTUAL = "copy_virtual"

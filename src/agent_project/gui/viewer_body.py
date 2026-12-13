@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
@@ -18,15 +20,13 @@ from agent_project.files.viewer import (
     FILE_ERROR,
     FILE_IMAGE,
     FILE_MARKDOWN,
-    FILE_SVG,
     FILE_TOO_LARGE,
-    IMAGE_MESSAGE,
-    SVG_MESSAGE,
     TOO_LARGE_MESSAGE,
     OpenFile,
 )
 from agent_project.gui.code_editor import BARE_STYLE, READING_FLAGS, CodeEditor
 from agent_project.gui.icons import icon_pixmap
+from agent_project.gui.image_view import ImageView
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.viewer_consts import (
     BODY_NAME,
@@ -36,14 +36,13 @@ from agent_project.gui.viewer_consts import (
     SIZE_STEP,
     SIZE_UNITS,
 )
+from agent_project.gui.zoom_consts import IMAGE_BROKEN_MESSAGE
 
 _BARE_STYLE = BARE_STYLE
 _TEXT_FLAGS = READING_FLAGS
 _PLACEHOLDER_MESSAGES = {
     FILE_BINARY: BINARY_MESSAGE,
     FILE_TOO_LARGE: TOO_LARGE_MESSAGE,
-    FILE_IMAGE: IMAGE_MESSAGE,
-    FILE_SVG: SVG_MESSAGE,
 }
 
 
@@ -58,16 +57,18 @@ def format_size(size: int) -> str:
     return f"{value:.{SIZE_DECIMALS[last]}f} {last}"
 
 
-def build_body(opened: OpenFile, text: str) -> QWidget:
-    """Markdown as rich text, code as plain monospace, the rest as a placeholder."""
-    body = _build(opened, text)
+def build_body(opened: OpenFile, text: str, data: bytes = b"") -> QWidget:
+    """Markdown as rich text, code as plain monospace, pictures zoomable."""
+    body = _build(opened, text, data)
     body.setObjectName(BODY_NAME)
     return body
 
 
-def _build(opened: OpenFile, text: str) -> QWidget:
+def _build(opened: OpenFile, text: str, data: bytes) -> QWidget:
     if opened.kind == FILE_MARKDOWN:
         return _markdown(text)
+    if opened.kind == FILE_IMAGE:
+        return _image(opened, data)
     if opened.kind in _PLACEHOLDER_MESSAGES or opened.kind == FILE_ERROR:
         return _placeholder(opened)
     return _plain(text)
@@ -90,6 +91,14 @@ def _markdown(text: str) -> QScrollArea:
     scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     scroll.setWidget(label)
     return scroll
+
+
+def _image(opened: OpenFile, data: bytes) -> QWidget:
+    view = ImageView(data)
+    if view.ok:
+        return view
+    view.deleteLater()
+    return _placeholder(replace(opened, message=IMAGE_BROKEN_MESSAGE))
 
 
 def _plain(text: str) -> CodeEditor:

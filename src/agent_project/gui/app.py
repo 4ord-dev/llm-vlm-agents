@@ -115,11 +115,14 @@ from agent_project.files.ops import FileOps
 from agent_project.files.tree import FileTree
 from agent_project.files.unsaved import UnsavedFiles, attach_for_chat
 from agent_project.files.viewer import (
+    FILE_IMAGE,
     MODE_EDITING,
     MODE_READING,
+    OpenFile,
     ViewerState,
     load_modes,
     load_trust,
+    modes_for,
 )
 from agent_project.gui import open_actions, paint_debug
 from agent_project.gui.actions import (
@@ -345,6 +348,12 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._voice.level_changed.connect(self._composer.mic_level.set_level)
         self._actions_panel = FileActionsPanel()
         self._actions_panel.line_numbers_toggled.connect(self._set_line_numbers)
+        self._actions_panel.fit_requested.connect(
+            lambda: self._viewer_page.zoom_fit()
+        )
+        self._actions_panel.actual_size_requested.connect(
+            lambda: self._viewer_page.zoom_actual()
+        )
         self._prompt = self._composer.prompt
         self._chips = self._composer.chips
         self._send_button = self._composer.send_button
@@ -765,15 +774,17 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._leave_usage()
         self._viewer_shown = True
         opened, text = self._restore_buffer(opened)
-        self._viewer_page.show_file(opened, text)
+        self._viewer_page.show_file(opened, text, self._viewer.data)
         self._stack.setCurrentWidget(self._viewer_page)
         self._composer.hide()
         self._show_actions()
         self._topbar.show_file(
             opened.name,
-            opened.mode == MODE_EDITING,
+            bool(modes_for(opened.kind)),
             self._viewer.trust.is_trusted(virtual),
         )
+        self._topbar.set_mode(opened.mode)
+        self._refresh_tools(opened)
         self._begin_file_session(virtual)
         self._bind_buffer(opened)
 
@@ -807,6 +818,11 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._viewer_page.set_bottom_inset(self._actions_panel.sizeHint().height())
         self._actions_panel.show()
         self._actions_panel.raise_()
+
+    def _refresh_tools(self, opened: OpenFile) -> None:
+        """Show the quick actions that fit this file and mode."""
+        zoom = opened.kind == FILE_IMAGE
+        self._actions_panel.show_tools(zoom, not zoom)
 
     def _set_line_numbers(self, on: bool) -> None:
         self._line_numbers_on = on
@@ -882,8 +898,9 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._mode_hint.dismiss()
         opened = self._viewer.open_file
         if opened is not None:
-            self._topbar.set_editing(opened.mode == MODE_EDITING)
+            self._topbar.set_mode(opened.mode)
             self._viewer_page.show_mode(opened)
+            self._refresh_tools(opened)
             self._sync_buffer()
 
     def _suggest(self, text: str) -> None:

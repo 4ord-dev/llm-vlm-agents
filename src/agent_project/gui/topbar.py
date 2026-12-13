@@ -14,7 +14,7 @@ from agent_project.gui.popups import GlassMenu
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.viewer_consts import (
     VIEWER_LOCK_NAME,
-    VIEWER_MODE_EDITING,
+    VIEWER_MODE_LABELS,
     VIEWER_MODE_READING,
 )
 
@@ -82,20 +82,21 @@ class TopBar(QWidget):
         button.hide()
         return button
 
-    def show_file(self, name: str, editing: bool, trusted: bool) -> None:
-        """A file stands in for the chat: its name, the mode button, the lock."""
+    def show_file(self, name: str, editable: bool, trusted: bool) -> None:
+        """A file stands in for the chat: its name, and for a file that can be
+        edited, the mode button and the lock."""
         self.model_pill.show_file(name)
-        self.set_editing(editing)
-        self.mode_pill.show()
-        self.lock_button.setVisible(not trusted)
+        self.mode_pill.setVisible(editable)
+        self.lock_button.setVisible(editable and not trusted)
 
     def hide_file(self) -> None:
         self.model_pill.show_model()
         self.mode_pill.hide()
         self.lock_button.hide()
 
-    def set_editing(self, editing: bool) -> None:
-        self.mode_pill.setText(VIEWER_MODE_EDITING if editing else VIEWER_MODE_READING)
+    def set_mode(self, mode: str) -> None:
+        """The button shows the mode the file is in."""
+        self.mode_pill.setText(VIEWER_MODE_LABELS.get(mode, ""))
 
     def set_page(self, usage: bool) -> None:
         """Chat: model pill and chat export. Usage: only Share, with usage export."""
