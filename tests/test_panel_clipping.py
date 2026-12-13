@@ -21,7 +21,7 @@ from agent_project.ports.backends.mock import MockPortsBackend
 FIXTURE = Path(__file__).parent / "fixtures" / "ports" / "hub_keyboard_ssd.json"
 _WIDTHS = (220, 280, 360)
 _HEIGHT = 700
-_PAIRED_BUTTONS = 3
+_PAIRED_BUTTONS = 4
 
 
 @pytest.fixture(autouse=True)
