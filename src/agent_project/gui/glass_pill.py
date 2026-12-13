@@ -51,6 +51,7 @@ class GlassPill(QPushButton):
                 pill_radius(self.height()),
                 self._backdrop.pixmap(self),
                 TOKENS.chrome_stroke,
+                TOKENS.glass.pill_tint,
             )
             painter.end()
         super().paintEvent(event)

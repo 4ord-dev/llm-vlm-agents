@@ -136,6 +136,7 @@ class GlassScale:
     composer_backdrop_downscale: int = 12
     composer_backdrop_passes: int = 4
     composer_tint: Rgba = (10, 12, 18, 150)
+    pill_tint: Rgba = (10, 12, 18, 150)
     composer_focus_backdrop_downscale: int = 24
     composer_focus_backdrop_passes: int = 6
     composer_focus_tint: Rgba = (6, 8, 14, 205)
