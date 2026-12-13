@@ -361,7 +361,9 @@ def test_an_untrusted_change_asks_for_trust_then_retries_once(
         assert not trust.is_trusted(path)
         return
     assert (window._host / "trusted.txt").exists()
-    assert trust.is_trusted(path)
+    renamed = f"{DATA_ROOT}/trusted.txt"
+    assert trust.is_trusted(renamed)
+    assert trust.is_trusted(path) is (choice == CHOICE_PATH)
     assert trust.is_trusted(f"{DATA_ROOT}/other") is (choice == CHOICE_PATH)
 
 
