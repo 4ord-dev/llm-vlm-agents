@@ -43,6 +43,7 @@ from agent_project.gui.attach_bar import AttachStrip
 from agent_project.gui.citations import CitationBar
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.file_card import FileCard
+from agent_project.gui.grant_text import shown_system_line
 from agent_project.gui.legacy_widget import LegacyWidgetCard
 from agent_project.gui.motion import animate, message_appear
 from agent_project.gui.print_card import PrintCard
@@ -373,7 +374,7 @@ class ChatTranscript(QScrollArea):
 
     def add_system_line(self, text: str) -> None:
         """A quiet note in the flow: no bubble, no avatar."""
-        line = QLabel(text)
+        line = QLabel(shown_system_line(text))
         line.setObjectName("system-line")
         line.setWordWrap(True)
         self._add_block(line, outgoing=False)

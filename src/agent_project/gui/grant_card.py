@@ -19,11 +19,10 @@ from agent_project.gui.confirm_dialog import (
 )
 from agent_project.gui.grant_text import (
     GRANT_ALLOW,
-    GRANT_ALLOWED_LINE,
+    GRANT_ALLOWED,
     GRANT_BLOCK,
-    GRANT_BLOCKED_LINE,
+    GRANT_BLOCKED,
     GRANT_GOAL_LABEL,
-    GRANT_LANGUAGE,
     GRANT_NO_GOAL,
     GRANT_TITLE,
     GRANT_TOOL_LABEL,
@@ -34,8 +33,8 @@ from agent_project.gui.theme import TOKENS
 
 def grant_line(action: str, subject: str, allowed: bool) -> str:
     """The system line that records the owner's decision."""
-    table = GRANT_ALLOWED_LINE if allowed else GRANT_BLOCKED_LINE
-    return table[GRANT_LANGUAGE].format(tool=action, subject=subject)
+    template = GRANT_ALLOWED if allowed else GRANT_BLOCKED
+    return template.format(tool=action, subject=subject)
 
 
 def _field(label: str, value: str) -> QLabel:
