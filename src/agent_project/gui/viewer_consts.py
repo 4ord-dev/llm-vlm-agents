@@ -28,3 +28,9 @@ PLACEHOLDER_ICON_PX = 48
 SIZE_STEP = 1024
 SIZE_UNITS = ("B", "KB", "MB", "GB")
 SIZE_DECIMALS = {"B": 0, "KB": 1, "MB": 1, "GB": 1}
+
+MODIFIED_DOT = "\u25cf"
+TAB_SPACES = 4
+NEXT_TICK_MS = 0
+SAVE_FAILED = "That file could not be saved."
+SAVE_NO_BASELINE = "That file cannot be saved right now."

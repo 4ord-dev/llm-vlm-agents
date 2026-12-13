@@ -2,24 +2,32 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QMargins, Signal
+from PySide6.QtCore import QMargins, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
-from agent_project.files.viewer import OpenFile
+from agent_project.files.viewer import (
+    FILE_MARKDOWN,
+    FILE_TEXT,
+    MODE_EDITING,
+    OpenFile,
+)
+from agent_project.gui.code_editor import CodeEditor
 from agent_project.gui.panels import GlassPanel
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.viewer_body import build_body
-from agent_project.gui.viewer_consts import VIEWER_BACK
+from agent_project.gui.viewer_consts import BODY_NAME, NEXT_TICK_MS, VIEWER_BACK
 
 
 class ViewerPage(QWidget):
     """Margins stay put; the content scrolls inside the box."""
 
     back_requested = Signal()
+    modified_changed = Signal(bool)
 
     def __init__(self) -> None:
         super().__init__()
         self._body: QWidget | None = None
+        self._edit: CodeEditor | None = None
         self.back_button = QPushButton(VIEWER_BACK)
         self.back_button.setObjectName("pill")
         self.back_button.clicked.connect(self.back_requested.emit)
@@ -46,17 +54,92 @@ class ViewerPage(QWidget):
         self._layout.setContentsMargins(self._margin(top))
 
     def show_file(self, opened: OpenFile, text: str) -> None:
-        """Swap in the body for this file."""
+        """Swap in the body for this file. Text files keep one editor for life."""
         self.clear()
-        self._body = build_body(opened, text)
-        self._box_layout.addWidget(self._body, 1)
+        if opened.kind not in (FILE_TEXT, FILE_MARKDOWN):
+            self._place(build_body(opened, text))
+            return
+        self._edit = CodeEditor()
+        self._edit.load(text)
+        self._edit.document().modificationChanged.connect(self.modified_changed)
+        self.show_mode(opened)
+
+    def show_mode(self, opened: OpenFile) -> None:
+        """Reading or Editing for the open text file. Text and scroll stay put."""
+        edit = self._edit
+        if edit is None:
+            return
+        editing = opened.mode == MODE_EDITING
+        source = opened.kind == FILE_MARKDOWN and not editing
+        before = self._body
+        ratio = self._scroll_ratio()
+        self._release_body()
+        if source:
+            body = build_body(opened, edit.toPlainText())
+        else:
+            edit.set_editing(editing)
+            edit.setObjectName(BODY_NAME)
+            body = edit
+        self._place(body)
+        if before is not body:
+            QTimer.singleShot(NEXT_TICK_MS, body, lambda: self._set_scroll(ratio))
+        if editing:
+            edit.setFocus()
+
+    def editor(self) -> CodeEditor | None:
+        """The text box of a text file, whether or not it is on show."""
+        return self._edit
+
+    def text(self) -> str | None:
+        """The buffer as the editor holds it, or None for a file with no text."""
+        if self._edit is None:
+            return None
+        return self._edit.toPlainText()
+
+    def mark_clean(self) -> None:
+        """The buffer is what is on disk now."""
+        if self._edit is not None:
+            self._edit.document().setModified(False)
 
     def body(self) -> QWidget | None:
         return self._body
 
     def clear(self) -> None:
-        if self._body is None:
+        self._release_body()
+        if self._edit is None:
             return
-        self._body.setParent(None)
-        self._body.deleteLater()
+        self._edit.document().modificationChanged.disconnect(self.modified_changed)
+        self._edit.deleteLater()
+        self._edit = None
+
+    def _place(self, body: QWidget) -> None:
+        body.setObjectName(BODY_NAME)
+        self._body = body
+        self._box_layout.addWidget(body, 1)
+        body.show()
+
+    def _release_body(self) -> None:
+        """Take the body off the page. The editor is kept, anything else dropped."""
+        body = self._body
+        if body is None:
+            return
         self._body = None
+        body.setParent(None)
+        if body is not self._edit:
+            body.deleteLater()
+
+    def _scroll_ratio(self) -> float:
+        bar = self._bar()
+        if bar is None or bar.maximum() <= 0:
+            return 0.0
+        return bar.value() / bar.maximum()
+
+    def _set_scroll(self, ratio: float) -> None:
+        bar = self._bar()
+        if bar is not None:
+            bar.setValue(round(bar.maximum() * ratio))
+
+    def _bar(self):
+        if self._body is None:
+            return None
+        return self._body.verticalScrollBar()

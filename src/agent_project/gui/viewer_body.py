@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QFrame,
     QLabel,
-    QPlainTextEdit,
     QScrollArea,
     QSizePolicy,
     QVBoxLayout,
@@ -23,6 +21,7 @@ from agent_project.files.viewer import (
     TOO_LARGE_MESSAGE,
     OpenFile,
 )
+from agent_project.gui.code_editor import BARE_STYLE, READING_FLAGS, CodeEditor
 from agent_project.gui.icons import icon_pixmap
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.viewer_consts import (
@@ -34,12 +33,8 @@ from agent_project.gui.viewer_consts import (
     SIZE_UNITS,
 )
 
-_BARE_STYLE = "background: transparent; border: none;"
-_TEXT_FLAGS = (
-    Qt.TextInteractionFlag.TextSelectableByMouse
-    | Qt.TextInteractionFlag.TextSelectableByKeyboard
-    | Qt.TextInteractionFlag.LinksAccessibleByMouse
-)
+_BARE_STYLE = BARE_STYLE
+_TEXT_FLAGS = READING_FLAGS
 _PLACEHOLDER_MESSAGES = {
     FILE_BINARY: BINARY_MESSAGE,
     FILE_TOO_LARGE: TOO_LARGE_MESSAGE,
@@ -91,16 +86,9 @@ def _markdown(text: str) -> QScrollArea:
     return scroll
 
 
-def _plain(text: str) -> QPlainTextEdit:
-    edit = QPlainTextEdit()
-    edit.setReadOnly(True)
-    edit.setFrameShape(QFrame.Shape.NoFrame)
-    edit.setStyleSheet(_BARE_STYLE)
-    edit.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
-    edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-    edit.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-    edit.setTextInteractionFlags(_TEXT_FLAGS)
-    edit.setPlainText(text)
+def _plain(text: str) -> CodeEditor:
+    edit = CodeEditor()
+    edit.load(text)
     return edit
 
 

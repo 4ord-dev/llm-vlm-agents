@@ -141,6 +141,7 @@ from agent_project.gui.drag_region import DragRegion
 from agent_project.gui.empty_state import EmptyState
 from agent_project.gui.error_bubble import ErrorBubble
 from agent_project.gui.file_card import FileCard
+from agent_project.gui.file_editing import FileEditing
 from agent_project.gui.file_tree_panel import FileTreePanel
 from agent_project.gui.glass import GlassController
 from agent_project.gui.glass import reduce_motion as system_reduce_motion
@@ -178,6 +179,7 @@ from agent_project.gui.viewer_consts import (
     ITEM_COPY_REAL,
     ITEM_COPY_VIRTUAL,
     ITEM_REVEAL,
+    ITEM_SAVE,
 )
 from agent_project.gui.viewer_menu import build_file_menu, build_trust_menu
 from agent_project.gui.viewer_page import ViewerPage
@@ -226,7 +228,7 @@ _IS_MAC = sys.platform == "darwin"
 _LOG = logging.getLogger(__name__)
 
 
-class AgenticWindow(DemoSupport, UiPersistence, QWidget):
+class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
     """Glass chat window. One process, one workspace at a time."""
 
     _answer = Signal(object)
@@ -384,6 +386,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._viewer_page = ViewerPage()
         self._stack.addWidget(self._viewer_page)
         self._viewer_page.back_requested.connect(self._close_viewer)
+        self._init_file_editing()
         self._files_panel.file_activated.connect(self._open_file)
         self._menu_panel.usage_requested.connect(self._show_usage)
         self._log.empty_changed.connect(self._show_empty)
@@ -699,6 +702,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             opened.mode == MODE_EDITING,
             self._viewer.trust.is_trusted(virtual),
         )
+        self._begin_file_session(virtual)
 
     def _close_viewer(self, show_chat: bool = True) -> None:
         """Drop the file; the chat and the composer come back unless Usage follows."""
@@ -706,6 +710,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             return
         self._viewer.close()
         self._viewer_shown = False
+        self._end_file_session()
         self._viewer_page.clear()
         self._topbar.hide_file()
         if not show_chat:
@@ -725,6 +730,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             {
                 ITEM_COPY_VIRTUAL: lambda: clipboard.setText(opened.virtual),
                 ITEM_COPY_REAL: lambda: clipboard.setText(opened.real),
+                ITEM_SAVE: self._save_open_file,
                 ITEM_REVEAL: lambda: self._reveal_open_file(opened.virtual),
             },
         )
@@ -735,7 +741,9 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._rail.select_section(SECTION_FILES)
         self._files_panel.reveal(virtual)
 
-    def _popup_trust_menu(self, then_edit: bool = False) -> None:
+    def _popup_trust_menu(
+        self, then_edit: bool = False, then_save: bool = False
+    ) -> None:
         """Offer to trust the open file or its folder; Cancel changes nothing."""
         opened = self._viewer.open_file
         if opened is None:
@@ -748,6 +756,8 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
             self._lock_trusted()
             if then_edit:
                 self._set_mode(MODE_EDITING)
+            if then_save:
+                self._save_open_file()
 
         menu = build_trust_menu(
             self,
@@ -778,6 +788,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         opened = self._viewer.open_file
         if opened is not None:
             self._topbar.set_editing(opened.mode == MODE_EDITING)
+            self._viewer_page.show_mode(opened)
 
     def _suggest(self, text: str) -> None:
         self._prompt.setText(text)

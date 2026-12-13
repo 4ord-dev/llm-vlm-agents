@@ -17,6 +17,7 @@ from agent_project.consts import (
 )
 from agent_project.gui.glass_pill import GlassPill
 from agent_project.gui.popups import GlassMenu
+from agent_project.gui.viewer_consts import MODIFIED_DOT
 
 _SEPARATOR = " · "
 
@@ -37,6 +38,7 @@ class ModelPill(GlassPill):
         self._provider = ""
         self._models: dict[str, str] = {}
         self._file_name = ""
+        self._file_modified = False
         self.clicked.connect(self._popup)
         self.set_stats(GUI_STATS_IDLE)
 
@@ -53,11 +55,24 @@ class ModelPill(GlassPill):
     def show_file(self, name: str) -> None:
         """Show a file name; a click asks for the file menu, not the model menu."""
         self._file_name = name
+        self._file_modified = False
         self.setText(name)
+
+    def set_file_modified(self, modified: bool) -> None:
+        """A dot after the file name while there are unsaved edits."""
+        self._file_modified = modified
+        if self._file_name:
+            self.setText(self._file_label())
+
+    def _file_label(self) -> str:
+        if self._file_modified:
+            return f"{self._file_name} {MODIFIED_DOT}"
+        return self._file_name
 
     def show_model(self) -> None:
         """Back to the provider and model."""
         self._file_name = ""
+        self._file_modified = False
         self.set_model(self._provider, self._models)
 
     def set_stats(self, text: str) -> None:
