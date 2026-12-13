@@ -5,7 +5,13 @@ from __future__ import annotations
 from dataclasses import replace
 
 from PySide6.QtCore import QMargins, QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 from agent_project.files.viewer import (
     FILE_ERROR,
@@ -17,6 +23,7 @@ from agent_project.files.viewer import (
 from agent_project.gui.code_editor import CodeEditor
 from agent_project.gui.conflict_bar import ConflictBar
 from agent_project.gui.live_diff import LiveDiff
+from agent_project.gui.markdown_live import MarkdownLive
 from agent_project.gui.panels import GlassPanel
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.viewer_body import build_body
@@ -34,6 +41,7 @@ class ViewerPage(QWidget):
         self._body: QWidget | None = None
         self._edit: CodeEditor | None = None
         self._live: LiveDiff | None = None
+        self._markdown_live = MarkdownLive(self)
         self._shown: OpenFile | None = None
         self._line_numbers = False
         self._top = 0
@@ -135,12 +143,18 @@ class ViewerPage(QWidget):
         """Bring the buffer to `text`, clean, playing the change if it can be seen."""
         if self._live is None or self._edit is None:
             return
+        old = self._edit.toPlainText()
         self._live.apply(text)
-        if self._body is not self._edit and self._shown is not None:
-            self.show_mode(self._shown)
+        if self._body is self._edit or self._shown is None:
+            return
+        if self._shown.kind == FILE_MARKDOWN and isinstance(self._body, QScrollArea):
+            self._markdown_live.play(self._body, old, self._edit.toPlainText())
+            return
+        self.show_mode(self._shown)
 
     def live_running(self) -> bool:
-        return self._live is not None and self._live.running()
+        editor_plays = self._live is not None and self._live.running()
+        return editor_plays or self._markdown_live.running()
 
     def mark_clean(self) -> None:
         """The buffer is what is on disk now."""
@@ -169,6 +183,7 @@ class ViewerPage(QWidget):
 
     def _release_body(self) -> None:
         """Take the body off the page. The editor is kept, anything else dropped."""
+        self._markdown_live.finish()
         body = self._body
         if body is None:
             return
