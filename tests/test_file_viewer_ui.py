@@ -209,14 +209,17 @@ def test_editing_an_untrusted_file_asks_for_trust_first(window, menus) -> None:
     _click(window, NOTE_VIRTUAL)
     mode = window._topbar.mode_pill
     mode.click()
+    _pick(menus[-1], VIEWER_MODE_EDITING)
     assert window._viewer.open_file.mode == MODE_READING
     assert mode.text() == VIEWER_MODE_READING
     _pick(menus[-1], LABEL_TRUST_CANCEL)
     assert window._viewer.open_file.mode == MODE_READING
     mode.click()
+    _pick(menus[-1], VIEWER_MODE_EDITING)
     _pick(menus[-1], LABEL_TRUST_FILE)
     assert window._viewer.open_file.mode == MODE_EDITING
     assert mode.text() == VIEWER_MODE_EDITING
     assert window._viewer.open_file.modified is False
     mode.click()
+    _pick(menus[-1], VIEWER_MODE_READING)
     assert window._viewer.open_file.mode == MODE_READING

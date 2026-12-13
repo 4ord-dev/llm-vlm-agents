@@ -1,4 +1,4 @@
-"""The two glass menus of the file viewer: the file-name menu and the trust menu."""
+"""The glass menus of the file viewer: file name, trust, and the mode picker."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from agent_project.gui.viewer_consts import (
     LABEL_TRUST_FILE,
     LABEL_TRUST_PATH,
     TRUST_PATH_GAP,
+    VIEWER_MODE_LABELS,
     VIRTUAL_ROOT,
 )
 
@@ -88,4 +89,18 @@ def build_trust_menu(
             lambda: on_path(folder),
         )
     menu.addAction(LABEL_TRUST_CANCEL)
+    return menu
+
+
+def build_mode_menu(
+    parent: QWidget,
+    modes: tuple[str, ...],
+    on_pick: Callable[[str], None],
+) -> GlassMenu:
+    """One item per mode in `modes`. The caller leaves out the current one."""
+    menu = GlassMenu(parent)
+    for mode in modes:
+        action = menu.addAction(VIEWER_MODE_LABELS[mode])
+        action.setData(mode)
+        action.triggered.connect(lambda _checked=False, picked=mode: on_pick(picked))
     return menu

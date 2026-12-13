@@ -20,7 +20,6 @@ from agent_project.files.viewer import (
     FILE_ERROR,
     FILE_MARKDOWN,
     FILE_SVG,
-    MODE_EDITING,
     OpenFile,
 )
 from agent_project.gui.code_editor import CodeEditor
@@ -130,7 +129,7 @@ class ViewerPage(QWidget):
         if edit is None:
             return
         self._shown = opened
-        editing = opened.mode == MODE_EDITING
+        editing = opened.mode in EDITING_MODES
         before = self._body
         ratio = self._scroll_ratio()
         self._release_body()

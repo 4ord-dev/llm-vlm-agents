@@ -122,7 +122,6 @@ from agent_project.files.viewer import (
     MODE_VISUAL,
     OpenFile,
     ViewerState,
-    default_mode,
     load_modes,
     load_trust,
     modes_for,
@@ -195,7 +194,11 @@ from agent_project.gui.viewer_consts import (
     ITEM_REVEAL,
     ITEM_SAVE,
 )
-from agent_project.gui.viewer_menu import build_file_menu, build_trust_menu
+from agent_project.gui.viewer_menu import (
+    build_file_menu,
+    build_mode_menu,
+    build_trust_menu,
+)
 from agent_project.gui.viewer_page import ViewerPage
 from agent_project.gui.voice_control import VoiceControl
 from agent_project.gui.widget_view import WidgetCard
@@ -426,7 +429,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
             lambda: self._request_mode(MODE_EDITING)
         )
         self._mode_hint = ModeHint(self, self._topbar.mode_pill)
-        self._mode_hint.clicked.connect(self._toggle_mode)
+        self._mode_hint.clicked.connect(lambda: self._request_mode(MODE_EDITING))
         self._topbar.mode_pill.clicked.connect(self._mode_hint.dismiss)
         self._viewer_page.typing_attempted.connect(self._mode_hint.attempt)
         self.installEventFilter(self._viewer_page.keys)
@@ -520,7 +523,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         pill.settings_requested.connect(self._open_settings)
         pill.file_menu_requested.connect(self._popup_file_menu)
         self._topbar.lock_button.clicked.connect(lambda: self._popup_trust_menu())
-        self._topbar.mode_pill.clicked.connect(self._toggle_mode)
+        self._topbar.mode_pill.clicked.connect(self._popup_mode_menu)
 
     def _handlers(self) -> dict[str, Any]:
         return {
@@ -885,14 +888,17 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
     def _lock_trusted(self) -> None:
         fade_out(self._topbar.lock_button)
 
-    def _toggle_mode(self) -> None:
+    def _popup_mode_menu(self) -> None:
+        """The other modes this file can be in. The current one is not listed."""
         opened = self._viewer.open_file
         if opened is None:
             return
-        if opened.mode == MODE_EDITING:
-            self._set_mode(default_mode(opened.kind))
+        others = tuple(m for m in modes_for(opened.kind) if m != opened.mode)
+        if not others:
             return
-        self._request_mode(MODE_EDITING)
+        menu = build_mode_menu(self, others, self._request_mode)
+        pill = self._topbar.mode_pill
+        menu.exec(pill.mapToGlobal(pill.rect().bottomLeft()))
 
     def _request_mode(self, mode: str) -> None:
         """Switch now, or after the owner trusts the file when the mode edits."""
