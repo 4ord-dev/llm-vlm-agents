@@ -96,6 +96,7 @@ from agent_project.consts import (
     PRINT_SUBJECT_PREFIX,
     PROVIDERS,
     SECTION_CHATS,
+    SECTION_FILES,
     SECTION_NONE,
     STATUS_OK,
     STOP_EMPTY_REPLY,
@@ -111,6 +112,12 @@ from agent_project.devices.factory import device_hub
 from agent_project.devices.hub import DeviceHub
 from agent_project.errors import is_settings_problem
 from agent_project.files.tree import FileTree
+from agent_project.files.viewer import (
+    MODE_EDITING,
+    MODE_READING,
+    ViewerState,
+    load_trust,
+)
 from agent_project.gui import open_actions, paint_debug
 from agent_project.gui.actions import (
     EXPORT_ACTIONS,
@@ -142,6 +149,7 @@ from agent_project.gui.grant_card import GrantCard
 from agent_project.gui.icon_rail import IconRail
 from agent_project.gui.menu_panel import MenuPanel
 from agent_project.gui.motion import (
+    fade_out,
     install_press_pulse,
     set_reduce_motion,
 )
@@ -166,6 +174,13 @@ from agent_project.gui.topbar import TopBar
 from agent_project.gui.transcript_fade import TranscriptFade
 from agent_project.gui.ui_persistence import UiPersistence
 from agent_project.gui.usage_page import UsagePage
+from agent_project.gui.viewer_consts import (
+    ITEM_COPY_REAL,
+    ITEM_COPY_VIRTUAL,
+    ITEM_REVEAL,
+)
+from agent_project.gui.viewer_menu import build_file_menu, build_trust_menu
+from agent_project.gui.viewer_page import ViewerPage
 from agent_project.gui.voice_control import VoiceControl
 from agent_project.gui.widget_view import WidgetCard
 from agent_project.gui.window_chrome import (
@@ -245,6 +260,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._narrow = False
         self._last_section = SECTION_CHATS
         self._usage_shown = False
+        self._viewer_shown = False
         self._chat_empty = True
         self._handles_connected = False
         self._shown_once = False
@@ -336,6 +352,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         )
         self._menu_panel = MenuPanel()
         self._files_panel = FileTreePanel(self._file_tree)
+        self._viewer = ViewerState(self._chat.store, self._hub_or_none(), load_trust())
         sections = build_sections(
             self._chat_list,
             self._devices_panel,
@@ -364,11 +381,15 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._stack.addWidget(self._log)
         self._usage = UsagePage(current_workspace)
         self._stack.addWidget(self._usage)
+        self._viewer_page = ViewerPage()
+        self._stack.addWidget(self._viewer_page)
+        self._viewer_page.back_requested.connect(self._close_viewer)
+        self._files_panel.file_activated.connect(self._open_file)
         self._menu_panel.usage_requested.connect(self._show_usage)
         self._log.empty_changed.connect(self._show_empty)
         self._lay_out()
         self._column.insets_changed.connect(
-            lambda top, _bottom: self._usage.set_top_inset(top)
+            lambda top, _bottom: self._set_page_inset(top)
         )
         self._drag = DragRegion(self)
         for widget in (self, self._topbar, self._rail, self._empty):
@@ -425,6 +446,9 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         pill.provider_chosen.connect(self._switch_provider)
         pill.test_requested.connect(self._test_connection)
         pill.settings_requested.connect(self._open_settings)
+        pill.file_menu_requested.connect(self._popup_file_menu)
+        self._topbar.lock_button.clicked.connect(lambda: self._popup_trust_menu())
+        self._topbar.mode_pill.clicked.connect(self._toggle_mode)
 
     def _handlers(self) -> dict[str, Any]:
         return {
@@ -631,12 +655,13 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
 
     def _show_empty(self, empty: bool) -> None:
         self._chat_empty = empty
-        if self._usage_shown:
+        if self._usage_shown or self._viewer_shown:
             return
         self._stack.setCurrentWidget(self._empty if empty else self._log)
 
     def _show_usage(self) -> None:
         """Put the Usage page where the chat is; the composer steps aside."""
+        self._close_viewer(show_chat=False)
         self._usage.reload()
         self._usage_shown = True
         self._stack.setCurrentWidget(self._usage)
@@ -651,6 +676,108 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         self._composer.show()
         self._topbar.set_page(usage=False)
         self._show_empty(self._chat_empty)
+
+    def _set_page_inset(self, top: int) -> None:
+        self._usage.set_top_inset(top)
+        self._viewer_page.set_top_inset(top)
+
+    # ---- file viewer ------------------------------------------------------
+
+    def _open_file(self, virtual: str) -> None:
+        """Show a file where the chat is. A path the viewer refuses stays shut."""
+        try:
+            opened = self._viewer.open(virtual)
+        except StorePathError:
+            return
+        self._leave_usage()
+        self._viewer_shown = True
+        self._viewer_page.show_file(opened, self._viewer.text)
+        self._stack.setCurrentWidget(self._viewer_page)
+        self._composer.hide()
+        self._topbar.show_file(
+            opened.name,
+            opened.mode == MODE_EDITING,
+            self._viewer.trust.is_trusted(virtual),
+        )
+
+    def _close_viewer(self, show_chat: bool = True) -> None:
+        """Drop the file; the chat and the composer come back unless Usage follows."""
+        if not self._viewer_shown:
+            return
+        self._viewer.close()
+        self._viewer_shown = False
+        self._viewer_page.clear()
+        self._topbar.hide_file()
+        if not show_chat:
+            return
+        self._composer.show()
+        self._show_empty(self._chat_empty)
+
+    def _popup_file_menu(self) -> None:
+        opened = self._viewer.open_file
+        if opened is None:
+            return
+        clipboard = QApplication.clipboard()
+        menu = build_file_menu(
+            self,
+            opened,
+            self._viewer.trust.is_trusted(opened.virtual),
+            {
+                ITEM_COPY_VIRTUAL: lambda: clipboard.setText(opened.virtual),
+                ITEM_COPY_REAL: lambda: clipboard.setText(opened.real),
+                ITEM_REVEAL: lambda: self._reveal_open_file(opened.virtual),
+            },
+        )
+        pill = self._topbar.model_pill
+        menu.exec(pill.mapToGlobal(pill.rect().bottomLeft()))
+
+    def _reveal_open_file(self, virtual: str) -> None:
+        self._rail.select_section(SECTION_FILES)
+        self._files_panel.reveal(virtual)
+
+    def _popup_trust_menu(self, then_edit: bool = False) -> None:
+        """Offer to trust the open file or its folder; Cancel changes nothing."""
+        opened = self._viewer.open_file
+        if opened is None:
+            return
+        trust = self._viewer.trust
+
+        def trusted(remember) -> None:
+            remember()
+            trust.save(self._chat.settings)
+            self._lock_trusted()
+            if then_edit:
+                self._set_mode(MODE_EDITING)
+
+        menu = build_trust_menu(
+            self,
+            opened.virtual,
+            lambda: trusted(lambda: trust.trust_file(opened.virtual)),
+            lambda folder: trusted(lambda: trust.trust_path(folder)),
+        )
+        anchor = self._topbar.lock_button if not then_edit else self._topbar.mode_pill
+        menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+
+    def _lock_trusted(self) -> None:
+        fade_out(self._topbar.lock_button)
+
+    def _toggle_mode(self) -> None:
+        opened = self._viewer.open_file
+        if opened is None:
+            return
+        if opened.mode == MODE_EDITING:
+            self._set_mode(MODE_READING)
+            return
+        if self._viewer.trust.is_trusted(opened.virtual):
+            self._set_mode(MODE_EDITING)
+            return
+        self._popup_trust_menu(then_edit=True)
+
+    def _set_mode(self, mode: str) -> None:
+        self._viewer.set_mode(mode)
+        opened = self._viewer.open_file
+        if opened is not None:
+            self._topbar.set_editing(opened.mode == MODE_EDITING)
 
     def _suggest(self, text: str) -> None:
         self._prompt.setText(text)
@@ -1264,6 +1391,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         if self._chat.busy:
             return
         self._leave_usage()
+        self._close_viewer()
         self._save_chat_with_draft()
         self._chat.reset_chat()
         self._log.clear_messages()
@@ -1277,6 +1405,7 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         if loaded is None:
             return
         self._leave_usage()
+        self._close_viewer()
         self._save_chat_with_draft()
         self._chat.open_chat(loaded)
         self._log.replay(
@@ -1423,6 +1552,10 @@ class AgenticWindow(DemoSupport, UiPersistence, QWidget):
         if reset_chat:
             self._save_chat_with_draft()
         self._chat.set_scope(scope)
+        self._close_viewer()
+        self._viewer = ViewerState(
+            self._chat.store, self._hub_or_none(), self._viewer.trust
+        )
         use_catalog(scope.mcp_catalog())
         self.setWindowTitle(window_title(scope))
         self._actions[GUI_ACTION_LEAVE_WORKSPACE].setEnabled(scope.is_workspace)

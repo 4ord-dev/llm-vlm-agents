@@ -1,0 +1,23 @@
+"""Labels and ids of the file viewer chrome."""
+
+from __future__ import annotations
+
+VIEWER_BACK = "Back"
+VIEWER_MODE_READING = "Reading"
+VIEWER_MODE_EDITING = "Editing"
+VIEWER_LOCK_NAME = "viewer-lock"
+
+ITEM_COPY_VIRTUAL = "copy_virtual"
+ITEM_COPY_REAL = "copy_real"
+ITEM_SAVE = "save"
+ITEM_REVEAL = "reveal"
+LABEL_COPY_VIRTUAL = "Copy virtual path"
+LABEL_COPY_REAL = "Copy real path"
+LABEL_SAVE = "Save changes"
+LABEL_REVEAL = "Reveal in tree"
+
+LABEL_TRUST_FILE = "Trust this file"
+LABEL_TRUST_PATH = "Trust the whole virtual path"
+LABEL_TRUST_CANCEL = "Cancel"
+TRUST_PATH_GAP = "  "
+VIRTUAL_ROOT = "/"

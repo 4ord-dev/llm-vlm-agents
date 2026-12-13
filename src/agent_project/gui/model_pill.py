@@ -22,16 +22,21 @@ _SEPARATOR = " · "
 
 
 class ModelPill(GlassPill):
-    """Shows `provider · model ▾`. Its tooltip carries the last run's stats."""
+    """Shows `provider · model ▾`, or the open file's name while a file is open.
+
+    Its tooltip carries the last run's stats.
+    """
 
     provider_chosen = Signal(str)
     test_requested = Signal()
     settings_requested = Signal()
+    file_menu_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
         self._provider = ""
         self._models: dict[str, str] = {}
+        self._file_name = ""
         self.clicked.connect(self._popup)
         self.set_stats(GUI_STATS_IDLE)
 
@@ -39,9 +44,21 @@ class ModelPill(GlassPill):
         """Current provider plus the model configured for each provider."""
         self._provider = provider
         self._models = dict(models)
+        if self._file_name:
+            return
         model = self._models.get(provider) or GUI_NO_MODEL_LABEL
         label = GUI_PROVIDER_LABELS.get(provider, provider)
         self.setText(f"{label}{_SEPARATOR}{model} {GUI_PILL_ARROW}")
+
+    def show_file(self, name: str) -> None:
+        """Show a file name; a click asks for the file menu, not the model menu."""
+        self._file_name = name
+        self.setText(name)
+
+    def show_model(self) -> None:
+        """Back to the provider and model."""
+        self._file_name = ""
+        self.set_model(self._provider, self._models)
 
     def set_stats(self, text: str) -> None:
         self.setToolTip(text)
@@ -65,4 +82,7 @@ class ModelPill(GlassPill):
         return menu
 
     def _popup(self) -> None:
+        if self._file_name:
+            self.file_menu_requested.emit()
+            return
         self.build_menu().exec(self.mapToGlobal(self.rect().bottomLeft()))

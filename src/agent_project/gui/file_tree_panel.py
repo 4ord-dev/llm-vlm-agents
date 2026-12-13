@@ -29,9 +29,10 @@ _FOCUS_TAB_REASONS = (
 
 
 class FileTreePanel(QScrollArea):
-    """Virtual roots and their folders. It only reads; opening a file is elsewhere."""
+    """Virtual roots and their folders. It only reads; a file click is a signal."""
 
     state_changed = Signal()
+    file_activated = Signal(str)
 
     def __init__(self, tree_source: Callable[[], FileTree]) -> None:
         super().__init__()
@@ -173,6 +174,8 @@ class FileTreePanel(QScrollArea):
         self.select(node)
         if node.row.is_dir:
             self.toggle(node)
+            return
+        self.file_activated.emit(node.row.virtual)
 
     def _changed(self) -> None:
         if not self._quiet:
@@ -201,6 +204,16 @@ class FileTreePanel(QScrollArea):
                 self.select(target)
         finally:
             self._quiet = False
+
+    def reveal(self, virtual: str) -> None:
+        """Open every parent folder of a virtual path and select it."""
+        parents = []
+        prefix = ""
+        for part in [part for part in virtual.split("/") if part][:-1]:
+            prefix = f"{prefix}/{part}"
+            parents.append(prefix)
+        self.restore(parents, virtual)
+        self._changed()
 
     # ---- keyboard --------------------------------------------------------
 
@@ -247,6 +260,8 @@ class FileTreePanel(QScrollArea):
         elif key in _TOGGLE_KEYS and current is not None:
             if current.row.is_dir:
                 self.toggle(current)
+            else:
+                self.file_activated.emit(current.row.virtual)
         elif event.text().isprintable() and event.text().strip():
             self._jump(rows, current, event.text())
         else:
