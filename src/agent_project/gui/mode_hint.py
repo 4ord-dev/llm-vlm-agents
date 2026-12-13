@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QEasingCurve, QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtCore import QEasingCurve, QPoint, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QMouseEvent, QPainter, QPainterPath, QPaintEvent, QPen
 from PySide6.QtWidgets import QLabel, QWidget
 
 from agent_project.gui.glass_pill import GlassPill
 from agent_project.gui.motion import animate, fade_in, fade_out, is_still
-from agent_project.gui.theme import TOKENS
+from agent_project.gui.theme import TOKENS, pill_radius, qt_color
 from agent_project.gui.viewer_consts import (
     MODE_HINT_MS,
     MODE_HINT_NAME,
@@ -24,6 +24,9 @@ from agent_project.gui.viewer_consts import (
     MODE_PULSE_KEY,
     MODE_PULSE_MS,
 )
+
+STROKE_WIDTH = 1.0
+EVEN_DIVISOR = 2
 
 
 class ModeHint(QLabel):
@@ -35,6 +38,7 @@ class ModeHint(QLabel):
         super().__init__(MODE_HINT_TEXT, window)
         self.setObjectName(MODE_HINT_NAME)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._pill = pill
         self._active = False
         self.pulse_animation = None
@@ -72,6 +76,39 @@ class ModeHint(QLabel):
         event.accept()
         self.dismiss()
         self.clicked.emit()
+
+    def radius(self) -> int:
+        """Corner radius: always half the height, so the ends are round."""
+        return pill_radius(self.height())
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt naming
+        """Text plus spacing padding; the height is even so radius is height / 2."""
+        metrics = self.fontMetrics()
+        pad = TOKENS.spacing
+        height = metrics.height() + 2 * pad.xs
+        height += height % EVEN_DIVISOR
+        return QSize(metrics.horizontalAdvance(self.text()) + 2 * pad.md, height)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt naming
+        return self.sizeHint()
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt naming
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(qt_color(TOKENS.chrome_stroke), STROKE_WIDTH)
+        half = pen.widthF() / 2
+        path = QPainterPath()
+        path.addRoundedRect(
+            QRectF(self.rect()).adjusted(half, half, -half, -half),
+            self.radius(),
+            self.radius(),
+        )
+        painter.fillPath(path, qt_color(TOKENS.chrome_fill))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(pen)
+        painter.drawPath(path)
+        painter.end()
+        super().paintEvent(event)
 
     def _place(self) -> None:
         window = self.parentWidget()

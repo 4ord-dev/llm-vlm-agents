@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication
 from agent_project.consts import SECTION_FILES
 from agent_project.files.viewer import MODE_EDITING
 from agent_project.gui import motion
+from agent_project.gui.theme import pill_radius
 from agent_project.gui.viewer_consts import MODE_HINT_MS, MODE_HINT_TEXT
 
 DATA_ROOT = "/data"
@@ -168,3 +169,12 @@ def test_the_hint_fades_after_its_time(window) -> None:
     QTest.qWait(MODE_HINT_MS + _AFTER_FADE_MS)
     assert not _hint(window).active()
     assert not _hint(window).isVisible()
+
+
+def test_the_hint_is_a_full_pill(window) -> None:
+    target = _open(window, NOTE)
+    QTest.keyClick(target, Qt.Key.Key_X)
+    hint = _hint(window)
+    assert hint.height() > 0
+    assert hint.radius() == pill_radius(hint.height())
+    assert hint.radius() * 2 == hint.height()
