@@ -16,9 +16,10 @@ from PySide6.QtWidgets import (
 )
 
 from agent_project.files.viewer import (
+    EDITING_MODES,
     FILE_ERROR,
     FILE_MARKDOWN,
-    FILE_TEXT,
+    FILE_SVG,
     MODE_EDITING,
     OpenFile,
 )
@@ -28,11 +29,20 @@ from agent_project.gui.live_diff import LiveDiff
 from agent_project.gui.markdown_live import MarkdownLive
 from agent_project.gui.panels import GlassPanel
 from agent_project.gui.reading_keys import ReadingKeys
+from agent_project.gui.svg_error import SvgError
+from agent_project.gui.svg_view import SvgView
 from agent_project.gui.theme import TOKENS
 from agent_project.gui.viewer_body import build_body
-from agent_project.gui.viewer_consts import BODY_NAME, NEXT_TICK_MS, VIEWER_BACK
+from agent_project.gui.viewer_consts import (
+    BODY_NAME,
+    EDITOR_KINDS,
+    NEXT_TICK_MS,
+    VIEWER_BACK,
+)
 from agent_project.gui.zoom_consts import KEY_ACTUAL, KEY_FIT
 from agent_project.gui.zoom_view import ZoomView
+
+_READING_BODIES = (QAbstractScrollArea, ZoomView, SvgError)
 
 
 class ViewerPage(QWidget):
@@ -43,6 +53,7 @@ class ViewerPage(QWidget):
     scrolled = Signal()
     content_changed = Signal()
     typing_attempted = Signal()
+    editing_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -100,7 +111,7 @@ class ViewerPage(QWidget):
     def show_file(self, opened: OpenFile, text: str, data: bytes = b"") -> None:
         """Swap in the body for this file. Text files keep one editor for life."""
         self.clear()
-        if opened.kind not in (FILE_TEXT, FILE_MARKDOWN):
+        if opened.kind not in EDITOR_KINDS or opened.message:
             self._place(build_body(opened, text, data))
             return
         self._edit = CodeEditor()
@@ -120,21 +131,42 @@ class ViewerPage(QWidget):
             return
         self._shown = opened
         editing = opened.mode == MODE_EDITING
-        source = opened.kind == FILE_MARKDOWN and not editing
         before = self._body
         ratio = self._scroll_ratio()
         self._release_body()
-        if source:
-            body = build_body(opened, edit.toPlainText())
-        else:
-            edit.set_editing(editing)
-            edit.setObjectName(BODY_NAME)
-            body = edit
+        body = self._body_for(opened, editing)
         self._place(body)
         if before is not body:
             QTimer.singleShot(NEXT_TICK_MS, body, lambda: self._set_scroll(ratio))
         if editing:
             edit.setFocus()
+
+    def _body_for(self, opened: OpenFile, editing: bool) -> QWidget:
+        """The editor to type in, or the rendering that stands for the source."""
+        source = self.text() or ""
+        if editing:
+            return self._source_editor(True)
+        if opened.kind == FILE_MARKDOWN:
+            return build_body(opened, source)
+        if opened.kind == FILE_SVG:
+            return self._svg_body(source)
+        return self._source_editor(False)
+
+    def _source_editor(self, editing: bool) -> CodeEditor:
+        edit = self._edit
+        assert edit is not None
+        edit.set_editing(editing)
+        edit.setObjectName(BODY_NAME)
+        return edit
+
+    def _svg_body(self, source: str) -> QWidget:
+        view = SvgView(source)
+        if view.problem is None:
+            return view
+        view.deleteLater()
+        pane = SvgError(view.problem)
+        pane.edit_requested.connect(self.editing_requested)
+        return pane
 
     def editor(self) -> CodeEditor | None:
         """The text box of a text file, whether or not it is on show."""
@@ -239,9 +271,9 @@ class ViewerPage(QWidget):
     def _reading(self) -> bool:
         """A text or markdown file is on show and is not in Editing mode."""
         shown = self._shown
-        if shown is None or self._edit is None or shown.mode == MODE_EDITING:
+        if shown is None or self._edit is None or shown.mode in EDITING_MODES:
             return False
-        return isinstance(self._body, QAbstractScrollArea)
+        return isinstance(self._body, _READING_BODIES)
 
     def _release_body(self) -> None:
         """Take the body off the page. The editor is kept, anything else dropped."""

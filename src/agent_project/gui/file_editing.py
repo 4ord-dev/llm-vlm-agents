@@ -28,12 +28,7 @@ from agent_project.files.save import (
     take_stamp,
 )
 from agent_project.files.tree import KIND_DEVICE, KIND_LOCAL, FileTree, moved_path
-from agent_project.files.viewer import (
-    FILE_MARKDOWN,
-    FILE_TEXT,
-    MODE_EDITING,
-    OpenFile,
-)
+from agent_project.files.viewer import OpenFile, modes_for
 from agent_project.gui.code_editor import buffer_text
 from agent_project.gui.disk_watch import DiskWatch
 from agent_project.gui.quit_dialog import (
@@ -42,6 +37,7 @@ from agent_project.gui.quit_dialog import (
     QuitDialog,
 )
 from agent_project.gui.viewer_consts import (
+    EDITOR_KINDS,
     FILE_DELETED,
     SAVE_FAILED,
     SAVE_NO_BASELINE,
@@ -251,7 +247,7 @@ class FileEditing:
         except (StorePathError, OSError, BackendError):
             return None
         text = self._viewer.text
-        if fresh.kind not in (FILE_TEXT, FILE_MARKDOWN):
+        if fresh.kind not in EDITOR_KINDS:
             self._viewer.open_file = opened
             return None
         self._viewer.open_file = replace(
@@ -294,11 +290,7 @@ class FileEditing:
     def _restore_buffer(self, opened: OpenFile) -> tuple[OpenFile, str]:
         """An edited file comes back as the user left it, not as the disk has it."""
         buffer = self._unsaved.get(opened.virtual)
-        if (
-            buffer is None
-            or not buffer.modified
-            or opened.kind not in (FILE_TEXT, FILE_MARKDOWN)
-        ):
+        if buffer is None or not buffer.modified or opened.kind not in EDITOR_KINDS:
             return opened, self._viewer.text
         self._viewer.set_mode(buffer.mode)
         restored = self._viewer.open_file
@@ -426,9 +418,10 @@ class FileEditing:
         if self._viewer_shown:
             self._topbar.show_file(
                 name,
-                fresh.mode == MODE_EDITING,
+                bool(modes_for(fresh.kind)),
                 self._viewer.trust.is_trusted(updated),
             )
+            self._topbar.set_mode(fresh.mode)
             self._topbar.model_pill.set_file_modified(fresh.modified)
         watch = self._file_watch
         if watch is not None:

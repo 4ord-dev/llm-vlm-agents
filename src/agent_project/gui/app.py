@@ -115,11 +115,14 @@ from agent_project.files.ops import FileOps
 from agent_project.files.tree import FileTree
 from agent_project.files.unsaved import UnsavedFiles, attach_for_chat
 from agent_project.files.viewer import (
+    EDITING_MODES,
     FILE_IMAGE,
+    FILE_SVG,
     MODE_EDITING,
-    MODE_READING,
+    MODE_VISUAL,
     OpenFile,
     ViewerState,
+    default_mode,
     load_modes,
     load_trust,
     modes_for,
@@ -348,9 +351,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._voice.level_changed.connect(self._composer.mic_level.set_level)
         self._actions_panel = FileActionsPanel()
         self._actions_panel.line_numbers_toggled.connect(self._set_line_numbers)
-        self._actions_panel.fit_requested.connect(
-            lambda: self._viewer_page.zoom_fit()
-        )
+        self._actions_panel.fit_requested.connect(lambda: self._viewer_page.zoom_fit())
         self._actions_panel.actual_size_requested.connect(
             lambda: self._viewer_page.zoom_actual()
         )
@@ -421,6 +422,9 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._viewer_page = ViewerPage()
         self._stack.addWidget(self._viewer_page)
         self._viewer_page.back_requested.connect(self._close_viewer)
+        self._viewer_page.editing_requested.connect(
+            lambda: self._request_mode(MODE_EDITING)
+        )
         self._mode_hint = ModeHint(self, self._topbar.mode_pill)
         self._mode_hint.clicked.connect(self._toggle_mode)
         self._topbar.mode_pill.clicked.connect(self._mode_hint.dismiss)
@@ -821,7 +825,9 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
 
     def _refresh_tools(self, opened: OpenFile) -> None:
         """Show the quick actions that fit this file and mode."""
-        zoom = opened.kind == FILE_IMAGE
+        zoom = opened.kind == FILE_IMAGE or (
+            opened.kind == FILE_SVG and opened.mode == MODE_VISUAL
+        )
         self._actions_panel.show_tools(zoom, not zoom)
 
     def _set_line_numbers(self, on: bool) -> None:
@@ -851,9 +857,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._rail.select_section(SECTION_FILES)
         self._files_panel.reveal(virtual)
 
-    def _popup_trust_menu(
-        self, then_edit: bool = False, then_save: bool = False
-    ) -> None:
+    def _popup_trust_menu(self, then_mode: str = "", then_save: bool = False) -> None:
         """Offer to trust the open file or its folder; Cancel changes nothing."""
         opened = self._viewer.open_file
         if opened is None:
@@ -864,8 +868,8 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
             remember()
             trust.save(self._chat.settings)
             self._lock_trusted()
-            if then_edit:
-                self._set_mode(MODE_EDITING)
+            if then_mode:
+                self._set_mode(then_mode)
             if then_save:
                 self._save_open_file()
 
@@ -875,7 +879,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
             lambda: trusted(lambda: trust.trust_file(opened.virtual)),
             lambda folder: trusted(lambda: trust.trust_path(folder)),
         )
-        anchor = self._topbar.lock_button if not then_edit else self._topbar.mode_pill
+        anchor = self._topbar.mode_pill if then_mode else self._topbar.lock_button
         menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
 
     def _lock_trusted(self) -> None:
@@ -886,12 +890,19 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         if opened is None:
             return
         if opened.mode == MODE_EDITING:
-            self._set_mode(MODE_READING)
+            self._set_mode(default_mode(opened.kind))
             return
-        if self._viewer.trust.is_trusted(opened.virtual):
-            self._set_mode(MODE_EDITING)
+        self._request_mode(MODE_EDITING)
+
+    def _request_mode(self, mode: str) -> None:
+        """Switch now, or after the owner trusts the file when the mode edits."""
+        opened = self._viewer.open_file
+        if opened is None:
             return
-        self._popup_trust_menu(then_edit=True)
+        if mode not in EDITING_MODES or self._viewer.trust.is_trusted(opened.virtual):
+            self._set_mode(mode)
+            return
+        self._popup_trust_menu(then_mode=mode)
 
     def _set_mode(self, mode: str) -> None:
         self._viewer.set_mode(mode)

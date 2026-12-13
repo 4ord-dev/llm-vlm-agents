@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from agent_project.files.viewer import (
+    FILE_MARKDOWN,
+    FILE_SVG,
+    FILE_TEXT,
     MODE_EDITING,
     MODE_READING,
     MODE_SPLIT,
     MODE_VISUAL,
 )
 
+EDITOR_KINDS = (FILE_TEXT, FILE_MARKDOWN, FILE_SVG)
 VIEWER_BACK = "Back"
 VIEWER_MODE_READING = "Reading"
 VIEWER_MODE_EDITING = "Editing"

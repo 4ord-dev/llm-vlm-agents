@@ -29,3 +29,11 @@ BADGE_MARGIN_PX = 10
 BADGE_RADIUS_PX = 8
 BADGE_FILL = (20, 22, 28, 200)
 BADGE_TEXT = (240, 242, 246, 255)
+
+SVG_FALLBACK_SIZE = (300, 150)
+SVG_NOT_DRAWABLE = "Not a drawable SVG"
+SVG_ERROR_TITLE = "This SVG cannot be drawn"
+SVG_ERROR_LINE = "Line {line}: {message}"
+LABEL_OPEN_EDITING = "Open Editing"
+SVG_ERROR_NAME = "svg-error"
+OPEN_EDITING_BUTTON_NAME = "svg-open-editing"
