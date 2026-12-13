@@ -11,6 +11,7 @@ from agent_project.devices.constants import (
     CMD_CALL_TOOL,
     CMD_CLIPBOARD_GET,
     CMD_CLIPBOARD_SET,
+    CMD_COPY,
     CMD_DELETE,
     CMD_DESCRIBE_PORT,
     CMD_INFO,
@@ -56,6 +57,7 @@ PHONE_CAPS = (
     CMD_WRITE_FILE,
     CMD_MKDIR,
     CMD_MOVE,
+    CMD_COPY,
     CMD_DELETE,
     CMD_CALL_TOOL,
     CMD_LIST_PORTS,
@@ -141,6 +143,7 @@ FILE_COMMANDS = (
     CMD_WRITE_FILE,
     CMD_MKDIR,
     CMD_MOVE,
+    CMD_COPY,
     CMD_DELETE,
     CMD_LIST_TOOLS,
     CMD_LIST_PATHS,
@@ -172,6 +175,7 @@ VIRTUAL_CAPS = (
     CMD_WRITE_FILE,
     CMD_MKDIR,
     CMD_MOVE,
+    CMD_COPY,
     CMD_DELETE,
 )
 _HOME_ROOT = "/home"
@@ -184,7 +188,7 @@ def _key_for(name: str) -> bytes:
     return hashlib.sha256(name.encode("utf-8")).digest()
 
 
-_WRITE_COMMANDS = (CMD_WRITE_FILE, CMD_MKDIR, CMD_MOVE, CMD_DELETE)
+_WRITE_COMMANDS = (CMD_WRITE_FILE, CMD_MKDIR, CMD_MOVE, CMD_COPY, CMD_DELETE)
 
 
 class MockBackend:
@@ -205,6 +209,7 @@ class MockBackend:
         self.files = dict(HOME_FILES)
         self.files["/test/a.txt"] = "writable"
         self.files["/docs/ro.txt"] = "locked"
+        self.dirs: set[str] = set()
         self.port_note = ""
         self.clock = {
             "time": "2026-12-12T18:30:05",
@@ -295,12 +300,13 @@ class MockBackend:
         if command == CMD_WRITE_FILE:
             return self._write_file(args)
         if command == CMD_MKDIR:
-            return {"created": True}
+            return self._mkdir(args)
         if command == CMD_MOVE:
             return self._move(args)
+        if command == CMD_COPY:
+            return self._copy(args)
         if command == CMD_DELETE:
-            self.files.pop(str(args.get("path", "")), None)
-            return {"deleted": True}
+            return self._delete(args)
         if command == CMD_CALL_TOOL:
             return {"exit": 0, "output": "hello"}
         if command == CMD_LIST_SKILLS:
@@ -355,15 +361,56 @@ class MockBackend:
         }
 
     def _list_dir(self, device: Device, path: str) -> dict[str, Any]:
-        if self._root(path, self._roots(device)) != path:
+        roots = self._roots(device)
+        folder = path.rstrip("/") or "/"
+        if self._root(folder, roots) is None or not self._is_dir_path(folder, roots):
             raise BackendError("denied")
-        prefix = path.rstrip("/") + "/"
-        names = sorted(
-            key[len(prefix) :]
-            for key in self.files
-            if key.startswith(prefix) and "/" not in key[len(prefix) :]
-        )
-        return {"entries": names, "note": ""}
+        prefix = f"{folder}/"
+        names: dict[str, bool] = {}
+        for key in self.files:
+            if not key.startswith(prefix):
+                continue
+            rest = key[len(prefix) :]
+            if not rest:
+                continue
+            head, sep, _tail = rest.partition("/")
+            names[head] = bool(sep) or names.get(head, False)
+        for directory in self.dirs:
+            if not directory.startswith(prefix):
+                continue
+            rest = directory[len(prefix) :]
+            if not rest or "/" in rest:
+                continue
+            names[rest] = True
+        entries = [
+            f"{name}/" if is_dir else name for name, is_dir in sorted(names.items())
+        ]
+        return {"entries": entries, "note": ""}
+
+    def _is_dir_path(self, path: str, roots: dict[str, bool]) -> bool:
+        if path in roots or path in self.dirs:
+            return True
+        prefix = f"{path.rstrip('/')}/"
+        return any(key.startswith(prefix) for key in self.files)
+
+    def _mkdir(self, args: dict[str, Any]) -> dict[str, Any]:
+        path = str(args.get("path", "")).rstrip("/")
+        parent = path.rpartition("/")[0]
+        known = {_HOME_ROOT, _TEST_ROOT, _DOCS_ROOT}
+        parent_ok = parent in known or parent in self.dirs or self._has_child(parent)
+        if not path or not parent_ok:
+            raise BackendError("The parent folder does not exist.")
+        if path in self.files or path in self.dirs or self._has_child(path):
+            raise BackendError("That path already exists.")
+        self.dirs.add(path)
+        return {"created": True}
+
+    def _has_child(self, path: str) -> bool:
+        return any(key.startswith(f"{path.rstrip('/')}/") for key in self.files)
+
+    def _taken(self, path: str) -> bool:
+        folder = path.rstrip("/")
+        return folder in self.files or folder in self.dirs or self._has_child(folder)
 
     def _read_file(self, device: Device, path: str) -> dict[str, Any]:
         if self._root(path, self._roots(device)) is None or path not in self.files:
@@ -381,13 +428,56 @@ class MockBackend:
         return {"path": path, "bytes": len(text.encode("utf-8"))}
 
     def _move(self, args: dict[str, Any]) -> dict[str, Any]:
-        source = str(args.get("path", ""))
-        target = str(args.get("to", ""))
-        if target in self.files:
+        source = str(args.get("path", "")).rstrip("/")
+        target = str(args.get("to", "")).rstrip("/")
+        if self._taken(target):
             raise BackendError("The destination already exists.")
         if source in self.files:
             self.files[target] = self.files.pop(source)
+            return {"moved": True}
+        return self._shift(source, target, keep=False)
+
+    def _copy(self, args: dict[str, Any]) -> dict[str, Any]:
+        source = str(args.get("path", "")).rstrip("/")
+        target = str(args.get("to", "")).rstrip("/")
+        if self._taken(target):
+            raise BackendError("The destination already exists.")
+        if source in self.files:
+            self.files[target] = self.files[source]
+            return {"copied": True}
+        self._shift(source, target, keep=True)
+        return {"copied": True}
+
+    def _shift(self, source: str, target: str, *, keep: bool) -> dict[str, Any]:
+        prefix = f"{source}/"
+        files = [key for key in self.files if key.startswith(prefix)]
+        dirs = [item for item in self.dirs if item == source or item.startswith(prefix)]
+        if not files and source not in self.dirs:
+            raise BackendError("That path is not there.")
+        for key in files:
+            dest = target + key[len(source) :]
+            if keep:
+                self.files[dest] = self.files[key]
+            else:
+                self.files[dest] = self.files.pop(key)
+        for item in dirs:
+            if not keep:
+                self.dirs.discard(item)
+            self.dirs.add(target + item[len(source) :])
         return {"moved": True}
+
+    def _delete(self, args: dict[str, Any]) -> dict[str, Any]:
+        path = str(args.get("path", "")).rstrip("/")
+        if path in {_HOME_ROOT, _TEST_ROOT, _DOCS_ROOT}:
+            raise BackendError("A mount root cannot be deleted.")
+        prefix = f"{path}/"
+        self.files.pop(path, None)
+        for key in [key for key in self.files if key.startswith(prefix)]:
+            del self.files[key]
+        self.dirs.discard(path)
+        for item in [item for item in self.dirs if item.startswith(prefix)]:
+            self.dirs.discard(item)
+        return {"deleted": True}
 
     def _port_row(self) -> dict[str, Any]:
         names = [str(item["name"]) for item in CLOCK_SPEC]

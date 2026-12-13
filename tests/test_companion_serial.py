@@ -429,6 +429,22 @@ def test_config_round_trip_and_both_keys_refused() -> None:
         companion.load_config(both)
 
 
+def test_ensure_copy_joins_an_existing_file_write_tool(tmp_path: Path) -> None:
+    path = tmp_path / "companion.toml"
+    path.write_text("[tools]\nallow = ['write_file', 'delete']\n", encoding="utf-8")
+    companion.ensure_copy(path)
+    allow = list(companion.load_config(path.read_text(encoding="utf-8"))["allow"])
+    assert allow[allow.index("delete") + 1] == "copy"
+    companion.ensure_copy(path)
+    again = list(companion.load_config(path.read_text(encoding="utf-8"))["allow"])
+    assert again.count("copy") == 1
+    plain = tmp_path / "read.toml"
+    plain.write_text("[tools]\nallow = ['list_dir', 'read_file']\n", encoding="utf-8")
+    companion.ensure_copy(plain)
+    quiet = list(companion.load_config(plain.read_text(encoding="utf-8"))["allow"])
+    assert "copy" not in quiet
+
+
 def test_ensure_port_man_joins_the_other_serial_tools(tmp_path: Path) -> None:
     path = tmp_path / "companion.toml"
     path.write_text(_allow_com3(), encoding="utf-8")

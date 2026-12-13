@@ -39,6 +39,7 @@ _FILE_RANK = 1
 DENY_PATHS = (".ssh", ".gnupg", ".aws", ".env", "Library/Keychains")
 DS_STORE_NAME = ".ds_store"
 BACKUP_SUFFIX = ".bak"
+TRASH_NAME = ".trash"
 
 
 @dataclass(frozen=True)
@@ -255,7 +256,11 @@ class FileTree:
         if self._show_hidden:
             return False
         folded = name.casefold()
-        return folded == DS_STORE_NAME or folded.endswith(BACKUP_SUFFIX)
+        return (
+            folded == DS_STORE_NAME
+            or folded == TRASH_NAME
+            or folded.endswith(BACKUP_SUFFIX)
+        )
 
     def locate(self, virtual: str) -> Location:
         """Local host path, or device id plus the companion path. Not for logs."""

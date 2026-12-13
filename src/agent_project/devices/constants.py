@@ -72,6 +72,7 @@ CMD_READ_FILE = "read_file"
 CMD_WRITE_FILE = "write_file"
 CMD_MKDIR = "mkdir"
 CMD_MOVE = "move"
+CMD_COPY = "copy"
 CMD_DELETE = "delete"
 CMD_CALL_TOOL = "call_tool"
 CMD_LIST_PORTS = "list_ports"
@@ -107,6 +108,7 @@ COMMAND_CLASSES = {
     CMD_WRITE_FILE: CLASS_ACT,
     CMD_MKDIR: CLASS_ACT,
     CMD_MOVE: CLASS_ACT,
+    CMD_COPY: CLASS_ACT,
     CMD_DELETE: CLASS_ACT,
     CMD_NOTIFY: CLASS_NOTIFY,
     CMD_SHOW_TEXT: CLASS_NOTIFY,

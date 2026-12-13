@@ -593,6 +593,14 @@ def test_file_commands_write_move_and_delete(tmp_path: Path) -> None:
     companion._move("/home/b.txt", "/home/c.txt")
     with pytest.raises(companion_module.PathDenied, match="already exists"):
         companion._move("/home/a.txt", "/home/c.txt")
+    companion._copy("/home/c.txt", "/home/d.txt")
+    assert (home / "d.txt").read_text(encoding="utf-8") == "b"
+    (home / "src").mkdir()
+    (home / "src" / "a.txt").write_text("a", encoding="utf-8")
+    companion._copy("/home/src", "/home/dst")
+    assert (home / "dst" / "a.txt").read_text(encoding="utf-8") == "a"
+    with pytest.raises(companion_module.PathDenied, match="already exists"):
+        companion._copy("/home/d.txt", "/home/c.txt")
     huge = "x" * (companion_module.WRITE_FILE_MAX + 1)
     with pytest.raises(companion_module.PathDenied, match="Too large"):
         companion._write_file({"path": "/home/big.txt", "text": huge})

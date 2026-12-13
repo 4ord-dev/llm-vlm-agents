@@ -107,7 +107,7 @@ PROBE_TIMEOUT_S = 0.3
 STATE_RUNNING = "running"
 STATE_INSTALLED = "installed"
 STATE_ABSENT = "absent"
-WRITE_TOOLS = ("write_file", "mkdir", "move", "delete")
+WRITE_TOOLS = ("write_file", "mkdir", "move", "copy", "delete")
 DUMP_HEADER = "# companion.toml. The companion reads this file when it starts.\n"
 LOG_NAME = "companion.log"
 HOME_PREFIX = "/home"
@@ -133,6 +133,7 @@ TOOL_CLASS = {
     "write_file": "act",
     "mkdir": "act",
     "move": "act",
+    "copy": "act",
     "delete": "act",
     "list_skills": "read",
     "notify": "notify",
@@ -1576,6 +1577,9 @@ class Companion:
         if command == "move":
             self._move(str(args.get("path", "")), str(args.get("to", "")))
             return {"moved": True}
+        if command == "copy":
+            self._copy(str(args.get("path", "")), str(args.get("to", "")))
+            return {"copied": True}
         if command == "delete":
             self._delete(str(args.get("path", "")))
             return {"deleted": True}
@@ -1701,6 +1705,20 @@ class Companion:
         if target.exists():
             raise PathDenied("The destination already exists.")
         source.rename(target)
+
+    def _copy(self, path: str, destination: str) -> None:
+        space = self._space()
+        space.require_writable(destination)
+        source = space.resolve(path)
+        target = space.resolve_new(destination)
+        if target.exists():
+            raise PathDenied("The destination already exists.")
+        if source.is_dir():
+            shutil.copytree(source, target)
+            return
+        if not target.parent.is_dir():
+            raise PathDenied("The parent folder does not exist.")
+        shutil.copy2(source, target)
 
     def _delete(self, path: str) -> None:
         space = self._space()
@@ -2054,6 +2072,25 @@ def probe_running(port: int, host: str = "127.0.0.1") -> bool:
         return False
 
 
+def ensure_copy(config_path: Path) -> None:
+    """Add copy when a file write tool is already allowed."""
+    if not config_path.is_file():
+        return
+    config = load_config(config_path.read_text(encoding="utf-8"))
+    allow = list(config["allow"])
+    if "copy" in allow:
+        return
+    writes = ("write_file", "mkdir", "move", "delete")
+    if not any(name in allow for name in writes):
+        return
+    if "delete" in allow:
+        allow.insert(allow.index("delete") + 1, "copy")
+    else:
+        allow.append("copy")
+    config["allow"] = tuple(allow)
+    config_path.write_text(dump_config(config), encoding="utf-8")
+
+
 def ensure_port_man(config_path: Path) -> None:
     """Add port_man when list_ports, describe_port or port_call is already allowed."""
     if not config_path.is_file():
@@ -2097,6 +2134,7 @@ def install_service(
     if not config.is_file():
         config.write_text(CONFIG_EXAMPLE, encoding="utf-8")
     ensure_port_man(config)
+    ensure_copy(config)
     program = service_program(uv, target, config)
     root = home or Path.home()
     system = platform.system()
