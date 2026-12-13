@@ -22,6 +22,7 @@ from agent_project.files.tree import (
     OFFLINE_NOTE,
     FileTree,
     Location,
+    notify_parents,
 )
 from agent_project.files.viewer import READ_OFFSET, TrustStore
 from agent_project.mounts import Store, StorePathError, normalize_virtual_path
@@ -175,6 +176,7 @@ def _save_local(host: Path, virtual: str, text: str, stamp: FileStamp) -> SaveRe
     prepared = _prepare(text, stamp).encode("utf-8")
     _replace(host.with_name(host.name + BAK_SUFFIX), host.read_bytes())
     _replace(host, prepared)
+    notify_parents(virtual)
     return SaveResult(SAVE_OK, "", _local_stamp(host, virtual))
 
 

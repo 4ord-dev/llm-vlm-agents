@@ -20,6 +20,7 @@ from agent_project.consts import (
     WRITE_TEXT_SUFFIXES,
 )
 from agent_project.files.save import emit_file_changed
+from agent_project.files.tree import notify_parents
 from agent_project.mounts import Store, StorePathError
 from agent_project.policy import PolicyState
 from agent_project.results import ToolObservation, observation
@@ -51,6 +52,7 @@ def create_file(store: Store, path: str, body: str) -> ToolObservation:
     host.parent.mkdir(parents=True, exist_ok=True)
     text = body if body.endswith("\n") else body + "\n"
     host.write_text(text, encoding="utf-8")
+    notify_parents(virtual)
     return observation(STATUS_OK, "File created.", virtual_path=virtual)
 
 
@@ -104,6 +106,7 @@ def write_text_file(
     host.write_text(text, encoding="utf-8")
     gate.deny(ACTION_OVERWRITE, virtual)
     emit_file_changed(virtual)
+    notify_parents(virtual)
     return observation(STATUS_OK, "Text replaced.", virtual_path=virtual)
 
 
@@ -134,6 +137,7 @@ def rename_file(store: Store, path: str, new_path: str) -> ToolObservation:
         )
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(source, dest)
+    notify_parents(source_virtual, dest_virtual)
     return observation(
         STATUS_OK,
         "File renamed.",
@@ -169,4 +173,5 @@ def delete_file(store: Store, path: str, gate: ConfirmationGate) -> ToolObservat
 
     host.unlink()
     gate.deny(ACTION_DELETE, virtual)
+    notify_parents(virtual)
     return observation(STATUS_OK, "File deleted.", virtual_path=virtual)

@@ -73,6 +73,7 @@ from agent_project.documents.xlsx_io import (
     write_cells,
 )
 from agent_project.files.save import emit_file_changed
+from agent_project.files.tree import notify_parents
 from agent_project.mounts import Store, StorePathError
 from agent_project.policy import PolicyState
 from agent_project.printing.render import (
@@ -191,6 +192,7 @@ def _create_document(args: CreateDocumentArgs, store: Store) -> ToolObservation:
         host.unlink(missing_ok=True)
         return observation(STATUS_INVALID, str(error), virtual_path=virtual)
     emit_file_changed(virtual)
+    notify_parents(virtual)
     return observation(
         STATUS_OK,
         CREATED_DOCUMENT.format(blocks=len(args.blocks)),

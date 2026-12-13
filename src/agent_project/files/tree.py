@@ -1,11 +1,12 @@
 """One level of the virtual paths the agent can already open.
 
 Local rows come from the mount table. Device rows come from the companion
-list_dir read. Nothing here watches the disk; the caller asks again.
+list_dir read. A loaded folder is listed again when `folder_changed` fires.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +37,8 @@ _FOLDER_RANK = 0
 _FILE_RANK = 1
 # Same names the companion hides. Keep them together with that list.
 DENY_PATHS = (".ssh", ".gnupg", ".aws", ".env", "Library/Keychains")
+DS_STORE_NAME = ".ds_store"
+BACKUP_SUFFIX = ".bak"
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,15 @@ class Entry:
     is_dir: bool
     size: int | None
     mtime: float | None
+
+
+@dataclass(frozen=True)
+class FolderDiff:
+    """Virtual paths added or removed the last time a loaded folder was read."""
+
+    folder: str
+    added: tuple[str, ...]
+    removed: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -107,12 +119,72 @@ def is_denied_path(virtual: str) -> bool:
     return _denied_path(cleaned)
 
 
+def parent_virtual(virtual: str) -> str:
+    """The folder that contains this path. A root's parent is `/`."""
+    cleaned = normalize_virtual_path(virtual)
+    parent, _slash, name = cleaned.rpartition("/")
+    if not name:
+        return cleaned
+    return parent or "/"
+
+
+class FolderChanges:
+    """Listeners for `folder_changed(folder)`. Cleared between tests."""
+
+    def __init__(self) -> None:
+        self._listeners: list[Callable[[str], None]] = []
+
+    def subscribe(self, listener: Callable[[str], None]) -> None:
+        self._listeners.append(listener)
+
+    def emit(self, folder: str) -> None:
+        for listener in list(self._listeners):
+            listener(folder)
+
+    def clear(self) -> None:
+        self._listeners.clear()
+
+
+_FOLDERS = FolderChanges()
+
+
+def folder_changes() -> FolderChanges:
+    """The process-wide list. File tools emit here after a real change."""
+    return _FOLDERS
+
+
+def emit_folder_changed(folder: str) -> None:
+    """Tell loaded trees to read this folder again. A bad path is ignored."""
+    try:
+        cleaned = normalize_virtual_path(folder)
+    except StorePathError:
+        return
+    _FOLDERS.emit(cleaned)
+
+
+def notify_parents(*paths: str) -> None:
+    """A created, deleted, or moved file changes the folder that holds it."""
+    sent: list[str] = []
+    for path in paths:
+        try:
+            folder = parent_virtual(path)
+        except StorePathError:
+            continue
+        if folder in sent:
+            continue
+        sent.append(folder)
+        emit_folder_changed(folder)
+
+
 class FileTree:
     """Roots and one level of children. Device reads do not ask for a grant."""
 
     def __init__(self, store: Store, hub: DeviceHub | None = None) -> None:
         self._store = store
         self._hub = hub
+        self._loaded: dict[str, list[Entry]] = {}
+        self._show_hidden = False
+        folder_changes().subscribe(self._on_folder_changed)
 
     def list_roots(self) -> list[Root]:
         """Local mounts first, then each companion folder the device published."""
@@ -125,11 +197,65 @@ class FileTree:
     def list_children(self, virtual: str) -> list[Entry]:
         """The next level only. `..` and a denied path are rejected."""
         cleaned = normalize_virtual_path(virtual)
+        entries = self._children_of(cleaned)
+        self._loaded[cleaned] = entries
+        return entries
+
+    def loaded(self, virtual: str) -> list[Entry]:
+        """The last listing of a folder this tree has opened. Empty if never opened."""
+        cleaned = normalize_virtual_path(virtual)
+        return list(self._loaded.get(cleaned, []))
+
+    def refresh(self, folder: str) -> FolderDiff:
+        """Re-list one loaded folder. A folder that was never opened stays unread."""
+        cleaned = normalize_virtual_path(folder)
+        if cleaned not in self._loaded:
+            return FolderDiff(cleaned, (), ())
+        previous = {entry.virtual for entry in self._loaded[cleaned]}
+        try:
+            entries = self._children_of(cleaned)
+        except (StorePathError, OSError):
+            entries = []
+        self._loaded[cleaned] = entries
+        current = {entry.virtual for entry in entries}
+        added = tuple(path for path in current if path not in previous)
+        removed = tuple(path for path in previous if path not in current)
+        return FolderDiff(cleaned, added, removed)
+
+    def refresh_all(self) -> None:
+        """Re-list every folder this tree has already opened."""
+        for folder in list(self._loaded):
+            self.refresh(folder)
+
+    def set_show_hidden(self, show: bool) -> None:
+        """Backups and .DS_Store stay hidden until this is on."""
+        self._show_hidden = show
+        self.refresh_all()
+
+    def _children_of(self, cleaned: str) -> list[Entry]:
         if _denied_path(cleaned):
             raise StorePathError(PATH_DENIED)
         if self._on_device(cleaned):
             return self._device_children(cleaned)
         return self._local_children(cleaned)
+
+    def _on_folder_changed(self, folder: str) -> None:
+        try:
+            cleaned = normalize_virtual_path(folder)
+        except StorePathError:
+            return
+        if cleaned not in self._loaded:
+            return
+        try:
+            self.refresh(cleaned)
+        except (StorePathError, OSError):
+            return
+
+    def _clutter(self, name: str) -> bool:
+        if self._show_hidden:
+            return False
+        folded = name.casefold()
+        return folded == DS_STORE_NAME or folded.endswith(BACKUP_SUFFIX)
 
     def locate(self, virtual: str) -> Location:
         """Local host path, or device id plus the companion path. Not for logs."""
@@ -168,7 +294,7 @@ class FileTree:
         return entries
 
     def _local_entry(self, parent: str, root: Path, child: Path) -> Entry | None:
-        if _denied(_parts(parent) + [child.name]):
+        if _denied(_parts(parent) + [child.name]) or self._clutter(child.name):
             return None
         try:
             resolved = child.resolve()
@@ -268,7 +394,7 @@ class FileTree:
         name, is_dir, size, mtime = _read_item(item)
         if not name or "/" in name or name in (".", ".."):
             return None
-        if _denied(_parts(parent) + [name]):
+        if _denied(_parts(parent) + [name]) or self._clutter(name):
             return None
         virtual = f"{parent.rstrip('/')}/{name}"
         return Entry(name, virtual, is_dir, size, mtime)

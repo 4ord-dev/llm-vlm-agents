@@ -17,6 +17,16 @@ def write_png(path: Path) -> None:
 
 
 @pytest.fixture(autouse=True)
+def clear_folder_events():
+    """A previous test's tree must not refresh this test's folders."""
+    from agent_project.files.tree import folder_changes
+
+    folder_changes().clear()
+    yield
+    folder_changes().clear()
+
+
+@pytest.fixture(autouse=True)
 def close_leftover_windows():
     """A closed window is still alive. Drop every top-level after the test."""
     yield
