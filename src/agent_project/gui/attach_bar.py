@@ -6,13 +6,14 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
 from agent_project.attachments import is_image_path
 from agent_project.consts import GUI_ATTACH_TILE_PX, GUI_ATTACH_TILE_RADIUS
+from agent_project.gui.stroke import StrokedFrame
 
 
-class AttachTile(QFrame):
+class AttachTile(StrokedFrame):
     removed = Signal(str)
     opened = Signal(str)
 
@@ -41,6 +42,9 @@ class AttachTile(QFrame):
         else:
             preview.setText(_extension_label(virtual, host))
         layout.addWidget(preview)
+
+    def stroke_radius(self) -> float:
+        return float(GUI_ATTACH_TILE_RADIUS)
 
     def mousePressEvent(self, event) -> None:
         if self._removable and event.button() == Qt.MouseButton.LeftButton:

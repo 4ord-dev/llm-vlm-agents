@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath
 from PySide6.QtWidgets import QFrame, QWidget
 
 from agent_project.gui import paint_debug
 from agent_project.gui.backdrop import BackdropBlur, paint_glass
 from agent_project.gui.shadow import shadow_pixmap
+from agent_project.gui.stroke import STROKE_WIDTH, stroke_rounded
 from agent_project.gui.theme import TOKENS, Rgba, mix_colors, qt_color
 
 
@@ -157,8 +158,14 @@ class GlassPanel(QFrame):
         path.addRoundedRect(rect, self._radius, self._radius)
         painter.fillPath(path, self._fill())
         stroke = TOKENS.accent if self._highlight else self._stroke()
-        painter.setPen(QPen(qt_color(stroke), 1.0))
-        painter.drawPath(path)
+        half = STROKE_WIDTH / 2
+        stroke_rounded(
+            painter,
+            rect.adjusted(-half, -half, half, half),
+            self._radius,
+            stroke,
+            STROKE_WIDTH,
+        )
         painter.end()
 
     def _fill(self) -> QColor:

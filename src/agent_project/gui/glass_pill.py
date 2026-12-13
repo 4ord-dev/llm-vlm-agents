@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QPushButton
 
 from agent_project.gui.backdrop import BackdropBlur, paint_glass
+from agent_project.gui.stroke import STROKE_WIDTH, stroke_rounded
 from agent_project.gui.theme import TOKENS, pill_radius, qt_color
 
 _RING_WIDTH = 2.0
@@ -75,6 +76,16 @@ class GlassPill(QPushButton):
             )
             painter.end()
         super().paintEvent(event)
+        if not self._active():
+            painter = QPainter(self)
+            stroke_rounded(
+                painter,
+                QRectF(self.rect()),
+                pill_radius(self.height()),
+                TOKENS.chrome_stroke,
+                STROKE_WIDTH,
+            )
+            painter.end()
         self._paint_ring()
 
     def _paint_ring(self) -> None:
@@ -84,8 +95,12 @@ class GlassPill(QPushButton):
         color = QColor(qt_color(TOKENS.accent))
         color.setAlpha(round(color.alpha() * level))
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(color, _RING_WIDTH))
-        radius = pill_radius(self.height())
-        painter.drawRoundedRect(self._glass_rect(), radius, radius)
+        half = _RING_WIDTH / 2
+        stroke_rounded(
+            painter,
+            self._glass_rect().adjusted(-half, -half, half, half),
+            pill_radius(self.height()),
+            color,
+            _RING_WIDTH,
+        )
         painter.end()

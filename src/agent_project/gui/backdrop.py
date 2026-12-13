@@ -26,7 +26,6 @@ from PySide6.QtGui import (
     QLinearGradient,
     QPainter,
     QPainterPath,
-    QPen,
     QPixmap,
     QRegion,
 )
@@ -39,6 +38,7 @@ from agent_project.consts import (
 )
 from agent_project.gui import paint_debug
 from agent_project.gui.shadow import soften
+from agent_project.gui.stroke import STROKE_WIDTH, stroke_rounded
 from agent_project.gui.theme import TOKENS, Rgba, qt_color
 
 # What changes the picture under the glass; a plain repaint does not.
@@ -337,8 +337,14 @@ def paint_glass(
         painter.setOpacity(1.0)
     painter.fillPath(path, _tint(rect, tint))
     painter.restore()
-    painter.setPen(QPen(qt_color(stroke), 1.0))
-    painter.drawPath(path)
+    half = STROKE_WIDTH / 2
+    stroke_rounded(
+        painter,
+        rect.adjusted(-half, -half, half, half),
+        radius,
+        stroke,
+        STROKE_WIDTH,
+    )
 
 
 def _tint(rect: QRectF, tint: Rgba | None = None) -> QLinearGradient:

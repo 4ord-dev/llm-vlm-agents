@@ -10,11 +10,12 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QEasingCurve, QPoint, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QMouseEvent, QPainter, QPainterPath, QPaintEvent, QPen
+from PySide6.QtGui import QMouseEvent, QPainter, QPaintEvent
 from PySide6.QtWidgets import QLabel, QWidget
 
 from agent_project.gui.glass_pill import GlassPill
 from agent_project.gui.motion import animate, fade_in, fade_out, is_still
+from agent_project.gui.stroke import STROKE_WIDTH, rounded_stroke_path, stroke_rounded
 from agent_project.gui.theme import TOKENS, pill_radius, qt_color
 from agent_project.gui.viewer_consts import (
     MODE_HINT_MS,
@@ -25,7 +26,6 @@ from agent_project.gui.viewer_consts import (
     MODE_PULSE_MS,
 )
 
-STROKE_WIDTH = 1.0
 EVEN_DIVISOR = 2
 
 
@@ -94,19 +94,14 @@ class ModeHint(QLabel):
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt naming
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(qt_color(TOKENS.chrome_stroke), STROKE_WIDTH)
-        half = pen.widthF() / 2
-        path = QPainterPath()
-        path.addRoundedRect(
-            QRectF(self.rect()).adjusted(half, half, -half, -half),
-            self.radius(),
-            self.radius(),
+        bounds = QRectF(self.rect())
+        painter.fillPath(
+            rounded_stroke_path(bounds, self.radius(), STROKE_WIDTH),
+            qt_color(TOKENS.chrome_fill),
         )
-        painter.fillPath(path, qt_color(TOKENS.chrome_fill))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(pen)
-        painter.drawPath(path)
+        stroke_rounded(
+            painter, bounds, self.radius(), TOKENS.chrome_stroke, STROKE_WIDTH
+        )
         painter.end()
         super().paintEvent(event)
 

@@ -283,6 +283,9 @@ def _arrow_rules(size: int) -> str:
 
 def build_qss(tokens: Tokens = TOKENS) -> str:
     """Style sheet for the whole application, generated from the tokens."""
+    from agent_project.gui.stroke import install_stroke_filter
+
+    install_stroke_filter()
     c = {
         name: qss_color(value)
         for name, value in vars(tokens).items()
@@ -324,7 +327,7 @@ QMenu::separator {{
 }}
 QPushButton {{
     background: {c["glass_fill_strong"]};
-    border: 1px solid {c["glass_stroke"]};
+    border: 1px solid transparent;
     border-radius: {r.control}px;
     padding: {s.sm}px {s.md + 2}px;
 }}
@@ -333,7 +336,7 @@ QPushButton:disabled {{ color: {c["text_muted"]}; }}
 QPushButton[primary="true"] {{ background: {c["accent_fill"]}; }}
 QPushButton[primary="true"]:hover {{ background: {c["accent_fill_hover"]}; }}
 QLabel[cellStyle], QPushButton[cellStyle] {{
-    border: 1px solid {c["glass_stroke_soft"]};
+    border: 1px solid transparent;
     border-radius: {s.xs}px;
     padding: 0;
 }}
@@ -346,7 +349,7 @@ QLabel[cellStyle], QPushButton[cellStyle] {{
 *[cellStyle="muted"] {{ background: {c["glass_fill_strong"]}; }}
 QPushButton#pill {{
     background: {c["chrome_fill"]};
-    border: 1px solid {c["chrome_stroke"]};
+    border: 1px solid transparent;
     border-radius: {pill_radius(lay.pill_height)}px;
     padding: {s.xs + 2}px {s.md + 2}px;
 }}
@@ -368,7 +371,7 @@ QPushButton#icon-button {{
 QPushButton#icon-button::menu-indicator {{ image: none; width: 0; }}
 QPushButton#icon-button:checked {{
     background: {c["glass_fill_strong"]};
-    border: 1px solid {c["glass_stroke"]};
+    border: 1px solid transparent;
 }}
 QPushButton#composer-button {{
     background: transparent;
@@ -392,7 +395,7 @@ QPushButton#send {{
 }}
 QPushButton#cite {{
     background: {c["glass_fill"]};
-    border: 1px solid {c["glass_stroke_soft"]};
+    border: 1px solid transparent;
     border-radius: {pill_radius(lay.tag_height)}px;
     padding: {s.xs - 2}px {s.sm + 2}px;
     color: {c["accent"]};
@@ -401,7 +404,7 @@ QPushButton#cite {{
 QPushButton#cite:hover {{ background: {c["hover_fill"]}; }}
 QPushButton#suggestion {{
     background: {c["glass_fill"]};
-    border: 1px solid {c["glass_stroke"]};
+    border: 1px solid transparent;
     border-radius: {pill_radius(lay.chip_height)}px;
     padding: {s.sm}px {s.lg}px;
 }}
@@ -416,7 +419,7 @@ QPushButton#hover-action {{
 QPushButton#hover-action:hover {{ color: {c["text_primary"]}; }}
 QLineEdit, QPlainTextEdit, QTextEdit {{
     background: {c["glass_fill"]};
-    border: 1px solid {c["glass_stroke"]};
+    border: 1px solid transparent;
     border-radius: {r.control + 2}px;
     padding: {s.sm}px {s.md}px;
     selection-background-color: {c["selection"]};
@@ -430,7 +433,7 @@ QPlainTextEdit#composer-input {{
 }}
 QPlainTextEdit#code {{
     background: {c["code_fill"]};
-    border: 1px solid {c["glass_stroke_soft"]};
+    border: 1px solid transparent;
     border-radius: {r.control}px;
 }}
 QCheckBox {{ spacing: {s.sm}px; }}
@@ -438,7 +441,7 @@ QTableWidget {{
     background: {c["glass_fill"]};
     gridline-color: {c["glass_stroke_soft"]};
     border-radius: {r.control}px;
-    border: 1px solid {c["glass_stroke_soft"]};
+    border: 1px solid transparent;
 }}
 QHeaderView {{ background: transparent; }}
 QTableCornerButton::section {{ background: transparent; border: none; }}
@@ -453,12 +456,12 @@ QLabel#system-line {{ color: {c["text_secondary"]}; font-style: italic; padding:
 QLabel#page-title {{ font-size: {f.title}px; font-weight: 600; padding: {s.xs}px {s.xs}px {s.sm}px; }}
 QFrame#print-card, QFrame#grant-card, QFrame#file-card {{
     background: {c["chrome_fill"]};
-    border: 1px solid {c["glass_stroke_soft"]};
+    border: 1px solid transparent;
     border-radius: {GUI_BT_CARD_RADIUS}px;
 }}
 QFrame#bt-card {{
     background: {c["chrome_fill"]};
-    border: 1px solid {c["glass_stroke_soft"]};
+    border: 1px solid transparent;
     border-radius: {GUI_BT_CARD_RADIUS}px;
 }}
 QFrame#bt-sep {{ background: {c["glass_stroke_soft"]}; border: none; }}
@@ -476,7 +479,7 @@ QLabel#greeting-sub {{ color: {c["text_secondary"]}; font-size: {f.body + 1}px; 
 QComboBox, QSpinBox {{
     padding: {s.xs + 2}px {s.md}px;
     background: {c["glass_fill_strong"]};
-    border: 1px solid {c["glass_stroke"]};
+    border: 1px solid transparent;
     border-radius: {r.control}px;
 }}
 QComboBox::drop-down {{
@@ -502,7 +505,7 @@ QComboBox[locked="true"], QSpinBox[locked="true"] {{
 QComboBox[locked="true"]::drop-down {{ width: 0; }}
 QComboBox QAbstractItemView {{
     background: {c["menu_fill"]};
-    border: 1px solid {c["glass_stroke"]};
+    border: 1px solid transparent;
     border-radius: {r.control - 4}px;
     padding: {s.xs}px;
     outline: none;
@@ -515,7 +518,7 @@ QComboBox QAbstractItemView::item {{
 }}
 QTabWidget::pane {{
     background: {c["glass_fill"]};
-    border: 1px solid {c["glass_stroke_soft"]};
+    border: 1px solid transparent;
     border-radius: {r.control}px;
 }}
 QTabBar {{ background: transparent; }}
@@ -529,7 +532,7 @@ QTabBar::tab:selected {{ color: {c["text_primary"]}; border-bottom: 2px solid {c
 QListWidget {{ background: transparent; border: none; outline: none; }}
 QListWidget#card-list {{
     background: {c["glass_fill"]};
-    border: 1px solid {c["glass_stroke_soft"]};
+    border: 1px solid transparent;
     border-radius: {r.control}px;
 }}
 QListWidget::item {{
@@ -572,12 +575,12 @@ QStackedWidget, QTabWidget > QWidget {{ background: transparent; }}
 QWidget#transcript-host, QWidget#column {{ background: transparent; }}
 QFrame#bubble-out {{
     background: {qss_color(_over(tokens.bubble_user_fill, tokens.bubble_fill))};
-    border: 1px solid {c["bubble_user_stroke"]};
+    border: 1px solid transparent;
     border-radius: {r.bubble}px;
 }}
 QFrame#bubble-in {{
     background: {c["bubble_fill"]};
-    border: 1px solid {c["glass_stroke_soft"]};
+    border: 1px solid transparent;
     border-radius: {r.bubble}px;
 }}
 QLabel#bubble-title {{
@@ -592,25 +595,25 @@ QLabel#bubble-body {{
 }}
 QFrame#interactive-message {{
     background: {c["glass_fill"]};
-    border: 1px solid {c["glass_stroke_soft"]};
+    border: 1px solid transparent;
     border-radius: {r.bubble}px;
 }}
 QFrame#attach-tile {{
     background: {c["glass_fill"]};
-    border: 1px solid {c["glass_stroke"]};
+    border: 1px solid transparent;
     border-radius: {r.tile}px;
 }}
 QLabel#attach-ext {{ font-weight: 700; }}
 QLabel#toast {{
     background: {c["toast_fill"]};
-    border: 1px solid {c["glass_stroke"]};
+    border: 1px solid transparent;
     border-radius: {r.control + 2}px;
     padding: {s.sm}px {s.md + 2}px;
 }}
 QLabel#mode-hint {{ background: transparent; border: none; }}
 QFrame#bubble-error {{
     background: {c["danger_fill"]};
-    border: 1px solid {c["danger_stroke"]};
+    border: 1px solid transparent;
     border-radius: {r.bubble}px;
 }}
 QLabel#print-problem {{ color: {c["danger"]}; }}
@@ -660,7 +663,7 @@ QLabel#presenter-hud {{
 }}
 QFrame#why-card {{
     background: {c["glass_fill"]};
-    border: {lay.hairline}px solid {c["glass_stroke"]};
+    border: {lay.hairline}px solid transparent;
     border-radius: {r.bubble}px;
 }}
 QFrame#rail-divider {{ background: {c["text_muted"]}; border: none; }}
