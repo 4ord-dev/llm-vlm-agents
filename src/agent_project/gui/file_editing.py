@@ -202,7 +202,7 @@ class FileEditing:
             return False
         if location.kind != KIND_LOCAL or not location.host:
             return False
-        return not Path(location.host).is_file()
+        return not Path(location.host).exists()
 
     def _read_outside_version(self, opened: OpenFile) -> tuple[str, FileStamp] | None:
         """The file as it is now and its stamp, or None when it cannot be shown."""

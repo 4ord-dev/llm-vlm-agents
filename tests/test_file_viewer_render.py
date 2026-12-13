@@ -88,7 +88,9 @@ def test_too_large_file_shows_size_and_message_only(window) -> None:
 
 
 def test_error_file_shows_its_message(window) -> None:
-    window._open_file(f"{DATA_ROOT}/missing.txt")
+    host = Path(window._chat.store.resolve(DATA_ROOT)[1])
+    (host / "folder.txt").mkdir()
+    window._open_file(f"{DATA_ROOT}/folder.txt")
     QApplication.processEvents()
     opened = window._viewer.open_file
     assert opened.kind == FILE_ERROR
