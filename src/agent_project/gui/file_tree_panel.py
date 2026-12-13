@@ -7,9 +7,23 @@ import weakref
 from collections.abc import Callable
 
 import shiboken6
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFocusEvent, QKeyEvent, QKeySequence, QResizeEvent, QShortcut
-from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtGui import (
+    QContextMenuEvent,
+    QFocusEvent,
+    QKeyEvent,
+    QKeySequence,
+    QResizeEvent,
+    QShortcut,
+)
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QLabel,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 from agent_project.consts import (
     GUI_FILES_CHEVRON_PX,
@@ -25,6 +39,7 @@ from agent_project.files.tree import (
     folder_changes,
     parent_virtual,
 )
+from agent_project.gui.file_tree_actions import TreeActions, TreeServices
 from agent_project.gui.file_tree_header import FilesHeader
 from agent_project.gui.file_tree_redraw import FolderRedraw
 from agent_project.gui.file_tree_rows import TreeNode, TreeRow
@@ -75,6 +90,7 @@ class FileTreePanel(FolderRedraw, QScrollArea):
         self._quiet = False
         self._show_hidden = False
         self._root_keys: list[tuple[str, bool]] = []
+        self._actions: TreeActions | None = None
         self.setObjectName("file-tree")
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setWidgetResizable(True)
@@ -100,6 +116,50 @@ class FileTreePanel(FolderRedraw, QScrollArea):
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)
         self.header.setGeometry(0, 0, self.viewport().width(), self.header.height())
+
+    # ---- actions ---------------------------------------------------------
+
+    def attach(self, services: TreeServices) -> TreeActions:
+        """Let the window lend the store, hub and trust that the menu writes with."""
+        self._actions = TreeActions(self, services)
+        return self._actions
+
+    def actions(self) -> TreeActions | None:
+        return self._actions
+
+    def tree(self) -> FileTree:
+        """The tree the rows come from; the roots are read the first time."""
+        if self._tree is None:
+            self.reload()
+        assert self._tree is not None
+        return self._tree
+
+    def popup_menu(self, node: TreeNode, global_pos: QPoint) -> None:
+        """Select the row and show its context menu."""
+        if self._actions is None:
+            return
+        self.setFocus(Qt.FocusReason.MouseFocusReason)
+        self.select(node)
+        menu = self._actions.menu_for(node)
+        menu.exec(global_pos)
+        menu.deleteLater()
+
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802
+        """Empty space inside a folder or root group acts on that group."""
+        node = self._group_at(event.globalPos())
+        if node is None:
+            super().contextMenuEvent(event)
+            return
+        self.popup_menu(node, event.globalPos())
+        event.accept()
+
+    def _group_at(self, global_pos: QPoint) -> TreeNode | None:
+        widget = QApplication.widgetAt(global_pos)
+        while widget is not None and widget is not self:
+            if isinstance(widget, TreeNode):
+                return widget
+            widget = widget.parentWidget()
+        return None
 
     # ---- loading ---------------------------------------------------------
 
@@ -206,6 +266,7 @@ class FileTreePanel(FolderRedraw, QScrollArea):
         node = TreeNode(row, parent)
         self._nodes[row.virtual] = node
         row.clicked.connect(lambda node=node: self._clicked(node))
+        row.context_requested.connect(lambda pos, node=node: self.popup_menu(node, pos))
         return node
 
     def _hint(self, text: str, depth: int) -> QLabel:
@@ -224,7 +285,7 @@ class FileTreePanel(FolderRedraw, QScrollArea):
             return False
         depth = node.row.depth + 1
         for entry in entries:
-            row = TreeRow(entry.name, entry.virtual, entry.is_dir, depth, True)
+            row = TreeRow(entry.name, entry.virtual, entry.is_dir, depth, True, True)
             child = self._make_node(row, node)
             node.child_nodes.append(child)
             node.body_layout.addWidget(child)

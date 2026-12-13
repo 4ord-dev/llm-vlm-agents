@@ -111,6 +111,7 @@ from agent_project.devices.backends.base import BackendError
 from agent_project.devices.factory import device_hub
 from agent_project.devices.hub import DeviceHub
 from agent_project.errors import is_settings_problem
+from agent_project.files.ops import FileOps
 from agent_project.files.tree import FileTree
 from agent_project.files.unsaved import UnsavedFiles, attach_for_chat
 from agent_project.files.viewer import (
@@ -145,6 +146,7 @@ from agent_project.gui.file_actions_panel import FileActionsPanel
 from agent_project.gui.file_card import FileCard
 from agent_project.gui.file_drag import dragged_file
 from agent_project.gui.file_editing import FileEditing
+from agent_project.gui.file_tree_actions import TreeServices
 from agent_project.gui.file_tree_panel import FileTreePanel
 from agent_project.gui.glass import GlassController
 from agent_project.gui.glass import reduce_motion as system_reduce_motion
@@ -369,6 +371,7 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
         self._menu_panel = MenuPanel()
         self._files_panel = FileTreePanel(self._file_tree)
         self._viewer = ViewerState(self._chat.store, self._hub_or_none(), load_trust())
+        self._attach_file_actions()
         sections = build_sections(
             self._chat_list,
             self._devices_panel,
@@ -436,6 +439,20 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
 
     def _file_tree(self) -> FileTree:
         return FileTree(self._chat.store, self._hub_or_none())
+
+    def _attach_file_actions(self) -> None:
+        """The tree writes with the window's store, hub and viewer trust."""
+        self._files_panel.attach(
+            TreeServices(
+                ops_source=lambda: FileOps(
+                    self._chat.store, self._hub_or_none(), self._viewer.trust
+                ),
+                trust_source=lambda: self._viewer.trust,
+                on_trusted=lambda: self._viewer.trust.save(self._chat.settings),
+                hub_source=self._hub_or_none,
+                notice=lambda text: self._toast.show_message(text),
+            )
+        )
 
     def _hub_or_none(self) -> DeviceHub | None:
         try:

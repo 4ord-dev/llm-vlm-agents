@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QContextMenuEvent,
+    QMouseEvent,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QResizeEvent,
+)
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from agent_project.consts import (
     GUI_FILES_CHEVRON_PX,
@@ -16,10 +24,16 @@ from agent_project.consts import (
     GUI_FILES_ROW_HEIGHT,
     GUI_FILES_ROW_RADIUS,
 )
-from agent_project.gui.file_drag import DragArm, start_file_drag
+from agent_project.gui.file_drag import DragArm, start_tree_drag
+from agent_project.gui.file_tree_consts import (
+    CTRL_CLICK_MODIFIER,
+    EDIT_ERROR_GAP,
+    EDIT_ERROR_NAME,
+)
+from agent_project.gui.file_tree_edit import InlineEdit
 from agent_project.gui.icons import icon_pixmap
 from agent_project.gui.motion import animate, hover_fade, hover_level
-from agent_project.gui.theme import TOKENS, qt_color
+from agent_project.gui.theme import TOKENS, qss_color, qt_color
 
 _QWIDGETSIZE_MAX = 16777215
 _HEIGHT_KEY = "tree-height"
@@ -31,9 +45,16 @@ class TreeRow(QWidget):
     """Chevron, icon and elided name. It paints its own hover, selection and ring."""
 
     clicked = Signal()
+    context_requested = Signal(QPoint)
 
     def __init__(
-        self, name: str, virtual: str, is_dir: bool, depth: int, expandable: bool
+        self,
+        name: str,
+        virtual: str,
+        is_dir: bool,
+        depth: int,
+        expandable: bool,
+        draggable: bool = False,
     ) -> None:
         super().__init__()
         self.name = name
@@ -43,8 +64,15 @@ class TreeRow(QWidget):
         self.depth = depth
         self.selected = False
         self.ring = False
+        self.draggable = draggable
+        self.drop_target = False
+        self.editor: InlineEdit | None = None
         self._open = 0.0
         self._arm = DragArm()
+        self._error = QLabel(self)
+        self._error.setObjectName(EDIT_ERROR_NAME)
+        self._error.setStyleSheet(f"color: {qss_color(TOKENS.danger)};")
+        self._error.hide()
         self.setFixedHeight(GUI_FILES_ROW_HEIGHT)
         self.setToolTip(virtual)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -65,33 +93,101 @@ class TreeRow(QWidget):
         self.ring = ring and selected
         self.update()
 
+    def set_drop_target(self, on: bool) -> None:
+        """Accent outline while a dragged item may land on this folder."""
+        self.drop_target = on
+        self.update()
+
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802
+        self.context_requested.emit(event.globalPos())
+        event.accept()
+
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() != Qt.MouseButton.LeftButton:
             event.accept()
             return
-        if self.is_dir:
-            self.clicked.emit()
-        else:
-            self._arm.press(event.position().toPoint())
+        if event.modifiers() & CTRL_CLICK_MODIFIER:
+            self.context_requested.emit(event.globalPosition().toPoint())
+            event.accept()
+            return
+        self._arm.press(event.position().toPoint())
         event.accept()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if not self.is_dir and self._arm.travelled(event.position().toPoint()):
-            start_file_drag(self, self.virtual)
+        if self.draggable and self._arm.travelled(event.position().toPoint()):
+            start_tree_drag(self, self.virtual, self.is_dir)
             self._arm.release()
         event.accept()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if not self.is_dir and self._arm.release():
+        if self._arm.release():
             self.clicked.emit()
         event.accept()
+
+    def begin_edit(self, text: str) -> InlineEdit:
+        """Put a name field over the name, with the whole name selected."""
+        self.end_edit()
+        editor = InlineEdit(text, self)
+        editor.setGeometry(self._edit_rect())
+        editor.show()
+        editor.setFocus(Qt.FocusReason.OtherFocusReason)
+        editor.selectAll()
+        self.editor = editor
+        self.update()
+        return editor
+
+    def end_edit(self) -> None:
+        if self.editor is not None:
+            self.editor.hide()
+            self.editor.deleteLater()
+            self.editor = None
+        self.set_error("")
+        self.update()
+
+    def set_error(self, message: str) -> None:
+        """An English message under the field; the row grows to hold it."""
+        self._error.setText(message)
+        self._error.setVisible(bool(message))
+        if not message:
+            self.setFixedHeight(GUI_FILES_ROW_HEIGHT)
+            return
+        self._error.adjustSize()
+        self.setFixedHeight(
+            GUI_FILES_ROW_HEIGHT + self._error.height() + EDIT_ERROR_GAP
+        )
+        self._place_edit()
+
+    def error_text(self) -> str:
+        return self._error.text() if self._error.isVisible() else ""
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._place_edit()
+
+    def _text_left(self) -> float:
+        left = GUI_FILES_PAD + self.depth * GUI_FILES_INDENT
+        left += GUI_FILES_CHEVRON_PX + GUI_FILES_PAD
+        return left + GUI_FILES_ICON_PX + GUI_FILES_PAD
+
+    def _edit_rect(self) -> QRect:
+        left = round(self._text_left())
+        width = max(self.width() - left - GUI_FILES_PAD, 0)
+        return QRect(left, 1, width, GUI_FILES_ROW_HEIGHT - 2)
+
+    def _place_edit(self) -> None:
+        if self.editor is None:
+            return
+        rect = self._edit_rect()
+        self.editor.setGeometry(rect)
+        self._error.move(rect.left(), GUI_FILES_ROW_HEIGHT)
+        self._error.setFixedWidth(rect.width())
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         self._paint_background(painter)
         left = GUI_FILES_PAD + self.depth * GUI_FILES_INDENT
-        middle = self.height() / 2
+        middle = GUI_FILES_ROW_HEIGHT / 2
         if self.expandable:
             self._paint_chevron(painter, left + GUI_FILES_CHEVRON_PX / 2, middle)
         left += GUI_FILES_CHEVRON_PX + GUI_FILES_PAD
@@ -102,20 +198,23 @@ class TreeRow(QWidget):
         )
         painter.drawPixmap(round(left), round(middle - GUI_FILES_ICON_PX / 2), icon)
         left += GUI_FILES_ICON_PX + GUI_FILES_PAD
+        if self.editor is not None:
+            painter.end()
+            return
         room = max(self.width() - left - GUI_FILES_PAD, 0)
         text = self.fontMetrics().elidedText(
             self.name, Qt.TextElideMode.ElideMiddle, int(room)
         )
         painter.setPen(qt_color(TOKENS.text_primary))
         painter.drawText(
-            QRectF(left, 0, room, self.height()),
+            QRectF(left, 0, room, GUI_FILES_ROW_HEIGHT),
             int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
             text,
         )
         painter.end()
 
     def _paint_background(self, painter: QPainter) -> None:
-        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        rect = QRectF(0, 0, self.width(), GUI_FILES_ROW_HEIGHT).adjusted(1, 1, -1, -1)
         level = hover_level(self)
         if level > 0 and not self.selected:
             fill = QColor(qt_color(TOKENS.hover_fill))
@@ -127,7 +226,7 @@ class TreeRow(QWidget):
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(qt_color(TOKENS.selection))
             painter.drawRoundedRect(rect, GUI_FILES_ROW_RADIUS, GUI_FILES_ROW_RADIUS)
-        if self.ring:
+        if self.ring or self.drop_target:
             painter.setPen(QPen(qt_color(TOKENS.accent), GUI_FILES_RING_WIDTH))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(rect, GUI_FILES_ROW_RADIUS, GUI_FILES_ROW_RADIUS)

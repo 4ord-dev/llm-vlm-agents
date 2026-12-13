@@ -17,6 +17,7 @@ from agent_project.consts import (
     GUI_FILE_MIME,
     GUI_FILES_ICON_PX,
 )
+from agent_project.gui.file_tree_consts import GUI_TREE_MIME
 from agent_project.gui.icons import icon_pixmap
 from agent_project.gui.theme import TOKENS, qt_color
 
@@ -34,8 +35,22 @@ def dragged_file(mime: QMimeData) -> str:
     return bytes(mime.data(GUI_FILE_MIME)).decode("utf-8")
 
 
-def drag_preview(virtual: str) -> QPixmap:
-    """A small pill: the file icon and its name."""
+def tree_mime(virtual: str, is_dir: bool) -> QMimeData:
+    """A tree item. A file also carries the chat mime; a folder never does."""
+    mime = file_mime(virtual) if not is_dir else QMimeData()
+    mime.setData(GUI_TREE_MIME, virtual.encode("utf-8"))
+    return mime
+
+
+def dragged_tree_item(mime: QMimeData) -> str:
+    """The virtual path of a tree item being dragged, or an empty string."""
+    if not mime.hasFormat(GUI_TREE_MIME):
+        return ""
+    return bytes(mime.data(GUI_TREE_MIME)).decode("utf-8")
+
+
+def drag_preview(virtual: str, is_dir: bool = False) -> QPixmap:
+    """A small pill: the item icon and its name."""
     name = virtual.rsplit("/", 1)[-1]
     font = QApplication.font()
     width = QApplication.fontMetrics().horizontalAdvance(name)
@@ -62,7 +77,9 @@ def drag_preview(virtual: str) -> QPixmap:
     painter.drawPixmap(
         pad,
         round((size[1] - GUI_FILES_ICON_PX) / 2),
-        icon_pixmap("file", TOKENS.text_secondary, GUI_FILES_ICON_PX),
+        icon_pixmap(
+            "workspace" if is_dir else "file", TOKENS.text_secondary, GUI_FILES_ICON_PX
+        ),
     )
     painter.setFont(font)
     painter.setPen(qt_color(TOKENS.text_primary))
@@ -81,6 +98,17 @@ def start_file_drag(source: QWidget, virtual: str) -> None:
     drag.setMimeData(file_mime(virtual))
     drag.setPixmap(drag_preview(virtual))
     drag.exec(Qt.DropAction.CopyAction)
+
+
+def start_tree_drag(source: QWidget, virtual: str, is_dir: bool) -> None:
+    """Run a drag of one tree item. A move unless Option/Alt asks for a copy."""
+    drag = QDrag(source)
+    drag.setMimeData(tree_mime(virtual, is_dir))
+    drag.setPixmap(drag_preview(virtual, is_dir))
+    drag.exec(
+        Qt.DropAction.MoveAction | Qt.DropAction.CopyAction,
+        Qt.DropAction.MoveAction,
+    )
 
 
 class DragArm:

@@ -24,7 +24,9 @@ class FolderRedraw:
                 self._drop(child)
                 child = None
             if child is None:
-                row = TreeRow(entry.name, entry.virtual, entry.is_dir, depth, True)
+                row = TreeRow(
+                    entry.name, entry.virtual, entry.is_dir, depth, True, True
+                )
                 child = self._make_node(row, node)
             kept.append(child)
         for gone in existing.values():
