@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING
 import shiboken6
 from PySide6.QtWidgets import QApplication
 
-from agent_project.consts import DELETE_PERMANENT
 from agent_project.devices.hub import DeviceHub
 from agent_project.files.ops import (
     OP_CANCELLED,
@@ -20,7 +19,6 @@ from agent_project.files.ops import (
 )
 from agent_project.files.tree import KIND_LOCAL, parent_virtual
 from agent_project.files.viewer import TrustStore
-from agent_project.gui import file_tree_dialogs as dialogs
 from agent_project.gui.file_tree_consts import (
     DEFAULT_FILE_NAME,
     DEFAULT_FOLDER_NAME,
@@ -28,16 +26,19 @@ from agent_project.gui.file_tree_consts import (
     ITEM_COPY_REAL,
     ITEM_COPY_VIRTUAL,
     ITEM_DELETE,
+    ITEM_EMPTY_TRASH,
     ITEM_NEW_FILE,
     ITEM_NEW_FOLDER,
     ITEM_OPEN,
     ITEM_RENAME,
     ITEM_REVEAL,
+    ITEM_TRASH,
 )
 from agent_project.gui.file_tree_edit import InlineEdit
 from agent_project.gui.file_tree_menu import build_menu, menu_states
 from agent_project.gui.file_tree_rows import TreeNode, TreeRow
 from agent_project.gui.file_tree_runner import OpRunner
+from agent_project.gui.file_tree_trash import TrashActions
 from agent_project.gui.open_actions import reveal_host
 from agent_project.gui.popups import GlassMenu
 from agent_project.mounts import StorePathError
@@ -57,6 +58,8 @@ class TreeServices:
     on_trusted: Callable[[], None]
     hub_source: Callable[[], DeviceHub | None]
     notice: Callable[[str], None]
+    notice_action: Callable[[str, str, Callable[[], None]], None]
+    unsaved_source: Callable[[], list[str]]
 
 
 class TreeActions:
@@ -71,6 +74,7 @@ class TreeActions:
             services.on_trusted,
             self._is_folder,
         )
+        self._trash = TrashActions(panel, services, self.runner)
 
     # ---- menu ------------------------------------------------------------
 
@@ -90,7 +94,9 @@ class TreeActions:
             ITEM_NEW_FILE: lambda: self.new_item(node, directory=False),
             ITEM_NEW_FOLDER: lambda: self.new_item(node, directory=True),
             ITEM_RENAME: lambda: self.rename(node),
+            ITEM_TRASH: lambda: self.trash(node),
             ITEM_DELETE: lambda: self.delete(node),
+            ITEM_EMPTY_TRASH: self.empty_trash,
             ITEM_COPY_VIRTUAL: lambda: self.copy_virtual(node),
             ITEM_COPY_REAL: lambda: self.copy_real(node),
             ITEM_REVEAL: lambda: self.reveal(node),
@@ -187,21 +193,16 @@ class TreeActions:
         if node is not None:
             self._panel.select(node)
 
-    # ---- delete ----------------------------------------------------------
+    # ---- trash and delete --------------------------------------------------
+
+    def trash(self, node: TreeNode) -> None:
+        self._trash.trash(node)
 
     def delete(self, node: TreeNode) -> None:
-        """Ask, then move the item to the hidden trash of its root."""
-        row = node.row
-        if not dialogs.confirm_delete(self._panel, row.name, row.is_dir):
-            return
-        ops = self._services.ops_source()
-        result = self.runner.run(lambda _choice: ops.delete(row.virtual))
-        if result.status == OP_CANCELLED:
-            return
-        if result.status not in (OP_OK, DELETE_PERMANENT):
-            self._services.notice(result.message or FAILED_MESSAGE)
-            return
-        self._select(parent_virtual(row.virtual))
+        self._trash.delete(node)
+
+    def empty_trash(self) -> None:
+        self._trash.empty_trash()
 
     # ---- paths -----------------------------------------------------------
 

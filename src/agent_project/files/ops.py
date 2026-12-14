@@ -33,6 +33,7 @@ from agent_project.devices.namespace import show_path
 from agent_project.files.save import emit_path_moved, emit_path_removed
 from agent_project.files.trash import (
     empty_trash_host,
+    read_original,
     remove_path,
     unique_trash_name,
     write_sidecar,
@@ -80,6 +81,7 @@ COPY_NEXT = 2
 ALREADY_TRASHED = "That item is already in Trash."
 TRASH_SEALED = "Nothing new can be created in Trash."
 TRASH_MISSING = "Trash is not mounted."
+NO_ORIGIN = "Where that item came from is not known."
 _DOT = "."
 _DOTDOT = ".."
 _CHOICES = (CHOICE_REPLACE, CHOICE_KEEP, CHOICE_CANCEL)
@@ -183,6 +185,30 @@ class FileOps:
         emit_path_removed(cleaned)
         notify_parents(cleaned)
         return OpResult(DELETE_PERMANENT, "", cleaned)
+
+    def restore(self, virtual: str, choice: str = "") -> OpResult:
+        """Put a top-level Trash item back under its original name and folder.
+
+        The stored name may differ ("note (2).txt"); the sidecar has the real one.
+        """
+        cleaned = self._clean(virtual)
+        parent, _slash, stored = cleaned.rpartition("/")
+        if parent != TRASH_MOUNT_VIRTUAL:
+            return OpResult(OP_INVALID, NO_ORIGIN, cleaned)
+        host = self._trash_host()
+        if isinstance(host, OpResult):
+            return host
+        original = read_original(host, stored)
+        if not original:
+            return OpResult(OP_INVALID, NO_ORIGIN, cleaned)
+        folder, _slash, name = original.rpartition("/")
+        destination = self._folder(folder or "/")
+        if isinstance(destination, OpResult):
+            return destination
+        placed = self._place(cleaned, destination, name, choice, moving=True)
+        if placed.status == OP_OK:
+            remove_path(host / TRASH_INFO_NAME / f"{stored}.json")
+        return placed
 
     def empty_trash(self) -> OpResult:
         """Permanently remove everything in `/trash`. Returns how many items went."""
@@ -618,9 +644,7 @@ class FileOps:
         host = self._trash_host()
         if isinstance(host, OpResult):
             return host
-        taken = {
-            item.name for item in host.iterdir() if item.name != TRASH_INFO_NAME
-        }
+        taken = {item.name for item in host.iterdir() if item.name != TRASH_INFO_NAME}
         stored = unique_trash_name(name, taken)
         destination = f"{TRASH_MOUNT_VIRTUAL}/{stored}"
         target = host / stored
@@ -673,9 +697,7 @@ class FileOps:
             return OpResult(OP_ERROR, error.strerror or str(error))
         return None
 
-    def _device_children(
-        self, location: Location
-    ) -> list[tuple[str, bool]] | OpResult:
+    def _device_children(self, location: Location) -> list[tuple[str, bool]] | OpResult:
         if self._hub is None:
             return OpResult(OP_OFFLINE, OFFLINE_MESSAGE)
         try:

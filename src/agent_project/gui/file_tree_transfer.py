@@ -38,8 +38,9 @@ from agent_project.gui.file_tree_consts import (
     TRANSFER_LARGE_BYTES,
     TRANSFER_SCAN_LIMIT,
 )
-from agent_project.gui.file_tree_menu import root_of
+from agent_project.gui.file_tree_menu import in_trash, root_of
 from agent_project.gui.file_tree_runner import OpCall, OpRunner
+from agent_project.gui.file_tree_trash import trust_trash
 from agent_project.gui.glass_dialog import GlassDialog
 from agent_project.mounts import StorePathError
 
@@ -131,7 +132,10 @@ class TreeTransfer:
         self._runner = runner
 
     def run(self, source: str, target: str, *, copy: bool) -> OpResult:
-        """Bring `source` into the folder `target`. Failures reach the notice."""
+        """Bring `source` into the folder `target`. Failures reach the notice.
+
+        Dropping on Trash always trashes; `copy` is ignored there.
+        """
         ops = self._services.ops_source()
         roots = self._panel.tree().list_roots()
         same_root = root_of(roots, source) == root_of(roots, target)
@@ -148,7 +152,11 @@ class TreeTransfer:
                 cancel,
             )
 
-        if same_root and not copy:
+        if in_trash(target):
+            result = self._runner.run(
+                lambda _choice: ops.trash(source, cancel.is_set), execute=execute
+            )
+        elif same_root and not copy:
             result = self._runner.run(
                 lambda choice: ops.move(source, target, choice), execute=execute
             )
@@ -180,6 +188,9 @@ class TreeTransfer:
 
     def _finish(self, result: OpResult, target: str) -> None:
         if result.status == OP_OK:
+            if in_trash(target):
+                trust_trash(self._services)
+                return
             self._select(result.path, target)
             return
         if result.status == OP_CANCELLED and result.message == CANCELLED_MESSAGE:

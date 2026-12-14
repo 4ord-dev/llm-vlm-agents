@@ -335,6 +335,8 @@ QPushButton:hover {{ background: {c["hover_fill"]}; }}
 QPushButton:disabled {{ color: {c["text_muted"]}; }}
 QPushButton[primary="true"] {{ background: {c["accent_fill"]}; }}
 QPushButton[primary="true"]:hover {{ background: {c["accent_fill_hover"]}; }}
+QPushButton[danger="true"] {{ background: {c["danger_fill"]}; color: {c["danger"]}; }}
+QPushButton[danger="true"]:hover {{ background: {c["danger_stroke"]}; }}
 QLabel[cellStyle], QPushButton[cellStyle] {{
     border: 1px solid transparent;
     border-radius: {s.xs}px;
@@ -609,6 +611,12 @@ QLabel#toast {{
     border: 1px solid transparent;
     border-radius: {r.control + 2}px;
     padding: {s.sm}px {s.md + 2}px;
+}}
+QPushButton#toast-action {{
+    background: transparent;
+    color: {c["accent"]};
+    font-weight: 700;
+    padding: {s.xs}px {s.sm}px;
 }}
 QLabel#mode-hint {{ background: transparent; border: none; }}
 QFrame#bubble-error {{

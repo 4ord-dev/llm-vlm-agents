@@ -23,6 +23,7 @@ from agent_project.files.tree import FileTree
 from agent_project.gui import file_tree_actions, file_tree_dialogs
 from agent_project.gui.file_tree_consts import (
     CHOICE_CANCEL,
+    CHOICE_DELETE,
     CHOICE_FILE,
     CHOICE_PATH,
     CHOICE_TRASH,
@@ -34,12 +35,15 @@ from agent_project.gui.file_tree_consts import (
     ITEM_NEW_FOLDER,
     ITEM_RENAME,
     ITEM_REVEAL,
+    ITEM_TRASH,
     LABEL_DELETE,
+    LABEL_MOVE_TO_TRASH,
     LABEL_NEW_FILE,
     LABEL_NEW_FOLDER,
     LABEL_OPEN,
     LABEL_RENAME,
     LABEL_REVEAL_FINDER,
+    NOUN_ITEMS,
     REASON_REMOTE_REVEAL,
     REASON_ROOT_FIXED,
     TEXT_DELETE,
@@ -118,7 +122,8 @@ def _answer(monkeypatch, *choices: str) -> list[str]:
 def test_menu_items_follow_the_node_type(window) -> None:
     panel = _panel(window)
     actions = panel.actions()
-    common = [LABEL_NEW_FILE, LABEL_NEW_FOLDER, LABEL_RENAME, LABEL_DELETE]
+    common = [LABEL_NEW_FILE, LABEL_NEW_FOLDER, LABEL_RENAME]
+    common += [LABEL_MOVE_TO_TRASH, LABEL_DELETE]
     common += [LABEL_COPY_VIRTUAL, LABEL_COPY_REAL, LABEL_REVEAL_FINDER]
     file_menu = actions.menu_for(panel.node(f"{DATA_ROOT}/{FILE}"))
     folder_menu = actions.menu_for(panel.node(f"{DATA_ROOT}/{FOLDER}"))
@@ -126,7 +131,8 @@ def test_menu_items_follow_the_node_type(window) -> None:
         assert _labels(file_menu) == [*common, LABEL_OPEN]
         assert _labels(folder_menu) == common
         separators = [a.isSeparator() for a in file_menu.actions()]
-        assert separators.count(True) == 3
+        assert separators.count(True) == 4
+        assert file_menu.defaultAction().data() == ITEM_TRASH
     finally:
         file_menu.deleteLater()
         folder_menu.deleteLater()
@@ -136,7 +142,7 @@ def test_a_root_cannot_be_renamed_or_deleted(window) -> None:
     panel = _panel(window)
     menu = panel.actions().menu_for(panel.node(DATA_ROOT))
     try:
-        for item in (ITEM_RENAME, ITEM_DELETE):
+        for item in (ITEM_RENAME, ITEM_TRASH, ITEM_DELETE):
             action = _action(menu, item)
             assert not action.isEnabled()
             assert action.toolTip() == REASON_ROOT_FIXED
@@ -309,7 +315,7 @@ def test_a_taken_name_offers_replace_keep_or_cancel(
         assert sorted(p.name for p in window._host.glob("taken*")) == ["taken.txt"]
 
 
-def test_delete_asks_first_and_moves_to_trash(window, monkeypatch) -> None:
+def test_delete_asks_first_and_removes_the_bytes(window, monkeypatch) -> None:
     panel = _panel(window)
     _trust_data(window)
     node = panel.node(f"{DATA_ROOT}/{FILE}")
@@ -317,14 +323,15 @@ def test_delete_asks_first_and_moves_to_trash(window, monkeypatch) -> None:
 
     def fake(_parent, _title, text, _buttons) -> str:
         texts.append(text)
-        return CHOICE_CANCEL if len(texts) == 1 else CHOICE_TRASH
+        return CHOICE_CANCEL if len(texts) == 1 else CHOICE_DELETE
 
     monkeypatch.setattr(file_tree_dialogs, "ask", fake)
     panel.actions().delete(node)
     assert (window._host / FILE).exists()
     panel.actions().delete(node)
     assert not (window._host / FILE).exists()
-    assert list((window._host / ".trash").iterdir())
+    _virtual, trash_host = window._chat.store.resolve("/trash")
+    assert not [p for p in Path(trash_host).iterdir() if p.name != ".info"]
     assert texts[0] == TEXT_DELETE.format(name=FILE)
     assert panel.node(f"{DATA_ROOT}/{FILE}") is None
     assert panel.node(DATA_ROOT).expanded
@@ -332,6 +339,7 @@ def test_delete_asks_first_and_moves_to_trash(window, monkeypatch) -> None:
 
 def test_deleting_a_folder_mentions_its_contents(window, monkeypatch) -> None:
     panel = _panel(window)
+    (window._host / FOLDER / "inner.txt").write_text("z")
     texts: list[str] = []
 
     def fake(_parent, _title, text, _buttons) -> str:
@@ -340,7 +348,9 @@ def test_deleting_a_folder_mentions_its_contents(window, monkeypatch) -> None:
 
     monkeypatch.setattr(file_tree_dialogs, "ask", fake)
     panel.actions().delete(panel.node(f"{DATA_ROOT}/{FOLDER}"))
-    assert texts == [TEXT_DELETE_FOLDER.format(name=FOLDER)]
+    expected = TEXT_DELETE_FOLDER.format(name=FOLDER, count=1, items="item")
+    assert texts == [expected]
+    assert NOUN_ITEMS not in expected
     assert (window._host / FOLDER).exists()
 
 

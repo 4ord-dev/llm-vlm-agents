@@ -100,14 +100,14 @@ VIDEO_RULE = (
     "For video, first inspect the frame grid; open a single frame only "
     "to inspect a detail."
 )
-FACTS_SKIP_FRAMES = (
-    "image_facts is not used for video frames or the frame grid."
-)
+FACTS_SKIP_FRAMES = "image_facts is not used for video frames or the frame grid."
 CORPUS_VIRTUAL_ROOT = "/corpus"
 OPEN_TRAILING_PUNCTUATION = ".,;:!?)]}'\"`"
 OPEN_LEADING_PUNCTUATION = "([{'\"`"
 OPEN_NOT_FOUND_MESSAGE = "{virtual} is not in the store."
 GUI_TOAST_MS = 3500
+GUI_TOAST_UNDO_MS = 6000
+GUI_TOAST_ACTION_GAP_PX = 12
 GUI_TOAST_MARGIN_PX = 24
 GUI_OPEN_LABEL = "Open"
 GUI_REVEAL_LABEL = "Reveal in Finder"
@@ -861,6 +861,8 @@ GUI_FILES_TYPE_RESET_S = 1.0
 GUI_FILES_SHORTCUT = "Ctrl+Alt+6"
 GUI_FILES_REFRESH_TIP = "Refresh files"
 GUI_FILES_REFRESH_KEYS = "Ctrl+R"
+GUI_FILES_TRASH_KEYS = "Ctrl+Backspace"
+GUI_FILES_DELETE_KEYS = ("Ctrl+Alt+Backspace", "Ctrl+Shift+Backspace")
 GUI_FILES_HIDDEN_TIP = "Show hidden files"
 GUI_FILES_GONE = "File no longer exists"
 GUI_FILES_SPIN_MS = 450

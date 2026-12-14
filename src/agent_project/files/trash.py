@@ -60,6 +60,17 @@ def write_sidecar(trash_host: Path, stored: str, original: str) -> None:
     target.write_text(json.dumps(payload) + "\n", encoding="utf-8")
 
 
+def read_original(trash_host: Path, stored: str) -> str:
+    """Where a trashed item came from, or an empty string when nothing is known."""
+    target = trash_host / TRASH_INFO_NAME / f"{stored}.json"
+    try:
+        payload = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    original = payload.get("original") if isinstance(payload, dict) else None
+    return original if isinstance(original, str) else ""
+
+
 def remove_path(path: Path) -> None:
     """Delete a file or folder. A symlink is unlinked, never followed."""
     if path.is_symlink():

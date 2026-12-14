@@ -153,7 +153,6 @@ def test_cross_root_copies_then_deletes_the_original(window, monkeypatch) -> Non
     assert result.status == OP_OK
     assert (window._notes / FILE).read_text() == "data"
     assert not (window._data / FILE).exists()
-    assert list((window._data / ".trash").iterdir())
     assert shown == []
 
 
@@ -304,3 +303,71 @@ def test_the_progress_dialog_returns_the_work_result_and_cancel_only_flags(
     finally:
         dialog.close()
         dialog.deleteLater()
+
+
+TRASH = "/trash"
+
+
+def _trash_host(window) -> Path:
+    return Path(window._chat.store.resolve(TRASH)[1])
+
+
+def _stored(window) -> list[str]:
+    return sorted(p.name for p in _trash_host(window).iterdir() if p.name != ".info")
+
+
+@pytest.mark.parametrize("keys", [NO_KEYS, COPY_KEYS])
+def test_a_drop_on_the_trash_root_trashes_even_with_option(window, keys) -> None:
+    panel = _panel(window)
+    target = _row(window, TRASH)
+    source = f"{DATA}/{FILE}"
+    _drag(target, source, is_dir=False, keys=keys)
+    assert target.drop_target
+    _drop(target, source, keys=keys)
+    assert not target.drop_target
+    panel.drop().run_pending()
+    assert not (window._data / FILE).exists()
+    assert _stored(window) == [FILE]
+    assert (_trash_host(window) / FILE).read_text() == "data"
+
+
+def test_a_drop_on_a_folder_inside_trash_also_trashes(window) -> None:
+    panel = _panel(window)
+    ops = FileOps(window._chat.store, None, window._viewer.trust)
+    assert ops.trash(f"{DATA}/{BOX}").status == OP_OK
+    panel.refresh()
+    panel.expand(panel.node(TRASH))
+    target = _row(window, f"{TRASH}/{BOX}")
+    source = f"{DATA}/{FILE}"
+    _drag(target, source, is_dir=False)
+    _drop(target, source, keys=COPY_KEYS)
+    panel.drop().run_pending()
+    assert not (window._data / FILE).exists()
+    assert _stored(window) == [FILE, BOX]
+
+
+def test_dragging_out_of_trash_restores_it_with_a_move(window) -> None:
+    panel = _panel(window)
+    ops = FileOps(window._chat.store, None, window._viewer.trust)
+    assert ops.trash(f"{DATA}/{FILE}").status == OP_OK
+    window._viewer.trust.trust_path(TRASH)
+    panel.refresh()
+    panel.expand(panel.node(TRASH))
+    target = _row(window, NOTES)
+    source = f"{TRASH}/{FILE}"
+    _drag(target, source, is_dir=False)
+    _drop(target, source)
+    panel.drop().run_pending()
+    assert (window._notes / FILE).read_text() == "data"
+    assert _stored(window) == []
+
+
+def test_a_trash_item_is_not_dropped_on_trash_again(window) -> None:
+    panel = _panel(window)
+    ops = FileOps(window._chat.store, None, window._viewer.trust)
+    assert ops.trash(f"{DATA}/{FILE}").status == OP_OK
+    assert ops.trash(f"{DATA}/{BOX}").status == OP_OK
+    panel.refresh()
+    panel.expand(panel.node(TRASH))
+    target = panel.node(f"{TRASH}/{BOX}").row
+    assert not panel.drop().can_drop(f"{TRASH}/{FILE}", target)

@@ -11,7 +11,7 @@ from PySide6.QtGui import QDragMoveEvent, QDropEvent
 from agent_project.files.tree import Root, parent_virtual
 from agent_project.gui.file_drag import dragged_tree_item
 from agent_project.gui.file_tree_consts import EXPAND_HOVER_MS
-from agent_project.gui.file_tree_menu import root_of
+from agent_project.gui.file_tree_menu import in_trash, root_of
 from agent_project.gui.file_tree_rows import TreeRow
 from agent_project.gui.file_tree_transfer import TreeTransfer
 
@@ -48,13 +48,18 @@ class TreeDrop(QObject):
         row.drag_finished.connect(self.schedule)
 
     def can_drop(self, source: str, target: TreeRow) -> bool:
-        """The drop rules: a folder or root, never itself, a child, or its parent."""
+        """The drop rules: a folder or root, never itself, a child, or its parent.
+
+        Trash items are not dropped onto Trash again.
+        """
         if not target.is_dir:
             return False
         folder = target.virtual
         if folder == source or folder.startswith(f"{source}/"):
             return False
         if parent_virtual(source) == folder:
+            return False
+        if in_trash(source) and in_trash(folder):
             return False
         moved = self._panel.node(source)
         if moved is None or moved.parent_node is None:

@@ -27,10 +27,12 @@ from PySide6.QtWidgets import (
 
 from agent_project.consts import (
     GUI_FILES_CHEVRON_PX,
+    GUI_FILES_DELETE_KEYS,
     GUI_FILES_EMPTY,
     GUI_FILES_INDENT,
     GUI_FILES_PAD,
     GUI_FILES_REFRESH_KEYS,
+    GUI_FILES_TRASH_KEYS,
     GUI_FILES_TYPE_RESET_S,
 )
 from agent_project.files.tree import (
@@ -115,8 +117,30 @@ class FileTreePanel(FolderRedraw, QScrollArea):
         self._refresh_keys = QShortcut(QKeySequence(GUI_FILES_REFRESH_KEYS), self)
         self._refresh_keys.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self._refresh_keys.activated.connect(self.refresh)
+        self._remove_keys = [
+            self._remove_shortcut(GUI_FILES_TRASH_KEYS, self._trash_selected),
+            *(
+                self._remove_shortcut(keys, self._delete_selected)
+                for keys in GUI_FILES_DELETE_KEYS
+            ),
+        ]
         self._folder_changed.connect(self._on_folder_changed)
         folder_changes().subscribe(_relay(weakref.ref(self)))
+
+    def _remove_shortcut(self, keys: str, handler: Callable[[], None]) -> QShortcut:
+        """Only while the tree itself has focus, so a row editor keeps its own keys."""
+        shortcut = QShortcut(QKeySequence(keys), self)
+        shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        shortcut.activated.connect(handler)
+        return shortcut
+
+    def _trash_selected(self) -> None:
+        if self._actions is not None and self._selected is not None:
+            self._actions.trash(self._selected)
+
+    def _delete_selected(self) -> None:
+        if self._actions is not None and self._selected is not None:
+            self._actions.delete(self._selected)
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)

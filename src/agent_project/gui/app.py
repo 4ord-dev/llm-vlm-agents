@@ -488,6 +488,8 @@ class AgenticWindow(DemoSupport, UiPersistence, FileEditing, QWidget):
                 on_trusted=lambda: self._viewer.trust.save(self._chat.settings),
                 hub_source=self._hub_or_none,
                 notice=lambda text: self._toast.show_message(text),
+                notice_action=lambda *args: self._toast.show_action(*args),
+                unsaved_source=lambda: self._unsaved.unsaved(),
             )
         )
 
