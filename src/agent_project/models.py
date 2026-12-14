@@ -132,15 +132,37 @@ class RenameFileArgs(BaseModel):
 
 
 class DeleteFileArgs(BaseModel):
-    """Request delete of a mounted file. Python asks the owner before it runs."""
+    """Request a permanent delete. Python asks the owner before it runs."""
 
     path: str = Field(
         min_length=1,
         max_length=MAX_VIRTUAL_PATH_CHARS,
         description=(
-            "Virtual path of the file to delete, for example /data/notes/draft.md."
+            "Virtual path of a text or image file, or a folder, to delete "
+            "forever. A folder takes its contents with it."
         ),
     )
+
+
+class TrashFileArgs(BaseModel):
+    """Request a move into /trash. Python asks the owner before it runs."""
+
+    path: str = Field(
+        min_length=1,
+        max_length=MAX_VIRTUAL_PATH_CHARS,
+        description=(
+            "Virtual path of a text or image file, or a folder, to move "
+            "into /trash. Recoverable. A folder takes its contents with it."
+        ),
+    )
+
+
+class ListTrashArgs(BaseModel):
+    """Read the names in /trash. No arguments."""
+
+
+class EmptyTrashArgs(BaseModel):
+    """Request emptying /trash. Python asks the owner and names the count."""
 
 
 class ReadClockArgs(BaseModel):

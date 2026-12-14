@@ -21,6 +21,8 @@ WRITE_TOOLS = {
     "create_file",
     "rename_file",
     "delete_file",
+    "trash_file",
+    "empty_trash",
     "run_shell",
     "create_note",
     "update_note",

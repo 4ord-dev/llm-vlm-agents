@@ -27,6 +27,7 @@ from agent_project.consts import (
 )
 from agent_project.devices.constants import TOOL_DEVICE_PORTS, UPDATE_ACTION
 from agent_project.gui.glass_dialog import GlassDialog
+from agent_project.gui.grant_text import grant_what
 
 _ACTION_TEXT = {
     TOOL_DELETE_FILE: "Permanently delete a file from the mounted store.",
@@ -80,7 +81,9 @@ class ConfirmDialog(GlassDialog):
 
 
 def _message(action: str, path: str, goal: str) -> str:
-    what = _ACTION_TEXT.get(action, f"Run the sensitive tool `{action}`.")
+    what = grant_what(action, path) or _ACTION_TEXT.get(
+        action, f"Run the sensitive tool `{action}`."
+    )
     goal_line = goal.strip() or "(no prompt text)"
     return (
         "The agent is asking for a one-time grant.\n\n"

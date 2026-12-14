@@ -25,6 +25,7 @@ from agent_project.consts import (
     TOOL_CREATE_NOTE,
     TOOL_DELETE_FILE,
     TOOL_DESK_MCP_STATUS,
+    TOOL_EMPTY_TRASH,
     TOOL_EXTRACT_FRAMES,
     TOOL_IMAGE_FACTS,
     TOOL_INSPECT_IMAGE,
@@ -32,6 +33,7 @@ from agent_project.consts import (
     TOOL_LIST_MCP_TOOLS,
     TOOL_LIST_NOTES,
     TOOL_LIST_STORE,
+    TOOL_LIST_TRASH,
     TOOL_READ_CALENDAR,
     TOOL_READ_CLOCK,
     TOOL_READ_FILE,
@@ -44,6 +46,7 @@ from agent_project.consts import (
     TOOL_SET_DESK_MCP,
     TOOL_SHOW_INTERACTIVE,
     TOOL_SHOW_WIDGET,
+    TOOL_TRASH_FILE,
     TOOL_UPDATE_MCP_SERVER,
     TOOL_UPDATE_NOTE,
     TOOL_WIDGET_HELP,
@@ -82,6 +85,7 @@ from agent_project.models import (
     CreateNoteArgs,
     DeleteFileArgs,
     DeskMcpStatusArgs,
+    EmptyTrashArgs,
     ExtractFramesArgs,
     ImageFactsArgs,
     InspectImageArgs,
@@ -89,6 +93,7 @@ from agent_project.models import (
     ListMcpToolsArgs,
     ListNotesArgs,
     ListStoreArgs,
+    ListTrashArgs,
     ReadCalendarArgs,
     ReadClockArgs,
     ReadFileArgs,
@@ -101,6 +106,7 @@ from agent_project.models import (
     SetDeskMcpArgs,
     ShowInteractiveArgs,
     ShowWidgetArgs,
+    TrashFileArgs,
     UpdateMcpServerArgs,
     UpdateNoteArgs,
     WidgetHelpArgs,
@@ -132,7 +138,10 @@ from agent_project.widget_help import help_text, load_example
 from agent_project.write_tools import (
     create_file,
     delete_file,
+    empty_trash,
+    list_trash,
     rename_file,
+    trash_file,
     write_text_file,
 )
 
@@ -204,7 +213,33 @@ TOOL_SPECS: list[dict[str, Any]] = [
         DeleteFileArgs,
         name=TOOL_DELETE_FILE,
         description=(
-            "Request delete of a mounted file. Python will ask the owner to confirm."
+            "Request permanent delete of a text or image file, or of a folder "
+            "and everything inside it. Python asks the owner. Nothing is "
+            "deleted until status is ok."
+        ),
+    ),
+    openai.pydantic_function_tool(
+        ListTrashArgs,
+        name=TOOL_LIST_TRASH,
+        description="List files and folders in /trash. Read only. Hides sidecars.",
+    ),
+    openai.pydantic_function_tool(
+        TrashFileArgs,
+        name=TOOL_TRASH_FILE,
+        description=(
+            "Request moving a text or image file, or a folder, into /trash. "
+            "Python asks the owner. Use when the owner says trash, bin, or "
+            "move to trash. Nothing moves until status is ok. The path in "
+            "the result is the location in /trash."
+        ),
+    ),
+    openai.pydantic_function_tool(
+        EmptyTrashArgs,
+        name=TOOL_EMPTY_TRASH,
+        description=(
+            "Request permanent removal of everything in /trash. Python asks "
+            "the owner and the grant names how many items. Nothing is "
+            "removed until status is ok."
         ),
     ),
     openai.pydantic_function_tool(
@@ -465,6 +500,15 @@ def execute_tool(
         if name == TOOL_DELETE_FILE:
             args = _parse_args(DeleteFileArgs, arguments)
             return delete_file(store, args.path, confirm)
+        if name == TOOL_LIST_TRASH:
+            _parse_args(ListTrashArgs, arguments or {})
+            return list_trash(store)
+        if name == TOOL_TRASH_FILE:
+            args = _parse_args(TrashFileArgs, arguments)
+            return trash_file(store, args.path, confirm)
+        if name == TOOL_EMPTY_TRASH:
+            _parse_args(EmptyTrashArgs, arguments or {})
+            return empty_trash(store, confirm)
         if name == TOOL_RUN_SHELL:
             args = _parse_args(RunShellArgs, arguments)
             return run_shell(store, args.command, args.cwd, confirm)

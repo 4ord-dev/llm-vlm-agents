@@ -1,26 +1,40 @@
-"""Create and rename mounted files. Delete stays behind an owner grant."""
+"""Create and rename mounted files. Delete and trash stay behind an owner grant."""
 
+import json
 import shutil
+from pathlib import Path
 
-from agent_project.confirm import ConfirmationGate
+from agent_project.confirm import ConfirmationGate, run_gated
 from agent_project.consts import (
-    ACTION_DELETE,
     ACTION_OVERWRITE,
     BAK_SUFFIX,
+    DELETE_PERMANENT,
     IMAGE_SUFFIXES,
     MAX_FILE_BODY_CHARS,
+    ONE_ITEM,
+    RESULT_TRASHED,
     STATUS_ALREADY_EXISTS,
     STATUS_CONFIRMATION_REQUIRED,
+    STATUS_DENIED,
     STATUS_INVALID,
     STATUS_NOT_FOUND,
     STATUS_OK,
     TEXT_SUFFIXES,
+    TOOL_DELETE_FILE,
+    TOOL_EMPTY_TRASH,
+    TOOL_TRASH_FILE,
+    TRASH_INFO_NAME,
+    TRASH_MANY_SUBJECT,
+    TRASH_MOUNT_VIRTUAL,
+    TRASH_ONE_SUBJECT,
     WRITE_MODE_APPEND,
     WRITE_MODE_REPLACE,
     WRITE_TEXT_SUFFIXES,
 )
+from agent_project.files.ops import OP_DENIED, OP_MISSING, OP_OK, FileOps
 from agent_project.files.save import emit_file_changed
 from agent_project.files.tree import notify_parents
+from agent_project.files.viewer import TrustStore
 from agent_project.mounts import Store, StorePathError
 from agent_project.policy import PolicyState
 from agent_project.results import ToolObservation, observation
@@ -147,31 +161,182 @@ def rename_file(store: Store, path: str, new_path: str) -> ToolObservation:
 
 
 def delete_file(store: Store, path: str, gate: ConfirmationGate) -> ToolObservation:
-    """Delete a mounted file only after Python has a real owner grant."""
+    """Permanently delete a text or image file, or a folder, after a grant."""
+    located = _located(path, store)
+    if isinstance(located, ToolObservation):
+        return located
+    virtual, host = located
+    refused = _acceptable(virtual, host)
+    if refused is not None:
+        return refused
+    return run_gated(
+        TOOL_DELETE_FILE,
+        virtual,
+        gate,
+        lambda: _finish_delete(store, virtual),
+    )
+
+
+def trash_file(store: Store, path: str, gate: ConfirmationGate) -> ToolObservation:
+    """Move a text or image file, or a folder, into /trash after a grant."""
+    located = _located(path, store)
+    if isinstance(located, ToolObservation):
+        return located
+    virtual, host = located
+    refused = _acceptable(virtual, host)
+    if refused is not None:
+        return refused
+    return run_gated(
+        TOOL_TRASH_FILE,
+        virtual,
+        gate,
+        lambda: _finish_trash(store, virtual),
+    )
+
+
+def list_trash(store: Store) -> ToolObservation:
+    """Read /trash. The sidecar folder is not listed."""
     try:
-        virtual, host = store.resolve(path)
+        _virtual, host = store.resolve(TRASH_MOUNT_VIRTUAL)
+    except StorePathError as error:
+        return observation(STATUS_INVALID, str(error))
+    items: list[dict[str, str | bool]] = []
+    if host.is_dir() and not host.is_symlink():
+        for child in sorted(host.iterdir(), key=lambda item: item.name.casefold()):
+            if child.name == TRASH_INFO_NAME:
+                continue
+            items.append(
+                {
+                    "name": child.name,
+                    "path": f"{TRASH_MOUNT_VIRTUAL}/{child.name}",
+                    "is_dir": child.is_dir() and not child.is_symlink(),
+                }
+            )
+    return observation(
+        STATUS_OK,
+        "Trash listing.",
+        virtual_path=TRASH_MOUNT_VIRTUAL,
+        items=items,
+        count=len(items),
+    )
+
+
+def empty_trash(store: Store, gate: ConfirmationGate) -> ToolObservation:
+    """Permanently empty /trash. The grant names how many items will go."""
+    listing = list_trash(store)
+    if listing.status != STATUS_OK:
+        return listing
+    count = _listed_count(listing)
+    subject = _count_subject(count)
+    return run_gated(
+        TOOL_EMPTY_TRASH,
+        subject,
+        gate,
+        lambda: _finish_empty(store, subject),
+    )
+
+
+def _located(path: str, store: Store) -> tuple[str, Path] | ToolObservation:
+    try:
+        return store.resolve(path)
     except StorePathError as error:
         return observation(STATUS_INVALID, str(error))
 
-    if not host.is_file():
-        return observation(
-            STATUS_NOT_FOUND, "That file is not in the store.", virtual_path=virtual
-        )
-    suffix = host.suffix.lower()
-    if suffix not in TEXT_SUFFIXES and suffix not in IMAGE_SUFFIXES:
+
+def _acceptable(virtual: str, host: Path) -> ToolObservation | None:
+    if host.is_symlink():
         return observation(
             STATUS_INVALID,
-            "Only mounted text or image files may be deleted.",
+            "That path is a link.",
             virtual_path=virtual,
         )
-    if not gate.is_granted(ACTION_DELETE, virtual):
+    if host.is_dir():
+        return None
+    if not host.is_file():
         return observation(
-            STATUS_CONFIRMATION_REQUIRED,
-            "Python blocked this delete until the owner confirms.",
+            STATUS_NOT_FOUND,
+            "That file is not in the store.",
             virtual_path=virtual,
         )
+    suffix = host.suffix.lower()
+    if suffix in TEXT_SUFFIXES or suffix in IMAGE_SUFFIXES:
+        return None
+    return observation(
+        STATUS_INVALID,
+        "Only a text or image file, or a folder, can be removed.",
+        virtual_path=virtual,
+    )
 
-    host.unlink()
-    gate.deny(ACTION_DELETE, virtual)
-    notify_parents(virtual)
-    return observation(STATUS_OK, "File deleted.", virtual_path=virtual)
+
+def _trusted(store: Store, virtual: str) -> FileOps:
+    trust = TrustStore()
+    trust.trust_file(virtual)
+    return FileOps(store, None, trust)
+
+
+def _finish_delete(store: Store, virtual: str) -> ToolObservation:
+    result = _trusted(store, virtual).delete(virtual)
+    return _from_op(
+        result,
+        "Permanently deleted.",
+        result_code=DELETE_PERMANENT,
+    )
+
+
+def _finish_trash(store: Store, virtual: str) -> ToolObservation:
+    result = _trusted(store, virtual).trash(virtual)
+    return _from_op(
+        result,
+        "Moved to Trash.",
+        result_code=RESULT_TRASHED,
+        trash=result.path,
+    )
+
+
+def _finish_empty(store: Store, subject: str) -> ToolObservation:
+    result = FileOps(store).empty_trash()
+    done = _from_op(result, "Trash emptied.", result_code=DELETE_PERMANENT)
+    if done.status != STATUS_OK:
+        return done
+    return observation(
+        STATUS_OK,
+        "Trash emptied.",
+        virtual_path=TRASH_MOUNT_VIRTUAL,
+        result=DELETE_PERMANENT,
+        count=result.count,
+        subject=subject,
+    )
+
+
+def _from_op(
+    result: object, message: str, *, result_code: str, trash: str = ""
+) -> ToolObservation:
+    status = getattr(result, "status", "")
+    path = str(getattr(result, "path", "") or "")
+    detail = str(getattr(result, "message", "") or "")
+    if status in (OP_OK, DELETE_PERMANENT):
+        extra: dict[str, str] = {"result": result_code}
+        if trash:
+            extra["trash"] = trash
+        return observation(STATUS_OK, message, virtual_path=path or None, **extra)
+    if status == OP_DENIED:
+        return observation(STATUS_DENIED, detail, virtual_path=path or None)
+    if status == OP_MISSING:
+        return observation(STATUS_NOT_FOUND, detail, virtual_path=path or None)
+    return observation(
+        STATUS_INVALID, detail or "That could not be done.", virtual_path=path or None
+    )
+
+
+def _count_subject(count: int) -> str:
+    if count == ONE_ITEM:
+        return TRASH_ONE_SUBJECT
+    return TRASH_MANY_SUBJECT.format(count=count)
+
+
+def _listed_count(listing: ToolObservation) -> int:
+    payload = json.loads(listing.text)
+    count = payload.get("count")
+    if isinstance(count, int):
+        return count
+    return 0

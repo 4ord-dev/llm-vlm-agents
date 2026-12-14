@@ -27,6 +27,7 @@ from agent_project.gui.grant_text import (
     GRANT_TITLE,
     GRANT_TOOL_LABEL,
     GRANT_WHAT_LABEL,
+    grant_what,
 )
 from agent_project.gui.theme import TOKENS
 
@@ -73,7 +74,9 @@ class GrantCard(QWidget):
         title = QLabel(GRANT_TITLE)
         title.setObjectName("section-title")
         layout.addWidget(title)
-        what = _ACTION_TEXT.get(action, f"Run the sensitive tool `{action}`.")
+        what = grant_what(action, subject) or _ACTION_TEXT.get(
+            action, f"Run the sensitive tool `{action}`."
+        )
         subject_label = _SUBJECT_LABEL.get(action, _DEFAULT_SUBJECT_LABEL)
         layout.addWidget(_field(GRANT_WHAT_LABEL, what))
         layout.addWidget(_field(GRANT_TOOL_LABEL, action))

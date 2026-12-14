@@ -31,11 +31,13 @@ from agent_project.consts import (
     TOOL_CREATE_SPREADSHEET,
     TOOL_DELETE_FILE,
     TOOL_EDIT_DOCUMENT,
+    TOOL_EMPTY_TRASH,
     TOOL_PRINT_DOCUMENT,
     TOOL_REMOVE_MCP_SERVER,
     TOOL_REMOVE_NOTE,
     TOOL_RUN_SHELL,
     TOOL_SET_DESK_MCP,
+    TOOL_TRASH_FILE,
     TOOL_UPDATE_MCP_SERVER,
     TOOL_UPDATE_NOTE,
     TOOL_WRITE_CELLS,
@@ -124,6 +126,27 @@ CASES = [
         FILE_PATH,
         _make_file,
         lambda store, _calls: not Path(store.resolve(FILE_PATH)[1]).exists(),
+    ),
+    Case(
+        TOOL_TRASH_FILE,
+        {"path": "/data/trash-me.md"},
+        "/data/trash-me.md",
+        lambda store: (store.resolve("/data")[1] / "trash-me.md").write_text(
+            "keep\n", encoding="utf-8"
+        ),
+        lambda store, _calls: (
+            not Path(store.resolve("/data/trash-me.md")[1]).exists()
+            and Path(store.resolve("/trash/trash-me.md")[1]).is_file()
+        ),
+    ),
+    Case(
+        TOOL_EMPTY_TRASH,
+        {},
+        "1 item",
+        lambda store: (store.resolve("/trash")[1] / "old.txt").write_text(
+            "old\n", encoding="utf-8"
+        ),
+        lambda store, _calls: not any(Path(store.resolve("/trash")[1]).iterdir()),
     ),
     Case(
         TOOL_WRITE_TEXT_FILE,

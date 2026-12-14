@@ -74,7 +74,14 @@ from agent_project.store_tools import list_store, read_file, search_store
 from agent_project.time_tools import read_calendar, read_clock
 from agent_project.tools import execute_tool
 from agent_project.widget_check import format_errors, validate_spec
-from agent_project.write_tools import create_file, delete_file, rename_file
+from agent_project.write_tools import (
+    create_file,
+    delete_file,
+    empty_trash,
+    list_trash,
+    rename_file,
+    trash_file,
+)
 
 
 def make_mcp_server(
@@ -115,8 +122,20 @@ def make_mcp_server(
         return rename_file(mounted, path, new_path).text
 
     def delete_file_tool(path: str) -> str:
-        """Sensitive: delete a mounted file after a real Python grant."""
+        """Sensitive: permanently delete a file or folder after a grant."""
         return delete_file(mounted, path, confirm).text
+
+    def list_trash_tool() -> str:
+        """Read-only: list files and folders in /trash."""
+        return list_trash(mounted).text
+
+    def trash_file_tool(path: str) -> str:
+        """Sensitive: move a file or folder to /trash after a grant."""
+        return trash_file(mounted, path, confirm).text
+
+    def empty_trash_tool() -> str:
+        """Sensitive: permanently empty /trash after a grant."""
+        return empty_trash(mounted, confirm).text
 
     def run_shell_tool(command: str, cwd: str = DEFAULT_MOUNT_VIRTUAL) -> str:
         """Run one allowed program in a mounted folder; others need a grant."""
@@ -336,6 +355,9 @@ def make_mcp_server(
         "create_file": create_file_tool,
         "rename_file": rename_file_tool,
         "delete_file": delete_file_tool,
+        "list_trash": list_trash_tool,
+        "trash_file": trash_file_tool,
+        "empty_trash": empty_trash_tool,
         "run_shell": run_shell_tool,
         "read_clock": read_clock_tool,
         "read_calendar": read_calendar_tool,

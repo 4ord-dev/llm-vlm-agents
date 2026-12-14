@@ -116,9 +116,14 @@ Owner notes live only in /notes: list_notes, read_note, create_note
 (kind quick, labeled, datetime, checklist, or other), update_note, remove_note.
 create_file writes a new text file at a virtual path. rename_file moves a file
 to a new virtual path. Do not use /data/notes for owner notes.
-delete_file and remove_note are only requests. Python asks the owner. If status
-is confirmation_required, do not claim the user confirmed. Choose another tool
-or wait. desk_mcp_status and set_desk_mcp turn the local desk MCP server on
+delete_file, trash_file, empty_trash and remove_note are only requests.
+Python asks the owner. If status is not ok, do not claim a trash or delete
+happened.
+When the owner says delete/remove, use delete_file.
+When the owner says trash/bin/move to trash, use trash_file.
+If the owner says only 'get rid of' and the item matters,
+prefer trash_file and say so.
+desk_mcp_status and set_desk_mcp turn the local desk MCP server on
 or off. list_mcp_servers, list_mcp_tools, and call_mcp_tool use configured MCP
 servers. add_mcp_server, update_mcp_server, and remove_mcp_server change
 unlocked servers. check_mcp_server reports whether a server is up.

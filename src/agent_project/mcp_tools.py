@@ -46,8 +46,15 @@ MCP_TOOLS: tuple[McpTool, ...] = tuple(
     [
         *_tools(
             GROUP_FILES,
-            ("list_store", "search_store", "read_file"),
-            ("create_file", "rename_file", "delete_file", "run_shell"),
+            ("list_store", "search_store", "read_file", "list_trash"),
+            (
+                "create_file",
+                "rename_file",
+                "delete_file",
+                "trash_file",
+                "empty_trash",
+                "run_shell",
+            ),
         ),
         *_tools(
             GROUP_NOTES,
