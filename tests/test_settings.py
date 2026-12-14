@@ -180,7 +180,11 @@ def test_saved_and_env_mounts_skip_reserved_names(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     fallback = load_settings(env_path=empty / ".env", project_root=empty)
-    assert [item.virtual for item in fallback.mounts] == ["/data", "/notes"]
+    assert [item.virtual for item in fallback.mounts] == [
+        "/data",
+        "/notes",
+        "/trash",
+    ]
     assert fallback.mount_notice == "Skipped mount /bluetooth: reserved for devices."
 
 

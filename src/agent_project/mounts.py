@@ -11,6 +11,8 @@ from agent_project.consts import (
     NOTES_DIR_NAME,
     NOTES_MOUNT_VIRTUAL,
     RESERVED_VIRTUAL_ROOTS,
+    TRASH_DIR_NAME,
+    TRASH_MOUNT_VIRTUAL,
 )
 
 
@@ -161,13 +163,20 @@ class Store:
 
 
 def default_store(project_root: Path | None = None) -> Store:
-    """Map this repository's data folder to /data and notes/ to /notes."""
+    """Map data, notes, and trash onto /data, /notes, and /trash."""
     root = project_root or Path.cwd()
     notes_host = root / NOTES_DIR_NAME
     notes_host.mkdir(parents=True, exist_ok=True)
-    return Store(
+    trash = root / TRASH_DIR_NAME
+    trash.mkdir(parents=True, exist_ok=True)
+    store = Store(
         [
             Mount(DEFAULT_MOUNT_VIRTUAL, root / DEFAULT_MOUNT_HOST_NAME),
             Mount(NOTES_MOUNT_VIRTUAL, notes_host),
+            Mount(TRASH_MOUNT_VIRTUAL, trash),
         ]
     )
+    from agent_project.files.trash import migrate_legacy_trash
+
+    migrate_legacy_trash(store)
+    return store

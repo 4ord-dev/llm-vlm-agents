@@ -7,7 +7,9 @@ from agent_project.consts import (
     APP_NAME,
     DEFAULT_MOUNT_VIRTUAL,
     NOTES_MOUNT_VIRTUAL,
+    TRASH_MOUNT_VIRTUAL,
 )
+from agent_project.files.trash import migrate_legacy_trash
 from agent_project.mounts import Mount, Store
 from agent_project.paths import (
     catalog_file,
@@ -16,6 +18,7 @@ from agent_project.paths import (
     global_home,
     notes_host,
     sessions_root,
+    trash_host,
 )
 
 
@@ -43,12 +46,15 @@ class RuntimeScope:
         mounts = [
             Mount(DEFAULT_MOUNT_VIRTUAL, data_host(self.management_root)),
             Mount(NOTES_MOUNT_VIRTUAL, notes_host(self.management_root)),
+            Mount(TRASH_MOUNT_VIRTUAL, trash_host(self.management_root)),
             *self.extra_mounts,
         ]
         hidden = [item.resolve() for item in self.hidden_roots]
         if self.workspace_dir is not None:
             hidden.append((self.workspace_dir / ".agentic").resolve())
-        return Store(mounts, hidden_roots=hidden)
+        store = Store(mounts, hidden_roots=hidden)
+        migrate_legacy_trash(store)
+        return store
 
 
 def global_scope() -> RuntimeScope:

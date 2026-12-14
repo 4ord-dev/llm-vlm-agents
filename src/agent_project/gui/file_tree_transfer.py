@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from agent_project.consts import DELETE_PERMANENT
 from agent_project.files.ops import (
     CANCELLED_MESSAGE,
     OP_CANCELLED,
@@ -173,7 +174,7 @@ class TreeTransfer:
         if cancel.is_set():
             return OpResult(OP_CANCELLED, TEXT_KEPT_ORIGINAL, source)
         removed = self._runner.run(lambda _choice: ops.delete(source))
-        if removed.status == OP_OK:
+        if removed.status in (OP_OK, DELETE_PERMANENT):
             return copied
         return removed
 

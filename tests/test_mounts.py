@@ -41,6 +41,7 @@ def test_default_store_mounts_data_and_notes(tmp_path: Path) -> None:
     store = default_store(tmp_path)
     assert "/data" in store.virtual_roots
     assert "/notes" in store.virtual_roots
+    assert "/trash" in store.virtual_roots
     virtual, host = store.resolve("/notes")
     assert virtual == "/notes"
     assert host.is_dir()

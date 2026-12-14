@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
-from agent_project.consts import SECTION_FILES
+from agent_project.consts import DELETE_PERMANENT, SECTION_FILES
 from agent_project.files.ops import OP_OK, FileOps
 from agent_project.files.viewer import MODE_EDITING
 from agent_project.gui.unsaved_dock import DOCK_DELETED
@@ -83,7 +83,7 @@ def test_deleting_an_unsaved_open_file_keeps_it_marked(make_window):
     _edit(window, virtual)
     ops = FileOps(window._chat.store, None, window._viewer.trust)
     removed = ops.delete(virtual)
-    assert removed.status == OP_OK
+    assert removed.status == DELETE_PERMANENT
     assert window._viewer_shown
     items = window._unsaved_dock.items()
     assert [item.virtual for item in items] == [virtual]

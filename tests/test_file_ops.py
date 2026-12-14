@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from agent_project.consts import DELETE_PERMANENT
 from agent_project.devices.backends.mock import VIRTUAL_NAME, MockBackend
 from agent_project.devices.constants import CMD_COPY, MOCK_CODE
 from agent_project.devices.hub import DeviceHub
@@ -124,24 +125,14 @@ def test_a_name_that_exists_asks_then_keeps_or_replaces(
     assert (host / "inbox.md").read_bytes() == b""
 
 
-def test_delete_moves_into_a_hidden_trash(store: Store, tmp_path: Path) -> None:
+def test_delete_removes_the_bytes(store: Store, tmp_path: Path) -> None:
     ops, _trust = _ops(store)
     host = tmp_path / "data"
     (host / "gone.txt").write_text("keep me", encoding="utf-8")
     removed = ops.delete("/data/gone.txt")
-    assert removed.status == OP_OK
-    assert "/.trash/" in removed.path
+    assert removed.status == DELETE_PERMANENT
     assert not (host / "gone.txt").exists()
-    trash = host / ".trash"
-    kept = list(trash.iterdir())
-    assert len(kept) == 1
-    assert kept[0].read_text(encoding="utf-8") == "keep me"
-    tree = FileTree(store)
-    names = [entry.name for entry in tree.list_children("/data")]
-    assert ".trash" not in names
-    tree.set_show_hidden(True)
-    shown = [entry.name for entry in tree.list_children("/data")]
-    assert ".trash" in shown
+    assert not (tmp_path / "trash" / "gone.txt").exists()
 
 
 def test_untrusted_paths_do_not_write(store: Store, tmp_path: Path) -> None:
@@ -203,19 +194,13 @@ def test_remote_create_rename_copy_and_trash(store: Store, hub: DeviceHub) -> No
     assert hub.backend.files["/home/box/letter.txt"] == "hello from the phone"
     assert "/home/letter.txt" in hub.backend.files
     body = hub.backend.files["/home/evil.txt"]
-    removed = ops.delete(f"{HOME}/evil.txt")
+    removed = ops.trash(f"{HOME}/evil.txt")
     assert removed.status == OP_OK
     assert "/home/evil.txt" not in hub.backend.files
-    trashed = [
-        key
-        for key in hub.backend.files
-        if key.startswith("/home/.trash/") and key.endswith("-evil.txt")
-    ]
-    assert trashed
-    assert hub.backend.files[trashed[0]] == body
+    assert (store.resolve("/trash")[1] / "evil.txt").read_text(encoding="utf-8") == body
     tree = FileTree(store, hub)
     names = [entry.name for entry in tree.list_children(HOME)]
-    assert ".trash" not in names
+    assert "evil.txt" not in names
 
 
 def test_a_device_without_copy_and_an_offline_device(
@@ -265,6 +250,6 @@ def test_a_rename_moves_the_path_and_an_exact_trust(
     assert copied.status == OP_OK
     assert moved == [("/data/inbox.md", "/data/letter.md")]
     deleted = ops.delete("/data/letter.md")
-    assert deleted.status == OP_OK
+    assert deleted.status == DELETE_PERMANENT
     assert removed == ["/data/letter.md"]
     assert content == []

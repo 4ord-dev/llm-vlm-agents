@@ -67,7 +67,15 @@ def store(tmp_path: Path) -> Store:
     write_png(host / "screen.png")
     notes = tmp_path / "notes"
     notes.mkdir()
-    return Store([Mount("/data", host), Mount("/notes", notes)])
+    trash = tmp_path / "trash"
+    trash.mkdir()
+    return Store(
+        [
+            Mount("/data", host),
+            Mount("/notes", notes),
+            Mount("/trash", trash),
+        ]
+    )
 
 
 class OwnerSaysYes(ConfirmationGate):

@@ -38,7 +38,8 @@ def test_local_roots_and_folders_first(store: Store, tmp_path: Path) -> None:
     (host / "Banana.txt").write_text("b", encoding="utf-8")
     tree = FileTree(store)
     roots = tree.list_roots()
-    assert [root.virtual for root in roots] == ["/data", "/notes"]
+    assert [root.virtual for root in roots] == ["/data", "/notes", "/trash"]
+    assert roots[-1].label == "Trash"
     assert all(root.kind == KIND_LOCAL and root.online for root in roots)
     names = [entry.name for entry in tree.list_children("/data")]
     assert names[:2] == ["docs", "Zebra"]

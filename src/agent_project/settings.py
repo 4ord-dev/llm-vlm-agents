@@ -32,6 +32,8 @@ from agent_project.consts import (
     RESERVED_VIRTUAL_ROOTS,
     TRANSLUCENCY_AUTO,
     TRANSLUCENCY_OFF,
+    TRASH_DIR_NAME,
+    TRASH_MOUNT_VIRTUAL,
 )
 from agent_project.devices.constants import LEVEL_DEFAULT
 from agent_project.llm import ModelProfile, OpenAICompatClient
@@ -290,7 +292,11 @@ def store_from_settings(settings: AppSettings) -> Store:
         mounts.append(Mount(item.virtual, host))
         if item.virtual in RESERVED_VIRTUAL_ROOTS:
             hidden.append(host.resolve().parent)
-    return Store(mounts, hidden_roots=hidden)
+    store = Store(mounts, hidden_roots=hidden)
+    from agent_project.files.trash import migrate_legacy_trash
+
+    migrate_legacy_trash(store)
+    return store
 
 
 def add_mount(settings: AppSettings, virtual: str, host: str) -> str | None:
@@ -391,11 +397,14 @@ def _without_reserved(entries: list[MountEntry]) -> tuple[list[MountEntry], str]
 def _default_mounts(root: Path) -> list[MountEntry]:
     data = root / DEFAULT_MOUNT_HOST_NAME
     notes = root / NOTES_DIR_NAME
+    trash = root / TRASH_DIR_NAME
     data.mkdir(parents=True, exist_ok=True)
     notes.mkdir(parents=True, exist_ok=True)
+    trash.mkdir(parents=True, exist_ok=True)
     return [
         MountEntry(DEFAULT_MOUNT_VIRTUAL, str(data.resolve()), False),
         MountEntry(NOTES_MOUNT_VIRTUAL, str(notes.resolve()), False),
+        MountEntry(TRASH_MOUNT_VIRTUAL, str(trash.resolve()), False),
     ]
 
 

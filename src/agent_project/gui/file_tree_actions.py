@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import shiboken6
 from PySide6.QtWidgets import QApplication
 
+from agent_project.consts import DELETE_PERMANENT
 from agent_project.devices.hub import DeviceHub
 from agent_project.files.ops import (
     OP_CANCELLED,
@@ -197,7 +198,7 @@ class TreeActions:
         result = self.runner.run(lambda _choice: ops.delete(row.virtual))
         if result.status == OP_CANCELLED:
             return
-        if result.status != OP_OK:
+        if result.status not in (OP_OK, DELETE_PERMANENT):
             self._services.notice(result.message or FAILED_MESSAGE)
             return
         self._select(parent_virtual(row.virtual))

@@ -1,16 +1,22 @@
-"""Create, rename, move, copy, and trash files on virtual paths.
+"""Create, rename, move, copy, trash, and permanently delete virtual paths.
 
 Trust here is the viewer's trust. It does not grant the agent anything.
-A delete moves the item into `.trash` under the same virtual root.
+Trash moves an item into `/trash`. Delete unlinks it.
 """
 
 from __future__ import annotations
 
+import base64
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
+from agent_project.consts import (
+    DELETE_PERMANENT,
+    TRASH_INFO_NAME,
+    TRASH_MOUNT_VIRTUAL,
+)
 from agent_project.devices.backends.base import BackendError
 from agent_project.devices.constants import (
     CMD_COPY,
@@ -18,17 +24,25 @@ from agent_project.devices.constants import (
     CMD_LIST_DIR,
     CMD_MKDIR,
     CMD_MOVE,
+    CMD_READ_FILE,
     CMD_WRITE_FILE,
+    READ_ENCODING_BASE64,
 )
 from agent_project.devices.hub import DeviceHub
 from agent_project.devices.namespace import show_path
 from agent_project.files.save import emit_path_moved, emit_path_removed
+from agent_project.files.trash import (
+    empty_trash_host,
+    remove_path,
+    unique_trash_name,
+    write_sidecar,
+)
 from agent_project.files.tree import (
     KIND_DEVICE,
     KIND_LOCAL,
-    TRASH_NAME,
     FileTree,
     Location,
+    emit_folder_changed,
     is_denied_path,
     notify_parents,
 )
@@ -63,7 +77,9 @@ UNSUPPORTED_MESSAGE = "This device cannot do that."
 CANCELLED_MESSAGE = "Cancelled."
 COPY_WORD = " copy"
 COPY_NEXT = 2
-TRASH_TIME = "%Y%m%d-%H%M%S"
+ALREADY_TRASHED = "That item is already in Trash."
+TRASH_SEALED = "Nothing new can be created in Trash."
+TRASH_MISSING = "Trash is not mounted."
 _DOT = "."
 _DOTDOT = ".."
 _CHOICES = (CHOICE_REPLACE, CHOICE_KEEP, CHOICE_CANCEL)
@@ -77,6 +93,7 @@ class OpResult:
     message: str
     path: str = ""
     paths: tuple[str, ...] = ()
+    count: int = 0
 
 
 class FileOps:
@@ -115,8 +132,38 @@ class FileOps:
         parent, _slash, _old = self._clean(virtual).rpartition("/")
         return self._place(virtual, parent or "/", new_name, choice, moving=True)
 
+    def trash(
+        self, virtual: str, should_stop: Callable[[], bool] | None = None
+    ) -> OpResult:
+        """Move the item into `/trash`. A device copy is deleted only after it lands."""
+        stop = should_stop or (lambda: False)
+        offline = self._guard(virtual)
+        if offline is not None:
+            return offline
+        source = self._existing(virtual)
+        if source is not None:
+            return source
+        cleaned = self._clean(virtual)
+        if self._under_trash(cleaned):
+            return OpResult(OP_INVALID, ALREADY_TRASHED, cleaned)
+        blocked = self._writable(cleaned)
+        if blocked is not None:
+            return blocked
+        trust = self._needs_trust((cleaned,))
+        if trust is not None:
+            return trust
+        if stop():
+            return OpResult(OP_CANCELLED, CANCELLED_MESSAGE, cleaned)
+        _parent, _slash, name = cleaned.rpartition("/")
+        parked = self._park(cleaned, name, stop)
+        if isinstance(parked, OpResult):
+            return parked
+        emit_path_removed(cleaned)
+        notify_parents(cleaned, parked)
+        return OpResult(OP_OK, "", parked)
+
     def delete(self, virtual: str) -> OpResult:
-        """Move the item into `.trash` on the same root. Nothing is unlinked."""
+        """Permanently remove the item. Bytes are not kept."""
         offline = self._guard(virtual)
         if offline is not None:
             return offline
@@ -130,20 +177,22 @@ class FileOps:
         trust = self._needs_trust((cleaned,))
         if trust is not None:
             return trust
-        _parent, _slash, name = cleaned.rpartition("/")
-        root = self._root_of(cleaned)
-        trash = f"{root}/{TRASH_NAME}"
-        dest_name = self._trash_name(trash, name)
-        destination = f"{trash}/{dest_name}"
-        made = self._ensure_trash(trash)
-        if made is not None:
-            return made
-        moved = self._relocate(cleaned, destination, replacing=False)
-        if moved is not None:
-            return moved
+        removed = self._destroy(cleaned)
+        if removed is not None:
+            return removed
         emit_path_removed(cleaned)
-        notify_parents(cleaned, destination)
-        return OpResult(OP_OK, "", destination)
+        notify_parents(cleaned)
+        return OpResult(DELETE_PERMANENT, "", cleaned)
+
+    def empty_trash(self) -> OpResult:
+        """Permanently remove everything in `/trash`. Returns how many items went."""
+        try:
+            _virtual, host = self._store.resolve(TRASH_MOUNT_VIRTUAL)
+        except StorePathError:
+            return OpResult(OP_INVALID, TRASH_MISSING, TRASH_MOUNT_VIRTUAL)
+        count = empty_trash_host(host)
+        emit_folder_changed(TRASH_MOUNT_VIRTUAL)
+        return OpResult(DELETE_PERMANENT, "", TRASH_MOUNT_VIRTUAL, count=count)
 
     def move(self, src: str, dest_folder: str, choice: str = "") -> OpResult:
         """Move `src` into `dest_folder`, keeping its name."""
@@ -165,6 +214,8 @@ class FileOps:
         parent = self._folder(folder)
         if isinstance(parent, OpResult):
             return parent
+        if self._under_trash(parent):
+            return OpResult(OP_INVALID, TRASH_SEALED, parent)
         target = f"{parent}/{name}"
         denied = self._refuse_denied(target)
         if denied is not None:
@@ -196,6 +247,14 @@ class FileOps:
         source = self._existing(src)
         if source is not None:
             return source
+        try:
+            dest_clean = self._clean(dest_folder)
+        except StorePathError as error:
+            return OpResult(OP_INVALID, str(error))
+        if self._under_trash(dest_clean):
+            if moving:
+                return self.trash(src)
+            return OpResult(OP_INVALID, TRASH_SEALED, dest_clean)
         parent = self._folder(dest_folder)
         if isinstance(parent, OpResult):
             return parent
@@ -539,19 +598,150 @@ class FileOps:
             return OpResult(OP_ERROR, error.strerror or str(error))
         return None
 
-    def _ensure_trash(self, trash: str) -> OpResult | None:
-        if self._is_dir(trash):
-            return None
-        return self._make_dir(trash)
+    def _under_trash(self, virtual: str) -> bool:
+        cleaned = self._clean(virtual)
+        return cleaned == TRASH_MOUNT_VIRTUAL or cleaned.startswith(
+            f"{TRASH_MOUNT_VIRTUAL}/"
+        )
 
-    def _trash_name(self, trash: str, name: str) -> str:
-        stamp = datetime.now().strftime(TRASH_TIME)
-        candidate = f"{stamp}-{name}"
-        number = COPY_NEXT
-        while self._exists(f"{trash}/{candidate}"):
-            candidate = f"{stamp}-{number}-{name}"
-            number += 1
-        return candidate
+    def _trash_host(self) -> Path | OpResult:
+        try:
+            _virtual, host = self._store.resolve(TRASH_MOUNT_VIRTUAL)
+        except StorePathError:
+            return OpResult(OP_INVALID, TRASH_MISSING, TRASH_MOUNT_VIRTUAL)
+        host.mkdir(parents=True, exist_ok=True)
+        return host
+
+    def _park(
+        self, cleaned: str, name: str, stop: Callable[[], bool]
+    ) -> str | OpResult:
+        host = self._trash_host()
+        if isinstance(host, OpResult):
+            return host
+        taken = {
+            item.name for item in host.iterdir() if item.name != TRASH_INFO_NAME
+        }
+        stored = unique_trash_name(name, taken)
+        destination = f"{TRASH_MOUNT_VIRTUAL}/{stored}"
+        target = host / stored
+        located = self._locate(cleaned)
+        if isinstance(located, OpResult):
+            return located
+        if located.kind == KIND_LOCAL:
+            failed = self._local_move(Path(located.host), target, False)
+            if failed is not None:
+                return failed
+            write_sidecar(host, stored, cleaned)
+            return destination
+        failed = self._copy_device(located, target)
+        if failed is not None:
+            remove_path(target)
+            return failed
+        if stop():
+            remove_path(target)
+            return OpResult(OP_CANCELLED, CANCELLED_MESSAGE, cleaned)
+        removed = self._remote_remove(located)
+        if removed is not None:
+            remove_path(target)
+            return removed
+        write_sidecar(host, stored, cleaned)
+        return destination
+
+    def _copy_device(self, location: Location, dest: Path) -> OpResult | None:
+        if self._remote_kind(location, want_dir=True):
+            try:
+                dest.mkdir(parents=True, exist_ok=True)
+            except OSError as error:
+                return OpResult(OP_ERROR, error.strerror or str(error))
+            children = self._device_children(location)
+            if isinstance(children, OpResult):
+                return children
+            for child_name, _is_dir in children:
+                companion = f"{location.companion.rstrip('/')}/{child_name}"
+                child = Location(KIND_DEVICE, "", location.device_id, companion)
+                failed = self._copy_device(child, dest / child_name)
+                if failed is not None:
+                    return failed
+            return None
+        payload = self._read_device_bytes(location)
+        if isinstance(payload, OpResult):
+            return payload
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(payload)
+        except OSError as error:
+            return OpResult(OP_ERROR, error.strerror or str(error))
+        return None
+
+    def _device_children(
+        self, location: Location
+    ) -> list[tuple[str, bool]] | OpResult:
+        if self._hub is None:
+            return OpResult(OP_OFFLINE, OFFLINE_MESSAGE)
+        try:
+            reply = self._hub.send(
+                location.device_id,
+                CMD_LIST_DIR,
+                {"path": location.companion or "/"},
+            )
+        except BackendError as error:
+            return OpResult(OP_ERROR, str(error), location.companion)
+        entries = reply.get("entries") if isinstance(reply, dict) else None
+        if not isinstance(entries, list):
+            return OpResult(OP_ERROR, MISSING_MESSAGE, location.companion)
+        children: list[tuple[str, bool]] = []
+        for item in entries:
+            item_name, is_dir = _entry_name(item)
+            if not item_name or is_denied_path(f"/{item_name}"):
+                continue
+            children.append((item_name, is_dir))
+        return children
+
+    def _read_device_bytes(self, location: Location) -> bytes | OpResult:
+        if self._hub is None:
+            return OpResult(OP_OFFLINE, OFFLINE_MESSAGE)
+        try:
+            reply = self._hub.send(
+                location.device_id,
+                CMD_READ_FILE,
+                {"path": location.companion},
+            )
+        except BackendError as error:
+            if "not text" not in str(error).casefold():
+                return OpResult(OP_ERROR, str(error), location.companion)
+            try:
+                reply = self._hub.send(
+                    location.device_id,
+                    CMD_READ_FILE,
+                    {
+                        "path": location.companion,
+                        "encoding": READ_ENCODING_BASE64,
+                    },
+                )
+            except BackendError as again:
+                return OpResult(OP_ERROR, str(again), location.companion)
+        if not isinstance(reply, dict):
+            return OpResult(OP_ERROR, MISSING_MESSAGE, location.companion)
+        if reply.get("encoding") == READ_ENCODING_BASE64:
+            try:
+                return base64.b64decode(str(reply.get("data") or ""))
+            except ValueError:
+                return OpResult(OP_ERROR, MISSING_MESSAGE, location.companion)
+        if "text" in reply:
+            return str(reply["text"]).encode("utf-8")
+        return OpResult(OP_ERROR, MISSING_MESSAGE, location.companion)
+
+    def _destroy(self, virtual: str) -> OpResult | None:
+        location = self._locate(virtual)
+        if isinstance(location, OpResult):
+            return location
+        if location.kind == KIND_LOCAL:
+            try:
+                remove_path(Path(location.host))
+            except OSError as error:
+                return OpResult(OP_ERROR, error.strerror or str(error), virtual)
+            return None
+        return self._remote_remove(location)
 
     def _spare(self, target: str) -> str:
         parent, _slash, name = target.rpartition("/")

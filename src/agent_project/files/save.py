@@ -117,7 +117,7 @@ class PathMoves:
 
 
 class PathRemovals:
-    """Listeners for a tree delete. The bytes sit in `.trash`; the old path is gone."""
+    """Listeners for a path that left its folder."""
 
     def __init__(self) -> None:
         self._listeners: list[Callable[[str], None]] = []

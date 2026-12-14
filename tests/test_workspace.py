@@ -23,6 +23,7 @@ from agent_project.workspace import (
 def test_slug_avoids_reserved_roots() -> None:
     assert slug_virtual("data") != DEFAULT_MOUNT_VIRTUAL
     assert slug_virtual("notes") != NOTES_MOUNT_VIRTUAL
+    assert slug_virtual("trash") != "/trash"
     assert slug_virtual("Shop App") == "/shop-app"
 
 

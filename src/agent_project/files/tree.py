@@ -10,7 +10,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from agent_project.consts import POSTER_SUFFIX
+from agent_project.consts import (
+    LEGACY_TRASH_NAME,
+    POSTER_SUFFIX,
+    TRASH_INFO_NAME,
+    TRASH_LABEL,
+    TRASH_MOUNT_VIRTUAL,
+)
 from agent_project.devices.backends.base import BackendError
 from agent_project.devices.constants import CMD_LIST_DIR, CMD_LIST_PATHS
 from agent_project.devices.hub import DeviceHub
@@ -20,6 +26,7 @@ from agent_project.devices.namespace import (
     interpret_device_path,
     show_path,
 )
+from agent_project.files.trash import migration_finished
 from agent_project.mounts import (
     Store,
     StorePathError,
@@ -40,7 +47,7 @@ _FILE_RANK = 1
 DENY_PATHS = (".ssh", ".gnupg", ".aws", ".env", "Library/Keychains")
 DS_STORE_NAME = ".ds_store"
 BACKUP_SUFFIX = ".bak"
-TRASH_NAME = ".trash"
+TRASH_NAME = LEGACY_TRASH_NAME
 
 
 @dataclass(frozen=True)
@@ -273,12 +280,15 @@ class FileTree:
             return
 
     def _clutter(self, name: str) -> bool:
+        folded = name.casefold()
+        if folded == TRASH_INFO_NAME.casefold():
+            return True
         if self._show_hidden:
             return False
-        folded = name.casefold()
+        hide_legacy = not migration_finished()
         return (
             folded == DS_STORE_NAME
-            or folded == TRASH_NAME
+            or (hide_legacy and folded == TRASH_NAME)
             or folded.endswith(BACKUP_SUFFIX)
             or folded.endswith(POSTER_SUFFIX)
         )
@@ -300,7 +310,8 @@ class FileTree:
         return Location(KIND_LOCAL, str(host), "", "")
 
     def _local_root(self, virtual: str) -> Root:
-        return Root(virtual, virtual, KIND_LOCAL, True, False, "")
+        label = TRASH_LABEL if virtual == TRASH_MOUNT_VIRTUAL else virtual
+        return Root(virtual, label, KIND_LOCAL, True, False, "")
 
     def _local_children(self, virtual: str) -> list[Entry]:
         cleaned, host = self._store.resolve(virtual)

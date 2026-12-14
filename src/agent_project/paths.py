@@ -12,6 +12,7 @@ from agent_project.consts import (
     NOTES_DIR_NAME,
     SESSIONS_DIR_NAME,
     TRACES_DIR_NAME,
+    TRASH_DIR_NAME,
 )
 
 
@@ -33,6 +34,7 @@ def ensure_agentic_tree(root: Path) -> Path:
     ensure_dir(root)
     ensure_dir(root / DEFAULT_MOUNT_HOST_NAME)
     ensure_dir(root / NOTES_DIR_NAME)
+    ensure_dir(root / TRASH_DIR_NAME)
     ensure_dir(root / DEFAULT_MOUNT_HOST_NAME / ATTACHMENTS_DIR_NAME)
     ensure_dir(root / TRACES_DIR_NAME / SESSIONS_DIR_NAME)
     catalog = root / MCP_CATALOG_FILE_NAME
@@ -51,6 +53,11 @@ def data_host(root: Path) -> Path:
 
 def notes_host(root: Path) -> Path:
     return ensure_dir(root / NOTES_DIR_NAME)
+
+
+def trash_host(root: Path) -> Path:
+    """The workspace trash folder. One per management root, beside data and notes."""
+    return ensure_dir(root / TRASH_DIR_NAME)
 
 
 def attachments_host(root: Path) -> Path:
